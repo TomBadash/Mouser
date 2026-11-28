@@ -7,6 +7,7 @@ from email.utils import parsedate_to_datetime
 import json
 import os
 import re
+import ssl
 import sys
 import time
 import urllib.error
@@ -18,8 +19,35 @@ from core.version import APP_VERSION
 DEFAULT_RELEASE_REPO = "TomBadash/Mouser"
 _GITHUB_API = "https://api.github.com/repos/{repo}/releases/latest"
 _LATEST_RELEASE_URL_ENV = "MOUSER_UPDATE_LATEST_RELEASE_URL"
+_MACOS_SYSTEM_CA_BUNDLE = "/etc/ssl/cert.pem"
 _USER_AGENT = f"Mouser/{APP_VERSION}"
 DEFAULT_AUTO_CHECK_INTERVAL_SECONDS = 24 * 60 * 60
+
+
+def create_ssl_context() -> ssl.SSLContext:
+    """Build an SSL context using a bundled CA store when available.
+
+    PyInstaller bundles on macOS can link OpenSSL against a hardcoded Python
+    framework CA path that does not exist on end-user machines. Prefer
+    certifi's bundled CA bundle, falling back to macOS's system CA file and
+    finally Python's default SSL context.
+    """
+    try:
+        import certifi
+
+        cafile = certifi.where()
+        if cafile and os.path.isfile(cafile):
+            return ssl.create_default_context(cafile=cafile)
+    except Exception:
+        pass
+
+    if sys.platform == "darwin" and os.path.isfile(_MACOS_SYSTEM_CA_BUNDLE):
+        try:
+            return ssl.create_default_context(cafile=_MACOS_SYSTEM_CA_BUNDLE)
+        except (OSError, ssl.SSLError):
+            pass
+
+    return ssl.create_default_context()
 
 
 @dataclass(frozen=True)
@@ -208,7 +236,11 @@ def check_latest_release(
 
     request = _request(repo, state)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(
+            request,
+            timeout=timeout,
+            context=create_ssl_context(),
+        ) as response:
             status = int(getattr(response, "status", 200) or 200)
             headers = getattr(response, "headers", {})
             if status == 304:

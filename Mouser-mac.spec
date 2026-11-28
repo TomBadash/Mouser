@@ -13,6 +13,8 @@ import os
 import json
 import subprocess
 
+from PyInstaller.utils.hooks import collect_data_files
+
 ROOT = os.path.abspath(".")
 COMMITTED_ICON = os.path.join(ROOT, "images", "AppIcon.icns")
 GENERATED_ICON = os.path.join(ROOT, "build", "macos", "Mouser.icns")
@@ -91,6 +93,7 @@ def _write_build_info(version: str) -> str:
 
 APP_VERSION = _load_app_version()
 BUILD_INFO_DATA = _write_build_info(APP_VERSION)
+CERTIFI_DATAS = collect_data_files("certifi")
 
 a = Analysis(
     ["main_qml.py"],
@@ -100,8 +103,10 @@ a = Analysis(
         (os.path.join(ROOT, "ui", "qml"), os.path.join("ui", "qml")),
         (os.path.join(ROOT, "images"), "images"),
         (BUILD_INFO_DATA, "."),
+        *CERTIFI_DATAS,
     ],
     hiddenimports=[
+        "certifi",
         "hid",
         "logging.handlers",
         "ui.locale_manager",

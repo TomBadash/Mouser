@@ -1,4 +1,5 @@
 pyinstaller>=6.0
+certifi>=2024.2.2
 hidapi>=0.14
 PySide6>=6.6
 Pillow>=10.0
