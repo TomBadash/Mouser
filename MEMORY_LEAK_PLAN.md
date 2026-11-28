@@ -1,6 +1,6 @@
 # Memory Problem — Consolidated Status & Action Plan
 
-*Last updated: 2026-11-28 (master @ `b292592`, app version 3.7.3). The section "2026-11-28 update" below supersedes the priorities in §2–§3 where they differ.*
+*Last updated: 2026-11-28 (master @ `b292592`, app version 3.7.4). The section "2026-11-28 update" below supersedes the priorities in §2–§3 where they differ.*
 
 This document arranges every issue and PR that refers to the long-running
 memory-growth problem, records what each one proved, and lays out the plan for
@@ -87,9 +87,9 @@ Near-matches excluded from scope: #134 (Win ARM64 native build — battery/archi
 | [#242](https://github.com/TomBadash/Mouser/pull/242) | Autorelease pools on action-execution threads (`_dispatch_worker`, `key_simulator` injection entry points) | **Merged** 2026-07-22 (v3.7.1) | #233 | **Validated for clicks** (click-only burst: +4 MB ≈ noise, vs. clear growth on v3.7.0). **Not sufficient**: scroll-only test still leaks +19 MB / 2.5 min. |
 | [#243](https://github.com/TomBadash/Mouser/pull/243) | Split macOS daemon from on-demand Qt UI | **Open (draft)** | Baseline footprint (complementary to the leaks) | Resident process drops ~280 MB → ~48 MB by keeping the PySide6 runtime out of the daemon. Substantial architectural change; author requests maintainer feedback on IPC/packaging. |
 | [#247](https://github.com/TomBadash/Mouser/pull/247) | Autorelease pools around the native HID read-loop pump | **Merged** 2026-07-25 (v3.7.1) | #233 / #238 residual | Shipped; not sufficient on its own (root cause D). |
-| [#333](https://github.com/TomBadash/Mouser/pull/333) | Event-driven foreground-app detection (`NSWorkspaceDidActivateApplicationNotification`) | **Open** (integrated on the 2026-11-28 branch) | `GPProcessMonitor` path | Defence in depth; #341 shows `GPProcessMonitor` at 0 on macOS 26.6.2. |
-| [#337](https://github.com/TomBadash/Mouser/pull/337) | Stop leaking every passed-through event-tap event (`_TapReturnBox`) | **Open** (integrated on the 2026-11-28 branch) | #233 scroll path, #265/#314 | **Root cause D.** Validated with `heap -s` on hardware by its author. |
-| [#341](https://github.com/TomBadash/Mouser/pull/341) | `tools/macos_memory_report.py` heap/footprint snapshots and comparison | **Open** (integrated on the 2026-11-28 branch) | Diagnostics | Used to validate #337. |
+| [#333](https://github.com/TomBadash/Mouser/pull/333) | Event-driven foreground-app detection (`NSWorkspaceDidActivateApplicationNotification`) | **Included in v3.7.4** (cherry-picked with authorship; PR left open) | `GPProcessMonitor` path | Defence in depth; #341 shows `GPProcessMonitor` at 0 on macOS 26.6.2. |
+| [#337](https://github.com/TomBadash/Mouser/pull/337) | Stop leaking every passed-through event-tap event (`_TapReturnBox`) | **Included in v3.7.4** (cherry-picked with authorship; PR left open) | #233 scroll path, #265/#314 | **Root cause D.** Validated with `heap -s` on hardware by its author. |
+| [#341](https://github.com/TomBadash/Mouser/pull/341) | `tools/macos_memory_report.py` heap/footprint snapshots and comparison | **Included in v3.7.4** (cherry-picked with authorship; PR left open) | Diagnostics | Used to validate #337. |
 
 ### How they relate
 
