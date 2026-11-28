@@ -57,11 +57,16 @@ _kCGEventTapDisabledByUserInput = 0xFFFFFFFF
 
 
 class _TapReturnBox:
-    # PyObjC (pyobjc-framework-Quartz <= 12.2.2) never Py_DECREFs the value an
-    # event-tap callback returns, so each passed-through event's CGEventRef
-    # proxy -- and its CGEvent -- would live forever. Returning this one
-    # long-lived box instead (PyObjC unwraps `__pyobjc_object__`) puts the
-    # stray reference on the box, and the event is freed once replaced.
+    # PyObjC (pyobjc-framework-Quartz <= 13.0) never Py_DECREFs the value an
+    # event-tap callback returns -- `m_CGEventTapCallBack` in its
+    # Modules/_callbacks.m converts the result and forgets it -- so each
+    # passed-through event's CGEventRef proxy, and its CGEvent, would live
+    # forever (issues #233, #265, #314). 13.1 added the missing Py_CLEAR.
+    # Returning this one long-lived box instead (PyObjC unwraps
+    # `__pyobjc_object__`) puts the stray reference on the box, and the event
+    # is freed once the next one replaces it. On a fixed PyObjC the box is
+    # simply a harmless one-event holder, so this can stay until the minimum
+    # supported PyObjC is 13.1.
     __slots__ = ("__pyobjc_object__",)
 
 
@@ -620,6 +625,13 @@ class MouseHook(BaseMouseHook):
             return False
 
         print("[MouseHook] CGEventTap created successfully", flush=True)
+        # PyObjC <= 13.0 leaks every event the tap passes through (see
+        # _TapReturnBox); the version in the log tells a bug report whether
+        # the workaround or the upstream fix is doing the work.
+        print(
+            f"[MouseHook] PyObjC {getattr(objc, '__version__', 'unknown')}",
+            flush=True,
+        )
 
         self._tap_source = Quartz.CFMachPortCreateRunLoopSource(None, self._tap, 0)
         Quartz.CFRunLoopAddSource(

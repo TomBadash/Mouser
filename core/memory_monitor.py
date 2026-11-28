@@ -42,7 +42,10 @@ DEFAULT_INTERVAL_SECONDS = 600.0
 # an empty dict when the platform call is unavailable.
 
 def _sample_macos() -> dict[str, int]:
-    libsystem = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+    try:
+        libsystem = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+    except OSError:
+        libsystem = ctypes.CDLL(None, use_errno=True)  # already-loaded symbols
     libsystem.mach_task_self.restype = ctypes.c_uint32
     libsystem.task_info.argtypes = [
         ctypes.c_uint32,
@@ -146,6 +149,9 @@ def format_memory_line(stats: dict[str, int], *, uptime: float) -> str:
         parts.append(f"footprint={stats['footprint'] / _MB:.1f}MB")
     if "rss" in stats:
         parts.append(f"rss={stats['rss'] / _MB:.1f}MB")
+    if not stats:
+        # Say so explicitly: a line with no memory figure looks like a bug.
+        parts.append("footprint=unavailable")
     getblocks = getattr(sys, "getallocatedblocks", None)
     if getblocks is not None:
         parts.append(f"py_heap_blocks={getblocks()}")

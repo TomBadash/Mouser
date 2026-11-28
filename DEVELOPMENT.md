@@ -350,6 +350,13 @@ $s.Save()
 
 ### macOS memory growth
 
+Start with the log: every run writes `[Memory] footprint=… rss=… py_heap_blocks=… threads=… uptime=…`
+at startup and every 10 minutes, and `[MouseHook] PyObjC <version>` when the event tap starts.
+A `footprint` that climbs while `py_heap_blocks` stays flat means native (Foundation/Quartz/IOKit)
+memory, not Python objects. PyObjC <= 13.0 leaks every event an event-tap callback returns; the
+tap entry point works around that (`_TapReturnBox` in `core/mouse_hook_macos.py`), so a build that
+regresses it will show steady growth while scrolling.
+
 Use the standard-library-only diagnostic tool against a running packaged or source
 instance. Find its PID in Activity Monitor, then take a baseline and another sample
 after a period of normal use (replace `12345` with that PID):

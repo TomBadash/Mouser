@@ -1,11 +1,65 @@
 # Memory Problem — Consolidated Status & Action Plan
 
-*Last updated: 2026-07-21 (master @ `7bae4d5`, app version 3.7.0).*
+*Last updated: 2026-11-28 (master @ `b292592`, app version 3.7.3). The section "2026-11-28 update" below supersedes the priorities in §2–§3 where they differ.*
 
 This document arranges every issue and PR that refers to the long-running
 memory-growth problem, records what each one proved, and lays out the plan for
 the remaining work. The problem is macOS-specific in every confirmed report;
 the leaked memory is native (Foundation/Quartz/IOKit), not Python objects.
+
+---
+
+## 2026-11-28 update — the remaining leak is a PyObjC bug
+
+Issues #233, #238 and #150 are closed and #240/#242/#247 shipped in v3.7.1, yet
+new reports keep arriving on v3.7.3 ([#265](https://github.com/TomBadash/Mouser/issues/265),
+[#314](https://github.com/TomBadash/Mouser/issues/314); the latter reaching 5.4 GB).
+The cause was found by combining the "scroll leaks, clicks don't" observation
+from #233 with the open PRs #337 and #341.
+
+**Root cause D — `m_CGEventTapCallBack` never releases the callback's return
+value.** `pyobjc-framework-Quartz` implements `CGEventTapCreate`'s callback in C
+(`Modules/_callbacks.m`). It converts the Python return value to a `CGEventRef`
+and then forgets the Python reference. Reading the published sdists:
+
+| `pyobjc-framework-Quartz` | released | `Py_DECREF/Py_CLEAR(result)` after `PyObjC_PythonToObjC` |
+|---|---|---|
+| 12.2.2 | 2026-08-11 | **missing** |
+| 13.0   | 2026-10-30 | **missing** |
+| 13.1   | 2026-11-24 | present (`Py_CLEAR(result)`) |
+
+Every event the tap *passes through* (all scrolling and pointer motion) therefore
+keeps its `CGEventRef` proxy alive, and with it the `CGEvent`, its
+`CGSEventAppendix` and three `HIDEvent` attachments. Remapped clicks return
+`None` and are not affected. Autorelease pools cannot help, because the stray
+reference is a Python reference. This matches the `CGEvent`/`CGSEventAppendix`/
+`HIDEvent` counts in §2 and the per-scroll growth measured on the #242 build.
+
+* **Fix:** #337 (`_TapReturnBox`) hands PyObjC one long-lived box instead of each
+  event, so at most one event is retained. It is safe on fixed PyObjC releases.
+  Measured by its author with `heap -s` on a signed build: 34,708 → 7 `CGEvent`,
+  104,058 → 6 `HIDEvent`, footprint flat. #341's probe (100,000 events through
+  the real trampoline) shows 29 → 67 MiB without it and 29 → 30 MiB with it.
+* **Shipped binaries are affected.** v3.7.3 was built on 2026-07-28 against
+  PyObjC 12.2.x. Release builds run `pip install -r requirements.txt` on Python
+  3.12, so the next build resolves 13.1 on its own; the box keeps source
+  installs on older PyObjC covered too.
+
+**Revised priorities**
+
+1. Ship #337 (this is the fix for #265-style growth and #314).
+2. #333 (event-driven app detection) stays as defence in depth, but #341's live
+   capture on v3.7.3 / macOS 26.6.2 shows `GPProcessMonitor` at **0** while
+   `CGEvent`/`HIDEvent` grew, so Phase 2 is no longer the main suspect.
+3. Observe: the `[Memory]` log lines (Phase 3 step 11, now implemented) and
+   `tools/macos_memory_report.py` (#341) give every future report a growth curve.
+4. #265 itself is a *baseline* complaint (≈633 MB, not growing); only #243 (daemon
+   / UI split) addresses it.
+
+**Validation still required on macOS** (none of this can run on Linux CI):
+24 h of mixed scrolling on a build with #337, comparing `[Memory] footprint=`
+and `tools/macos_memory_report.py` deltas; the `CGEvent` / `HIDEvent` counts
+should stay bounded.
 
 ---
 
@@ -16,8 +70,10 @@ the leaked memory is native (Foundation/Quartz/IOKit), not Python objects.
 | Issue | Title | State | Status |
 |---|---|---|---|
 | [#150](https://github.com/TomBadash/Mouser/issues/150) | High memory usage, 1.29 GB (macOS 26, MX Master 4, BLE) | **Closed** | Fixed by PR #151 (bounded dispatch backlog), merged 2026-05-12. |
-| [#233](https://github.com/TomBadash/Mouser/issues/233) | High memory usage, grows over time / with click count (v3.6.0–v3.7.0, MX Master 2S/3S, Bluetooth; 4 reporters) | **Open** | Partially fixed by PR #242 (click path confirmed fixed). **Scroll path still leaks** (~7–8 MB/min while scrolling); one tester still hits 700 MB in ~4.5 h on the PR-242 build. |
-| [#238](https://github.com/TomBadash/Mouser/issues/238) | Repeated HID reconnects leak `IOHIDManager` objects + Mach ports → 3.3 GB (macOS 26.4.1, MX Master, BLE) | **Open** | Core leak fixed by PR #240 and **validated on-device** (managers pinned at 2, ports 67,862 → 2,646). A separate `HIDEvent`/`CGEvent`/`GPProcessMonitor` retention path remains (~926 MB after 20 h). |
+| [#233](https://github.com/TomBadash/Mouser/issues/233) | High memory usage, grows over time / with click count (v3.6.0–v3.7.0, MX Master 2S/3S, Bluetooth; 4 reporters) | **Closed** (2026-07-28, but the scroll path leaked until root cause D, see above) | Partially fixed by PR #242 (click path confirmed fixed). **Scroll path still leaks** (~7–8 MB/min while scrolling); one tester still hits 700 MB in ~4.5 h on the PR-242 build. |
+| [#238](https://github.com/TomBadash/Mouser/issues/238) | Repeated HID reconnects leak `IOHIDManager` objects + Mach ports → 3.3 GB (macOS 26.4.1, MX Master, BLE) | **Closed** (2026-07-22) | Core leak fixed by PR #240 and **validated on-device** (managers pinned at 2, ports 67,862 → 2,646). A separate `HIDEvent`/`CGEvent`/`GPProcessMonitor` retention path remains (~926 MB after 20 h). |
+| [#265](https://github.com/TomBadash/Mouser/issues/265) | macOS footprint ≈ 633 MB on v3.7.3 (+2 comments, one claiming 16 GB) | **Open** | A *baseline* complaint, no growth shown; reporters have not supplied logs or heap captures. Only #243 addresses it. |
+| [#314](https://github.com/TomBadash/Mouser/issues/314) | Memory leak 1 GB → 5.4 GB on v3.7.3 (macOS 26/27, Bluetooth) | **Open** | No log or heap data. Consistent with root cause D (see the 2026-11-28 update). |
 
 Near-matches excluded from scope: #134 (Win ARM64 native build — battery/architecture request), PR #180 (DPI persistence), PR #212 (G602 catalog). They matched the keyword search only.
 
@@ -27,9 +83,13 @@ Near-matches excluded from scope: #134 (Win ARM64 native build — battery/archi
 |---|---|---|---|---|
 | [#125](https://github.com/TomBadash/Mouser/pull/125) | `@_autoreleased` on CGEventTap callback + `get_foreground_exe` | **Merged** 2026-04-24 | ~1.4 GB / 2-day leak | Fixed event-tap *ingestion* and added a pool to the app poller. `GPProcessMonitor` still accumulates despite the pool (see §2.3). |
 | [#151](https://github.com/TomBadash/Mouser/pull/151) | Bound hook dispatch backlogs (512-entry queue, drop-oldest) | **Merged** 2026-05-12 | #150 | Prevents unbounded Python-side event backlog. Cross-platform. |
-| [#240](https://github.com/TomBadash/Mouser/pull/240) | Close `IOHIDManager` + exception-safe open/close + reconnect backoff + REPROG_V4 probe cooldown | **Open** | #238 | **Validated** by two testers (maxhis 20 h run, mizi 32 h run). Manager/port explosion resolved. Residual growth is a different signature. |
-| [#242](https://github.com/TomBadash/Mouser/pull/242) | Autorelease pools on action-execution threads (`_dispatch_worker`, `key_simulator` injection entry points) | **Open** | #233 | **Validated for clicks** (click-only burst: +4 MB ≈ noise, vs. clear growth on v3.7.0). **Not sufficient**: scroll-only test still leaks +19 MB / 2.5 min. |
+| [#240](https://github.com/TomBadash/Mouser/pull/240) | Close `IOHIDManager` + exception-safe open/close + reconnect backoff + REPROG_V4 probe cooldown | **Merged** 2026-07-22 (v3.7.1) | #238 | **Validated** by two testers (maxhis 20 h run, mizi 32 h run). Manager/port explosion resolved. Residual growth is a different signature. |
+| [#242](https://github.com/TomBadash/Mouser/pull/242) | Autorelease pools on action-execution threads (`_dispatch_worker`, `key_simulator` injection entry points) | **Merged** 2026-07-22 (v3.7.1) | #233 | **Validated for clicks** (click-only burst: +4 MB ≈ noise, vs. clear growth on v3.7.0). **Not sufficient**: scroll-only test still leaks +19 MB / 2.5 min. |
 | [#243](https://github.com/TomBadash/Mouser/pull/243) | Split macOS daemon from on-demand Qt UI | **Open (draft)** | Baseline footprint (complementary to the leaks) | Resident process drops ~280 MB → ~48 MB by keeping the PySide6 runtime out of the daemon. Substantial architectural change; author requests maintainer feedback on IPC/packaging. |
+| [#247](https://github.com/TomBadash/Mouser/pull/247) | Autorelease pools around the native HID read-loop pump | **Merged** 2026-07-25 (v3.7.1) | #233 / #238 residual | Shipped; not sufficient on its own (root cause D). |
+| [#333](https://github.com/TomBadash/Mouser/pull/333) | Event-driven foreground-app detection (`NSWorkspaceDidActivateApplicationNotification`) | **Open** (integrated on the 2026-11-28 branch) | `GPProcessMonitor` path | Defence in depth; #341 shows `GPProcessMonitor` at 0 on macOS 26.6.2. |
+| [#337](https://github.com/TomBadash/Mouser/pull/337) | Stop leaking every passed-through event-tap event (`_TapReturnBox`) | **Open** (integrated on the 2026-11-28 branch) | #233 scroll path, #265/#314 | **Root cause D.** Validated with `heap -s` on hardware by its author. |
+| [#341](https://github.com/TomBadash/Mouser/pull/341) | `tools/macos_memory_report.py` heap/footprint snapshots and comparison | **Open** (integrated on the 2026-11-28 branch) | Diagnostics | Used to validate #337. |
 
 ### How they relate
 
@@ -169,11 +229,6 @@ confound.
    flat memory over ≥24 h.
 
 ### Phase 2 — Eliminate the `GPProcessMonitor` accumulation (v3.8)
-
-> **Status:** step 9 is implemented — on macOS `AppDetector` now sleeps until
-> an `NSWorkspaceDidActivateApplicationNotification` arrives (safety-net re-check
-> every 5 s; plain 0.3 s polling if registration fails). Awaiting on-device
-> validation (step 10).
 
 9. Replace the 0.3 s macOS poll in `AppDetector` with
    `NSWorkspace.didActivateApplicationNotification` (event-driven; keep the

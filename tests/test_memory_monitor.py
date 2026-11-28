@@ -20,7 +20,7 @@ class FormatMemoryLineTests(unittest.TestCase):
 
     def test_missing_sample_still_produces_a_line(self):
         line = memory_monitor.format_memory_line({}, uptime=0)
-        self.assertNotIn("footprint=", line)
+        self.assertIn("footprint=unavailable", line)
         self.assertIn("uptime=0s", line)
 
 
