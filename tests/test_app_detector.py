@@ -188,3 +188,76 @@ class ExplorerWindowTriageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AppDetectorWakeTests(unittest.TestCase):
+    """The detector must sleep between notifications instead of polling."""
+
+    def setUp(self):
+        self.addCleanup(_unload_app_detector)
+        self.module = _load_app_detector(
+            "linux", {"XDG_SESSION_TYPE": "x11", "XDG_CURRENT_DESKTOP": "KDE"}
+        )
+        self.identities = [("a",), ("b",)]
+        self.calls = []
+        self.seen = []
+        self.callback = None
+        self.unregistered = []
+        self.observer = object()
+
+        def fake_identity():
+            self.calls.append(1)
+            return self.identities[min(len(self.calls) - 1, len(self.identities) - 1)]
+
+        def fake_register(callback):
+            self.callback = callback
+            return self.observer
+
+        for patcher in (
+            patch.object(self.module, "get_foreground_app_identity", fake_identity),
+            patch.object(self.module, "register_foreground_change_observer", fake_register),
+            patch.object(
+                self.module, "unregister_foreground_change_observer",
+                self.unregistered.append,
+            ),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _start(self, **kwargs):
+        detector = self.module.AppDetector(self.seen.append, **kwargs)
+        self.addCleanup(detector.stop)
+        detector.start()
+        self._wait_for(lambda: len(self.seen) >= 1)
+        return detector
+
+    @staticmethod
+    def _wait_for(predicate, timeout=2.0):
+        import time
+
+        deadline = time.time() + timeout
+        while not predicate() and time.time() < deadline:
+            time.sleep(0.01)
+
+    def test_event_driven_mode_does_not_poll_between_notifications(self):
+        import time
+
+        detector = self._start(interval=0.01, fallback_interval=60.0)
+        time.sleep(0.3)  # a 0.01 s poll would have called many times by now
+        self.assertEqual(len(self.calls), 1)
+
+        self.callback()  # simulate the NSWorkspace notification
+        self._wait_for(lambda: len(self.seen) >= 2)
+        self.assertEqual(self.seen, [("a",), ("b",)])
+        self.assertEqual(len(self.calls), 2)
+
+        detector.stop()
+        self.assertEqual(self.unregistered, [self.observer])
+
+    def test_falls_back_to_polling_without_observer(self):
+        self.observer = None
+        detector = self._start(interval=0.01, fallback_interval=60.0)
+        self._wait_for(lambda: len(self.seen) >= 2)
+        self.assertEqual(self.seen, [("a",), ("b",)])
+        detector.stop()
+        self.assertEqual(self.unregistered, [])

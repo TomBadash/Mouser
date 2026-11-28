@@ -1141,6 +1141,11 @@ def main():
     print(f"[Mouser] Commit: {APP_COMMIT_DISPLAY}")
     print(f"[Mouser] Launch path: {_runtime_launch_path()}")
 
+    # Periodic process-memory lines in the log (see core/memory_monitor.py) so
+    # bug reports about memory growth carry their own growth curve.
+    from core.memory_monitor import MemoryMonitor
+    MemoryMonitor().start()
+
     # ── Locale Manager ─────────────────────────────────────────
     initial_lang = cfg_settings.get("language", "en")
     locale_mgr = LocaleManager(language=initial_lang)

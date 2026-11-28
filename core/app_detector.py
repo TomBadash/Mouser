@@ -357,6 +357,43 @@ elif sys.platform == "darwin":
         except Exception:
             return ()
 
+    def register_foreground_change_observer(callback):
+        """Call ``callback()`` whenever the frontmost macOS app changes.
+
+        Returns an opaque token for ``unregister_foreground_change_observer``,
+        or ``None`` when the notification cannot be registered (the caller
+        then keeps polling). The callback runs on the main thread and must
+        only signal; it must not do any real work.
+
+        Polling ``frontmostApplication()`` every 0.3 s (~288k calls/day) makes
+        AppKit accumulate ``GPProcessMonitor`` XPC state that no autorelease
+        pool reclaims (issues #233/#238/#314), so the happy path is event
+        driven and the call count tracks real app switches only.
+        """
+        try:
+            from AppKit import (
+                NSWorkspace,
+                NSWorkspaceDidActivateApplicationNotification,
+            )
+            center = NSWorkspace.sharedWorkspace().notificationCenter()
+            token = center.addObserverForName_object_queue_usingBlock_(
+                NSWorkspaceDidActivateApplicationNotification,
+                None,
+                None,
+                lambda _note: callback(),
+            )
+            return (center, token)
+        except Exception as exc:
+            print(f"[AppDetect] Falling back to polling: {exc}")
+            return None
+
+    def unregister_foreground_change_observer(token) -> None:
+        try:
+            center, observer = token
+            center.removeObserver_(observer)
+        except Exception:
+            pass
+
 elif sys.platform == "linux":
     import subprocess as _subprocess
 
@@ -415,33 +452,59 @@ else:
     def get_foreground_app_identity() -> tuple[str, ...]:
         return ()
 
+if sys.platform != "darwin":
+    def register_foreground_change_observer(callback):
+        """No push notification on this platform; the detector polls."""
+        return None
+
+    def unregister_foreground_change_observer(token) -> None:
+        return None
+
 
 class AppDetector:
     """
-    Polls the foreground window every *interval* seconds.
-    Calls ``on_change(app_identity)`` when the foreground app changes.
+    Detects the foreground app and calls ``on_change(app_identity)`` when it
+    changes.
+
+    Where the platform can push a notification (macOS), the worker thread
+    sleeps until the notification wakes it and only re-checks every
+    *fallback_interval* seconds as a safety net. Everywhere else, or if the
+    notification cannot be registered, it polls every *interval* seconds.
     """
 
-    def __init__(self, on_change, interval: float = 0.3):
+    def __init__(self, on_change, interval: float = 0.3,
+                 fallback_interval: float = 5.0):
         self._on_change = on_change
         self._interval = interval
+        self._fallback_interval = fallback_interval
         self._last_app_identity: tuple[str, ...] | None = None
         self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._observer = None
         self._thread: threading.Thread | None = None
 
     def start(self):
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
+        self._wake.clear()
+        self._observer = register_foreground_change_observer(self._wake.set)
         self._thread = threading.Thread(target=self._poll, daemon=True, name="AppDetector")
         self._thread.start()
 
     def stop(self):
         self._stop.set()
+        self._wake.set()
+        if self._observer is not None:
+            unregister_foreground_change_observer(self._observer)
+            self._observer = None
         if self._thread:
             self._thread.join(timeout=2)
 
     # ------------------------------------------------------------------
+    def _wait_interval(self) -> float:
+        return self._fallback_interval if self._observer is not None else self._interval
+
     def _poll(self):
         while not self._stop.is_set():
             try:
@@ -451,4 +514,5 @@ class AppDetector:
                     self._on_change(app_identity)
             except Exception:
                 pass
-            self._stop.wait(self._interval)
+            self._wake.wait(self._wait_interval())
+            self._wake.clear()

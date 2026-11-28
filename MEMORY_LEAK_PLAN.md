@@ -170,6 +170,11 @@ confound.
 
 ### Phase 2 — Eliminate the `GPProcessMonitor` accumulation (v3.8)
 
+> **Status:** step 9 is implemented — on macOS `AppDetector` now sleeps until
+> an `NSWorkspaceDidActivateApplicationNotification` arrives (safety-net re-check
+> every 5 s; plain 0.3 s polling if registration fails). Awaiting on-device
+> validation (step 10).
+
 9. Replace the 0.3 s macOS poll in `AppDetector` with
    `NSWorkspace.didActivateApplicationNotification` (event-driven; keep the
    poll as a fallback and on Windows/Linux where no equivalent leak exists).
@@ -180,7 +185,7 @@ confound.
 
 ### Phase 3 — Bound, observe, and prevent regressions
 
-11. **Lightweight memory self-reporting**: log process footprint (macOS
+11. **Lightweight memory self-reporting** *(implemented: `core/memory_monitor.py`, `[Memory]` lines every 10 min)*: log process footprint (macOS
     `phys_footprint` via `task_info`, RSS elsewhere) at startup and hourly at
     debug level. Every future report then carries the growth curve in the log
     file users already attach to the issue template.
