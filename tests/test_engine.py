@@ -527,6 +527,42 @@ class EngineReplayPhaseOneTests(unittest.TestCase):
 
         self.assertEqual(len(self._non_battery_threads(threads)), 2)
 
+    def test_wake_from_asleep_rewrites_saved_dpi_even_though_hid_info_was_kept(self):
+        # Issue #249 (3.7.x regression). After three request timeouts the
+        # listener reports the mouse asleep -- a *disconnect* callback -- but
+        # keeps its device info, so hid-ready never flips. The mouse
+        # power-cycles meanwhile and returns on its default DPI; the wake is
+        # a plain connect edge. Nothing used to replay on that edge, so the
+        # pointer stayed slow until the slider was nudged.
+        engine = self._make_engine()
+        hid = self._make_hid(connected_device=SimpleNamespace(name="MX Master 3S"))
+        engine.hook._hid_gesture = hid
+        engine.cfg["settings"]["dpi"] = 1600
+        threads = []
+        ran = set()
+
+        def run_pending_replays():
+            for thread in self._non_battery_threads(threads):
+                if id(thread) not in ran:
+                    ran.add(id(thread))
+                    thread.run_target()
+
+        with (
+            patch("core.engine.threading.Thread", side_effect=self._thread_factory(threads)),
+            patch("core.engine.time.sleep", return_value=None),
+        ):
+            engine._on_connection_change(True)
+            run_pending_replays()
+            self.assertEqual(hid.set_dpi.call_count, 1)
+
+            engine._on_connection_change(False)   # asleep: info is retained
+            self.assertIsNotNone(hid.connected_device)
+            engine._on_connection_change(True)    # woke: connect edge
+            run_pending_replays()
+
+        self.assertEqual(hid.set_dpi.call_count, 2)
+        hid.set_dpi.assert_called_with(1600)
+
     def test_startup_fallback_does_not_queue_replay_after_hid_ready_replay_requested(self):
         engine = self._make_engine()
         engine.hook._hid_gesture = self._make_hid(connected_device=None)
