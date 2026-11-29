@@ -165,16 +165,18 @@ The same module owns the SmartShift integration. It prefers the enhanced feature
 
 Mouser handles mouse power-off / on cycles automatically:
 
-A `0x1D4B` wireless-status wake queues a configuration replay on the HID
-listener loop. After the current request completes and held controls are
-released, the listener re-applies the negotiated gesture CID/rawXY mode and
-extra diverts. A failed acknowledgement requests a full reconnect; a successful
-re-arm invokes Engine's wake callback to replay saved DPI, SmartShift,
-haptic/force and wheel settings. This path adds no periodic polling.
-
 - **HID++ layer** — `HidGestureListener` detects device disconnection (read errors) and enters a reconnect loop, retrying every 2–5 seconds until the device returns. Pending SmartShift / scroll-mode settings are replayed on reconnect.
 - **Hook layer** — `MouseHook` listens for `WM_DEVICECHANGE` (Windows) and platform equivalents elsewhere, reinstalling the low-level hook when devices are added or removed.
 - **UI layer** — connection state and device identity flow from HID++ → MouseHook → Engine → Backend (cross-thread safe via Qt signals) → QML, updating the status badge, device name, and active layout in real time.
+
+#### Volatile device settings after a wake
+
+DPI, Smart Shift, haptic / force sensing, the native wheel-invert bits and the button diverts live in the mouse's RAM. A power-switch cycle or the mouse's own idle park clears them, while the receiver keeps the HID handle open the whole time — so there is no read error to react to. Two rules keep them restored:
+
+- **Every connect edge replays the saved settings**, not only the edge where the HID device info appears. The listener's *asleep* path (three request timeouts) reports a disconnect but keeps its device info, so the engine can never see "HID ready" flip on the way back; keying the replay on that flip alone silently skipped DPI after a wake.
+- **The device's own `0x1D4B` Wireless Device Status broadcast is the wake signal.** Background HID polling is deliberately gated on the settings window being visible and the user being active (it only feeds the UI and can wake macOS, see `Engine._background_hid_poll_allowed`), so the request-timeout detector never runs for a tray-only Mouser. On a `0x1D4B` re-link the listener — once the current request completes and no controlled button is held — re-applies the negotiated gesture CID / rawXY mode and extra diverts, then invokes the Engine's wake callback to replay saved DPI, Smart Shift, haptic / force and wheel settings. A failed acknowledgement requests a full reconnect instead. Only broadcasts from the slot the listener is bound to count, since a receiver carries every paired device on one handle. This path adds no periodic polling.
+
+The log shows `Found WIRELESS_DEVICE_STATUS @0x..` at connect (or `... (0x1D4B) absent` for a device without it), then `Device re-linked (0x1D4B ...)` and `Device wake — replaying saved device settings` on each wake.
 
 ### Configuration
 
