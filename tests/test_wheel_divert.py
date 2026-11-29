@@ -929,9 +929,10 @@ class DeviceWakeNotificationTests(unittest.TestCase):
         listener._on_report(event)
         listener._consume_wake_reconfiguration()
 
-    def _event(self, status, request, reason=0x00, feat=None, fsw=0x00):
+    def _event(self, status, request, reason=0x00, feat=None, fsw=0x00,
+               dev=0x02):
         # [report-id, device-index, feature-index, func<<4|sw, params...]
-        return [0x11, 0x02, self.WDS_IDX if feat is None else feat, fsw,
+        return [0x11, dev, self.WDS_IDX if feat is None else feat, fsw,
                 status, request, reason] + [0x00] * 13
 
     def test_captured_power_cycle_payload_fires_wake(self):
@@ -980,6 +981,48 @@ class DeviceWakeNotificationTests(unittest.TestCase):
         listener._on_wake = lambda: woke.append(True)
 
         self._deliver_event(listener, self._event(0x01, 0x01, fsw=hg_mod.MY_SW))
+
+        self.assertEqual(woke, [])
+
+    def test_wake_broadcast_from_another_receiver_slot_is_ignored(self):
+        # A receiver carries every paired device on one handle, and
+        # `_request` forwards other slots' reports to `_on_report` on purpose.
+        # A keyboard sharing the dongle announces its own re-link with the
+        # same report shape, and feature indexes are per device, so only the
+        # slot we are bound to may count as our mouse waking.
+        listener = self._listener()
+        woke = []
+        listener._on_wake = lambda: woke.append(True)
+
+        self._deliver_event(listener, self._event(0x01, 0x01, dev=0x03))
+
+        self.assertEqual(woke, [])
+        self.assertFalse(listener._wake_reconfigure_pending)
+        listener._set_cid_reporting.assert_not_called()
+
+    def test_direct_device_wake_accepts_both_index_spellings(self):
+        # A direct (Bluetooth) device is addressed 0xFF but may answer 0x00,
+        # the same rule `_request` applies to replies.
+        for reported in (hg_mod.BT_DEV_IDX, 0x00):
+            with self.subTest(reported=reported):
+                listener = self._listener()
+                listener._dev_idx = hg_mod.BT_DEV_IDX
+                woke = []
+                listener._on_wake = lambda: woke.append(True)
+
+                self._deliver_event(
+                    listener, self._event(0x01, 0x01, dev=reported)
+                )
+
+                self.assertEqual(woke, [True])
+
+    def test_receiver_slot_does_not_accept_the_direct_device_alias(self):
+        # 0x00 only stands in for 0xFF; behind a receiver it is not slot 2.
+        listener = self._listener()
+        woke = []
+        listener._on_wake = lambda: woke.append(True)
+
+        self._deliver_event(listener, self._event(0x01, 0x01, dev=0x00))
 
         self.assertEqual(woke, [])
 

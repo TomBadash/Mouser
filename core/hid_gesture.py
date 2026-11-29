@@ -2341,6 +2341,16 @@ class HidGestureListener:
                 f"thumb={'OK' if ok_h else 'FAIL'}"
             )
 
+    def _is_bound_device_index(self, dev_idx) -> bool:
+        """True when ``dev_idx`` names the slot this listener is bound to.
+
+        Same rule ``_request`` applies to replies: a direct device may answer
+        0x00 for 0xFF.
+        """
+        return dev_idx == self._dev_idx or (
+            self._dev_idx == BT_DEV_IDX and dev_idx == 0x00
+        )
+
     def _handle_wireless_status_event(self, params) -> None:
         """Decode a 0x1D4B statusBroadcastEvent. Listener-thread only.
 
@@ -2856,16 +2866,20 @@ class HidGestureListener:
         msg = _parse(raw)
         if msg is None:
             return
-        _, feat, func, _sw, params = msg
+        r_dev, feat, func, _sw, params = msg
 
         # 0x1D4B statusBroadcastEvent: the device re-linked and is asking to
         # be reconfigured. `_sw != MY_SW` keeps our own polled responses out,
-        # matching the battery broadcast below.
+        # matching the battery broadcast below. A receiver carries every
+        # paired device on this one handle (`_request` forwards other slots'
+        # reports here on purpose), and feature indexes are per device, so a
+        # keyboard waking on the same dongle must not read as our mouse waking.
         if (
             self._wireless_status_idx is not None
             and feat == self._wireless_status_idx
             and func == _WDS_EVENT_FN
             and _sw != MY_SW
+            and self._is_bound_device_index(r_dev)
         ):
             self._handle_wireless_status_event(params)
             return
