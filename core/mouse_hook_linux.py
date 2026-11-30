@@ -97,6 +97,15 @@ def _format_linux_device_access_list(paths, limit=8):
     return "; ".join(details) if details else "-"
 
 
+
+# Linux input key codes for letter/space keys (stable kernel ABI values).
+_KEYBOARD_PROBE_KEYS = (30, 44, 57)  # KEY_A, KEY_Z, KEY_SPACE
+
+
+def _looks_like_keyboard(key_caps) -> bool:
+    """True when an evdev node can type letters, i.e. it is (also) a keyboard."""
+    return all(code in key_caps for code in _KEYBOARD_PROBE_KEYS)
+
 class MouseHook(BaseMouseHook):
     """
     Uses evdev on Linux to intercept mouse button presses and scroll events.
@@ -424,6 +433,18 @@ class MouseHook(BaseMouseHook):
                         _ecodes.BTN_MIDDLE,
                     }
                 ):
+                    dev.close()
+                    continue
+                if _looks_like_keyboard(key_caps):
+                    # Keyboard + touchpad combos (e.g. Logitech K400 Plus)
+                    # expose pointer axes and buttons on the same node as
+                    # their letter keys. Grabbing that node would swallow
+                    # every keystroke, so never treat it as the mouse.
+                    _log_once(
+                        ("evdev-skip-keyboard-combo", dev.path),
+                        f"[MouseHook] Skipping keyboard/touchpad combo: "
+                        f"{dev.name} ({dev.path})",
+                    )
                     dev.close()
                     continue
                 has_side = bool(
