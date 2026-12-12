@@ -969,13 +969,21 @@ def _parse(raw):
     """Parse a read buffer → (dev_idx, feat_idx, func, sw, params) or None.
 
     On Windows the hidapi C backend strips the report-ID byte, so the
-    first byte is device-index.  On other platforms / future versions
-    the report-ID may be included.  We detect which layout we have by
-    checking whether byte 0 looks like a valid HID++ report-ID.
+    first byte is device-index.  On macOS and Linux the report-ID is
+    included, and the same device also delivers its ordinary mouse input
+    reports (e.g. report ID 0x02).  Those are not HID++: read with the
+    stripped layout, their button mask lands in feat_idx (back = 0x08)
+    and they get mistaken for HID++ events such as battery broadcasts
+    (issue #332).  So the stripped layout is only accepted on Windows.
     """
     if not raw or len(raw) < 4:
         return None
-    off = 1 if raw[0] in (SHORT_ID, LONG_ID) else 0
+    if raw[0] in (SHORT_ID, LONG_ID):
+        off = 1
+    elif sys.platform == "win32":
+        off = 0
+    else:
+        return None
     if off + 3 > len(raw):
         return None
     dev    = raw[off]
