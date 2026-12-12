@@ -1528,5 +1528,48 @@ class HidReconnectStormTests(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 0.5)
 
 
+class HidReportParsingTests(unittest.TestCase):
+    """Issue #332: plain mouse reports must not be parsed as HID++."""
+
+    # Report ID 0x02 mouse report: back button (0x08) held, small motion.
+    MOUSE_BACK_PRESS = bytes([0x02, 0x08, 0x00, 0xF0, 0xFF, 0x00, 0x00])
+    # Unsolicited battery broadcast on feature index 0x08, software-id 0.
+    BATTERY_BROADCAST = bytes([0x11, 0xFF, 0x08, 0x00, 0x55, 0x08, 0x00]
+                              + [0x00] * 13)
+
+    def test_mouse_report_is_not_parsed_as_hidpp_on_macos_and_linux(self):
+        for platform in ("darwin", "linux"):
+            with self.subTest(platform=platform), \
+                    patch.object(sys, "platform", platform):
+                self.assertIsNone(hid_gesture._parse(self.MOUSE_BACK_PRESS))
+
+    def test_hidpp_reports_still_parse_with_report_id(self):
+        with patch.object(sys, "platform", "darwin"):
+            dev, feat, func, sw, params = hid_gesture._parse(
+                self.BATTERY_BROADCAST)
+            short = hid_gesture._parse(
+                bytes([0x10, 0x01, 0x0A, 0x00, 0xFD, 0x01, 0x00]))
+        self.assertEqual((dev, feat, func, sw), (0xFF, 0x08, 0, 0))
+        self.assertEqual(params[0], 0x55)
+        self.assertEqual(short[:4], (0x01, 0x0A, 0, 0))
+
+    def test_stripped_report_id_layout_still_parses_on_windows(self):
+        with patch.object(sys, "platform", "win32"):
+            msg = hid_gesture._parse(bytes([0xFF, 0x08, 0x00, 0x55, 0x08]))
+        self.assertEqual(msg[:4], (0xFF, 0x08, 0, 0))
+
+    def test_back_button_press_does_not_overwrite_battery(self):
+        events = []
+        listener = hid_gesture.HidGestureListener(
+            on_battery=lambda level, charging: events.append(level))
+        listener._battery_idx = 0x08
+        listener._battery_feature_id = hid_gesture.FEAT_UNIFIED_BATT
+        with patch.object(sys, "platform", "darwin"):
+            listener._on_report(self.MOUSE_BACK_PRESS)
+            self.assertEqual(events, [])
+            listener._on_report(self.BATTERY_BROADCAST)
+        self.assertEqual(events, [85])
+
+
 if __name__ == "__main__":
     unittest.main()
