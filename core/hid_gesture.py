@@ -325,10 +325,69 @@ class _HidDeviceCompat:
         self._dev.close()
 
 _MAC_NATIVE_OK = False
+_OBJC_POOL_OK = False
+_objc_rt = None
+_NS_POOL_CLASS = None
+_SEL_NEW = None
+_SEL_DRAIN = None
+
+
+class _AutoreleasePool:
+    """Drain an Objective-C NSAutoreleasePool on macOS; no-op elsewhere.
+
+    Both the native IOKit backend and ``hidapi`` cross into IOKit/HID/Foundation
+    on plain Python threads (e.g. ``HidGesture``). Without a pool, autoreleased
+    ``HIDLibElement`` / ``HIDElement`` / ``CFData`` objects created during
+    ``hidapi`` open/close/I/O accumulate for the process lifetime (~500 KB per
+    open/close on macOS).
+    """
+
+    __slots__ = ("_pool",)
+
+    def __enter__(self):
+        self._pool = (
+            _objc_rt.objc_msgSend(_NS_POOL_CLASS, _SEL_NEW)
+            if _OBJC_POOL_OK else None
+        )
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        pool, self._pool = self._pool, None
+        if pool:
+            _objc_rt.objc_msgSend(pool, _SEL_DRAIN)
+        return False
+
+
+def _pooled(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with _AutoreleasePool():
+            return fn(*args, **kwargs)
+    return wrapper
+
+
 if sys.platform == "darwin":
     try:
         import ctypes
         from ctypes import POINTER, byref, c_char_p, c_int, c_long, c_uint8, c_void_p, create_string_buffer
+
+        # NSAutoreleasePool via libobjc: initialize independently of IOKit
+        # native HID so hidapi calls on macOS are also pooled.
+        try:
+            _objc_rt = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+            _objc_rt.objc_getClass.argtypes = [c_char_p]
+            _objc_rt.objc_getClass.restype = c_void_p
+            _objc_rt.sel_registerName.argtypes = [c_char_p]
+            _objc_rt.sel_registerName.restype = c_void_p
+            _objc_rt.objc_msgSend.argtypes = [c_void_p, c_void_p]
+            _objc_rt.objc_msgSend.restype = c_void_p
+            _NS_POOL_CLASS = _objc_rt.objc_getClass(b"NSAutoreleasePool")
+            _SEL_NEW = _objc_rt.sel_registerName(b"new")
+            _SEL_DRAIN = _objc_rt.sel_registerName(b"drain")
+            _OBJC_POOL_OK = bool(_NS_POOL_CLASS and _SEL_NEW and _SEL_DRAIN)
+        except Exception as _pool_exc:
+            print(f"[HidGesture] NSAutoreleasePool unavailable: {_pool_exc}")
+            _OBJC_POOL_OK = False
 
         _cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
         _iokit = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
@@ -401,51 +460,6 @@ if sys.platform == "darwin":
         _K_IOHID_REPORT_TYPE_INPUT = 0
         _K_IOHID_REPORT_TYPE_OUTPUT = 1
         _K_CF_RUN_LOOP_DEFAULT_MODE = c_void_p.in_dll(_cf, "kCFRunLoopDefaultMode")
-
-        # NSAutoreleasePool via libobjc: the IOHID paths below run on plain
-        # Python threads (HID listener, reconnect loop, battery/smart-shift
-        # pollers) that never drain an autorelease pool, so autoreleased
-        # Foundation/IOKit temporaries — most visibly the HIDEvent objects
-        # produced while CFRunLoopRunInMode delivers input reports — would
-        # otherwise accumulate for the process lifetime (#233, #238).
-        try:
-            _objc_rt = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
-            _objc_rt.objc_getClass.argtypes = [c_char_p]
-            _objc_rt.objc_getClass.restype = c_void_p
-            _objc_rt.sel_registerName.argtypes = [c_char_p]
-            _objc_rt.sel_registerName.restype = c_void_p
-            _objc_rt.objc_msgSend.argtypes = [c_void_p, c_void_p]
-            _objc_rt.objc_msgSend.restype = c_void_p
-            _NS_POOL_CLASS = _objc_rt.objc_getClass(b"NSAutoreleasePool")
-            _SEL_NEW = _objc_rt.sel_registerName(b"new")
-            _SEL_DRAIN = _objc_rt.sel_registerName(b"drain")
-            _OBJC_POOL_OK = bool(_NS_POOL_CLASS and _SEL_NEW and _SEL_DRAIN)
-        except Exception as _pool_exc:
-            print(f"[HidGesture] NSAutoreleasePool unavailable: {_pool_exc}")
-            _OBJC_POOL_OK = False
-
-        class _AutoreleasePool:
-            __slots__ = ("_pool",)
-
-            def __enter__(self):
-                self._pool = (
-                    _objc_rt.objc_msgSend(_NS_POOL_CLASS, _SEL_NEW)
-                    if _OBJC_POOL_OK else None
-                )
-                return self
-
-            def __exit__(self, exc_type, exc, tb):
-                pool, self._pool = self._pool, None
-                if pool:
-                    _objc_rt.objc_msgSend(pool, _SEL_DRAIN)
-                return False
-
-        def _pooled(fn):
-            @functools.wraps(fn)
-            def wrapper(*args, **kwargs):
-                with _AutoreleasePool():
-                    return fn(*args, **kwargs)
-            return wrapper
 
         _MAC_NATIVE_OK = True
     except Exception as exc:
@@ -1207,7 +1221,8 @@ class HidGestureListener:
         d = self._dev
         if d:
             try:
-                d.close()
+                with _AutoreleasePool():
+                    d.close()
             except Exception:
                 pass
             self._dev = None
@@ -1355,7 +1370,8 @@ class HidGestureListener:
 
         if HIDAPI_OK and _BACKEND_PREFERENCE in ("auto", "hidapi"):
             try:
-                raw_infos = list(_hid.enumerate(LOGI_VID, 0))
+                with _AutoreleasePool():
+                    raw_infos = list(_hid.enumerate(LOGI_VID, 0))
                 if not raw_infos:
                     _log_once(
                         f"hidapi-empty-{_HID_MODULE_NAME}",
@@ -1436,7 +1452,8 @@ class HidGestureListener:
             if 4 + i < LONG_LEN:
                 buf[4 + i] = b & 0xFF
         with self._tx_lock:
-            self._dev.write(buf)
+            with _AutoreleasePool():
+                self._dev.write(buf)
 
     def _rx(self, timeout_ms=2000):
         """Read one HID input report (blocking with timeout).
@@ -1445,7 +1462,8 @@ class HidGestureListener:
         dev = self._dev
         if dev is None:
             return None
-        d = dev.read(64, timeout_ms)
+        with _AutoreleasePool():
+            d = dev.read(64, timeout_ms)
         return list(d) if d else None
 
     def _request(self, feat, func, params, timeout_ms=2000):
@@ -3015,12 +3033,13 @@ class HidGestureListener:
                                 "[HidGesture] HID path access before open: "
                                 f"{_format_linux_device_access(path)}",
                             )
-                        if _HID_API_STYLE == "hidapi":
-                            d = _hid.device()
-                            d.open_path(open_info["path"])
-                        else:
-                            d = _HidDeviceCompat(open_info["path"])
-                        d.set_nonblocking(False)
+                        with _AutoreleasePool():
+                            if _HID_API_STYLE == "hidapi":
+                                d = _hid.device()
+                                d.open_path(open_info["path"])
+                            else:
+                                d = _HidDeviceCompat(open_info["path"])
+                            d.set_nonblocking(False)
                     self._dev = d
                     opened_transport = open_info.get("transport") or transport
                     opened_up = int(open_info.get("usage_page", up) or 0)
@@ -3308,7 +3327,8 @@ class HidGestureListener:
 
             # Couldn't use this interface -- close and try next
             try:
-                self._dev.close()
+                with _AutoreleasePool():
+                    self._dev.close()
             except Exception:
                 pass
             self._dev = None
@@ -3443,7 +3463,8 @@ class HidGestureListener:
             self._undivert()
             try:
                 if self._dev:
-                    self._dev.close()
+                    with _AutoreleasePool():
+                        self._dev.close()
             except Exception:
                 pass
             self._dev = None
