@@ -546,6 +546,37 @@ class UpdateInstallerTests(unittest.TestCase):
             self.assertFalse(runtime.update_supported)
             self.assertEqual(runtime.reason, "install path not writable")
 
+    @unittest.skipUnless(sys.platform == "win32", "needs Windows ACLs")
+    def test_write_probe_returns_when_windows_denies_access(self):
+        everyone = "*S-1-1-0"
+        probe = (
+            "import sys; from pathlib import Path; "
+            "from core.update_installer import _probe_directory_writable; "
+            "print(_probe_directory_writable(Path(sys.argv[1])))"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(
+                ["icacls", tmp, "/deny", f"{everyone}:(WD)"],
+                check=True,
+                capture_output=True,
+            )
+            try:
+                result = subprocess.run(
+                    [sys.executable, "-c", probe, tmp],
+                    cwd=Path(__file__).resolve().parents[1],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+            finally:
+                subprocess.run(
+                    ["icacls", tmp, "/remove:d", everyone],
+                    check=True,
+                    capture_output=True,
+                )
+
+        self.assertEqual(result.stdout.strip(), "False", result.stderr)
+
     def test_download_to_file_reports_progress_and_honors_pre_cancel(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
