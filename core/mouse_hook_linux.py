@@ -527,7 +527,13 @@ class MouseHook(BaseMouseHook):
 
     def _filtered_uinput_events(self, dev):
         caps = dict(dev.capabilities(absinfo=False))
-        for filtered_type in (_ecodes.EV_SYN, getattr(_ecodes, "EV_FF", None)):
+        # EV_ABS: absinfo=False carries no axis ranges, and libinput rejects a
+        # whole device that has an absolute axis with min == max (#331).
+        for filtered_type in (
+            _ecodes.EV_SYN,
+            _ecodes.EV_ABS,
+            getattr(_ecodes, "EV_FF", None),
+        ):
             if filtered_type is not None:
                 caps.pop(filtered_type, None)
         rel_type = _ecodes.EV_REL
