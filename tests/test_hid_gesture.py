@@ -1528,5 +1528,95 @@ class HidReconnectStormTests(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 0.5)
 
 
+class HidapiAutoreleasePoolTests(unittest.TestCase):
+    """macOS hidapi calls must drain an autorelease pool to avoid leaking
+    HIDLibElement / HIDElement / CFData objects on the HidGesture thread."""
+
+    def test_hidapi_enumerate_open_io_close_drain_autorelease_pool(self):
+        events = []
+
+        class RecordingPool:
+            def __enter__(self):
+                events.append("enter")
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                events.append("exit")
+                return False
+
+        class RecordingDev:
+            def open_path(self, path):
+                events.append(("open_path", path))
+
+            def set_nonblocking(self, enabled):
+                events.append(("set_nonblocking", enabled))
+
+            def write(self, buf):
+                events.append("write")
+                return len(buf)
+
+            def read(self, size, timeout_ms=0):
+                events.append("read")
+                return b"\x11\x01"
+
+            def close(self):
+                events.append("close")
+
+        info = {
+            "product_id": 0xC52B,
+            "usage_page": 0xFF00,
+            "usage": 0x0001,
+            "product_string": "USB Receiver",
+            "path": b"DevSrvsID:123",
+        }
+        fake_dev = RecordingDev()
+        listener = hid_gesture.HidGestureListener()
+
+        with (
+            patch.object(hid_gesture, "_AutoreleasePool", RecordingPool),
+            patch.object(hid_gesture, "HIDAPI_OK", True),
+            patch.object(hid_gesture, "_BACKEND_PREFERENCE", "hidapi"),
+            patch.object(hid_gesture, "_HID_API_STYLE", "hidapi"),
+            patch.object(
+                hid_gesture,
+                "_hid",
+                SimpleNamespace(
+                    enumerate=lambda vid, pid: [info],
+                    device=lambda: fake_dev,
+                ),
+                create=True,
+            ),
+            patch.object(listener, "_find_feature", return_value=None),
+            patch(
+                "core.hid_gesture._load_last_device_cache",
+                return_value=None,
+            ),
+            patch("builtins.print"),
+        ):
+            # Failed probe: enumerate -> open_path -> close, each inside a pool
+            self.assertFalse(listener._try_connect())
+            # Direct I/O and stop teardown also drain pools
+            listener._dev = fake_dev
+            listener._tx(0x11, 0x00, 0x00, [])
+            listener._rx(timeout_ms=10)
+            listener.stop()
+
+        # Every hidapi operation must happen while inside an active pool
+        depth = 0
+        saw_ops = set()
+        for item in events:
+            if item == "enter":
+                depth += 1
+            elif item == "exit":
+                depth -= 1
+                self.assertGreaterEqual(depth, 0)
+            else:
+                op = item[0] if isinstance(item, tuple) else item
+                self.assertGreater(depth, 0, f"{op} ran outside _AutoreleasePool")
+                saw_ops.add(op)
+        self.assertEqual(depth, 0)
+        self.assertTrue({"open_path", "write", "read", "close"}.issubset(saw_ops))
+
+
 if __name__ == "__main__":
     unittest.main()
