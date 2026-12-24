@@ -1343,6 +1343,40 @@ class MacOSTapReturnBoxTests(unittest.TestCase):
         self.assertEqual(Quartz.CGEventGetType(box), Quartz.kCGEventScrollWheel)
 
 
+@unittest.skipUnless(sys.platform == "darwin", "macOS-only tests")
+class MacOSWakeReconnectOnInputTests(unittest.TestCase):
+    """When disconnected, passing-through mouse events nudge the HID reconnect
+    backoff loop so a newly woken mouse reconnects immediately."""
+
+    def setUp(self):
+        self._orig_quartz = getattr(mouse_hook, "Quartz", None)
+        self.mock_quartz = MagicMock(name="Quartz")
+        self.mock_quartz.kCGEventMouseMoved = 5
+        self.mock_quartz.kCGEventSourceUserData = 42
+        self.mock_quartz.CGEventGetIntegerValueField.return_value = 0
+        mouse_hook.Quartz = self.mock_quartz
+
+    def tearDown(self):
+        if self._orig_quartz is not None:
+            mouse_hook.Quartz = self._orig_quartz
+        elif hasattr(mouse_hook, "Quartz") and isinstance(
+                mouse_hook.Quartz, MagicMock):
+            del mouse_hook.Quartz
+
+    def test_disconnected_event_nudges_hid_wake_connect_and_passes_through(self):
+        hook = mouse_hook.MouseHook()
+        hook._running = True
+        hook._connected_device = None
+        hook._hid_gesture = MagicMock(name="hid_gesture")
+        cg_event = MagicMock(name="cg_event")
+
+        result = hook._event_tap_callback(
+            None, self.mock_quartz.kCGEventMouseMoved, cg_event, None)
+
+        self.assertIs(result, cg_event)
+        hook._hid_gesture.wake_connect.assert_called_once_with(min_interval_s=5.0)
+
+
 class LinuxShiftWheelHScrollTests(unittest.TestCase):
     """Verify Linux REL_WHEEL is translated to REL_HWHEEL when Shift is held."""
 

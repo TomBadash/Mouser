@@ -1110,6 +1110,8 @@ class HidGestureListener:
         self._smart_shift_slot_lock = threading.Lock()
         self._smart_shift_event = threading.Event()
         self._reconnect_requested = False
+        self._connect_wake_event = threading.Event()
+        self._last_activity_wake_at = 0.0
         # signature -> monotonic deadline; see _REPROG_ABSENT_COOLDOWN_S.
         self._reprog_absent_until = {}
         self._pending_battery = None
@@ -1204,6 +1206,7 @@ class HidGestureListener:
                 print(f"[HidGesture] stop: horizontal invert revert failed: {exc}")
             self._wheel_divert_state = False
         self._running = False
+        self._connect_wake_event.set()
         d = self._dev
         if d:
             try:
@@ -2096,8 +2099,27 @@ class HidGestureListener:
         Thread-safe: sets a flag checked at the top of the inner event loop.
         The loop raises IOError, which triggers full cleanup + _try_connect(),
         re-applying all button diverts (including CID 0x00C4).
+        Also interrupts any disconnected connect-backoff sleep immediately.
         """
         self._reconnect_requested = True
+        self._connect_wake_event.set()
+
+    def wake_connect(self, min_interval_s=0.0):
+        """Interrupt a disconnected connect-backoff sleep so a newly woken
+        mouse reconnects immediately instead of waiting up to 30 s.
+
+        Safe to call from hot input callbacks: returns immediately when
+        already connected or within ``min_interval_s`` of the last wake.
+        """
+        if self._connected or not self._running:
+            return False
+        if min_interval_s > 0.0:
+            now = time.monotonic()
+            if now - self._last_activity_wake_at < min_interval_s:
+                return False
+            self._last_activity_wake_at = now
+        self._connect_wake_event.set()
+        return True
 
     def read_smart_shift(self):
         """Queue a Smart Shift read.
@@ -3316,12 +3338,15 @@ class HidGestureListener:
         return False
 
     def _interruptible_sleep(self, seconds):
-        """Sleep up to ``seconds`` in 0.1 s slices, returning early if the
-        listener has been stopped so teardown stays responsive."""
-        for _ in range(int(max(0.0, seconds) / 0.1)):
-            if not self._running:
-                return
-            time.sleep(0.1)
+        """Sleep up to ``seconds``, returning early if the listener has been
+        stopped or woken for an immediate reconnect attempt."""
+        duration = max(0.0, float(seconds))
+        if duration <= 0.0 or not self._running:
+            return False
+        woke = self._connect_wake_event.wait(timeout=duration)
+        if woke:
+            self._connect_wake_event.clear()
+        return woke
 
     def _main_loop(self):
         """Outer loop: connect → listen → reconnect on error/disconnect."""
@@ -3342,10 +3367,13 @@ class HidGestureListener:
                         f"backoff up to {_CONNECT_BACKOFF_MAX_S:.0f} s…"
                     )
                     retry_logged = True
-                self._interruptible_sleep(connect_backoff_s)
-                connect_backoff_s = min(
-                    connect_backoff_s * 2, _CONNECT_BACKOFF_MAX_S
-                )
+                woke = self._interruptible_sleep(connect_backoff_s)
+                if woke and self._running:
+                    connect_backoff_s = _CONNECT_BACKOFF_BASE_S
+                else:
+                    connect_backoff_s = min(
+                        connect_backoff_s * 2, _CONNECT_BACKOFF_MAX_S
+                    )
                 continue
             retry_logged = False
             connect_backoff_s = _CONNECT_BACKOFF_BASE_S

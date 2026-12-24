@@ -3,6 +3,7 @@ import importlib
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from types import SimpleNamespace
@@ -1526,6 +1527,45 @@ class HidReconnectStormTests(unittest.TestCase):
         start = time.monotonic()
         listener._interruptible_sleep(5)
         self.assertLess(time.monotonic() - start, 0.5)
+
+    def test_wake_connect_interrupts_backoff_sleep(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._running = True
+        listener._connected = False
+        timer = threading.Timer(0.05, listener.wake_connect)
+        timer.start()
+        try:
+            start = time.monotonic()
+            woke = listener._interruptible_sleep(5.0)
+            elapsed = time.monotonic() - start
+        finally:
+            timer.cancel()
+        self.assertTrue(woke)
+        self.assertLess(elapsed, 0.5)
+
+    def test_wake_connect_throttles_activity_and_skips_when_connected(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._running = True
+        listener._connected = False
+        self.assertTrue(listener.wake_connect(min_interval_s=5.0))
+        self.assertFalse(listener.wake_connect(min_interval_s=5.0))
+        listener._connected = True
+        self.assertFalse(listener.wake_connect(min_interval_s=0.0))
+
+    def test_force_reconnect_wakes_sleeping_reconnect_loop(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._running = True
+        listener._connected = False
+        timer = threading.Timer(0.05, listener.force_reconnect)
+        timer.start()
+        try:
+            start = time.monotonic()
+            woke = listener._interruptible_sleep(5.0)
+            elapsed = time.monotonic() - start
+        finally:
+            timer.cancel()
+        self.assertTrue(woke)
+        self.assertLess(elapsed, 0.5)
 
 
 if __name__ == "__main__":
