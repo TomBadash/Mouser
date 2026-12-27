@@ -863,12 +863,15 @@ Item {
 
                             // Battery badge
                             Rectangle {
-                                visible: backend.batteryLevel >= 0
+                                id: battBadge
+                                visible: backend.batteryLevel >= 0 || backend.batteryCharging
                                 width: battRow.implicitWidth + 16
                                 height: 24; radius: 12
                                 anchors.verticalCenter: parent.verticalCenter
+                                readonly property int shownLevel:
+                                    backend.batteryCharging ? 100 : backend.batteryLevel
                                 color: {
-                                    var lvl = backend.batteryLevel
+                                    var lvl = shownLevel
                                     if (lvl <= 20) return Qt.rgba(0.88, 0.2, 0.2, 0.18)
                                     if (lvl <= 40) return Qt.rgba(0.9, 0.56, 0.1, 0.18)
                                     return Qt.rgba(0, 0.83, 0.67, uiState.darkMode ? 0.12 : 0.16)
@@ -885,7 +888,7 @@ Item {
                                         height: 14
                                         name: backend.batteryCharging ? "battery-charging" : "battery-high"
                                         iconColor: {
-                                            var lvl = backend.batteryLevel
+                                            var lvl = battBadge.shownLevel
                                             if (lvl <= 20) return "#e05555"
                                             if (lvl <= 40) return "#e09045"
                                             return theme.accent
@@ -893,10 +896,21 @@ Item {
                                     }
 
                                     Text {
-                                        text: backend.batteryLevel + "%"
+                                        text: {
+                                            if (backend.batteryCharging) {
+                                                if (backend.batteryLevel === 100)
+                                                    return s["mouse.battery_charged"]
+                                                if (backend.batteryLevel < 0)
+                                                    return backend.batteryLastKnownLevel >= 0
+                                                        ? s["mouse.battery_charging_last"].replace(
+                                                              "{level}", backend.batteryLastKnownLevel)
+                                                        : s["mouse.battery_charging"]
+                                            }
+                                            return backend.batteryLevel + "%"
+                                        }
                                         font { family: uiState.fontFamily; pixelSize: 11; bold: true }
                                         color: {
-                                            var lvl = backend.batteryLevel
+                                            var lvl = battBadge.shownLevel
                                             if (lvl <= 20) return "#e05555"
                                             if (lvl <= 40) return "#e09045"
                                             return theme.accent
