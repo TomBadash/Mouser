@@ -52,6 +52,8 @@ class ScanTests(unittest.TestCase):
             "url = 'https://github.com/someone/Mouser/releases'",
             "url = 'https://github.com/TomBadash/Mouser-evil'",
             "from tests.helper import run",
+            "sys.path.insert(0, folder)",
+            "Qt.openUrlExternally(link)",
         ):
             with self.subTest(line=line):
                 self.assertTrue(_blocking(_file("core/engine.py", line)))
@@ -161,6 +163,30 @@ class MainTests(unittest.TestCase):
         self.assertEqual(
             self._run(action="labeled", label=gate.APPROVAL_LABEL, current_head="sha2"),
             ([], True))
+
+
+class PublishMissingTests(unittest.TestCase):
+    def test_judges_only_pull_requests_without_a_verdict(self):
+        posted = {}
+
+        def call(_self, method, path, body=None):
+            if path.startswith("/pulls?"):
+                return [{"number": n, "head": {"sha": f"sha{n}"}} for n in (1, 2)]
+            if path.startswith("/commits/sha1/"):
+                return {"statuses": [{"context": gate.STATUS_CONTEXT}]}
+            if path.startswith("/commits/"):
+                return {"statuses": [{"context": "other"}]}
+            if "/files?" in path:
+                return [_file("core/engine.py", "subprocess.run(cmd)")]
+            if method == "GET":
+                return {"head": {"sha": "sha2"}, "changed_files": 1}
+            posted[path] = body["state"]
+            return None
+
+        with patch.object(gate.GitHub, "call", call), redirect_stdout(io.StringIO()), \
+                patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+            gate.publish_missing(gate.GitHub("t", "o/r"), "master", "https://example.test")
+        self.assertEqual(posted, {"/statuses/sha2": "failure"})
 
 
 class WorkflowTests(unittest.TestCase):
