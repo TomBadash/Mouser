@@ -946,6 +946,8 @@ _WDS_STATUS_RECONNECTION = 0x01
 _WDS_REQUEST_RECONFIGURE = 0x01
 DEFAULT_GESTURE_CID = DEFAULT_GESTURE_CIDS[0]
 
+BATTERY_LEVEL_UNKNOWN = -1
+
 # REPROG_V4 ``setCidReporting`` control flags (fn 3 byte 2). The
 # protocol packs four bits we ever toggle from this module:
 #   bit 0 (0x01) = temporary divert    -- volatile, cleared on disconnect.
@@ -2737,7 +2739,7 @@ class HidGestureListener:
         return self._battery_result
 
     @staticmethod
-    def _parse_battery_params(params):
+    def _parse_battery_params(params, feature_id=None):
         """Extract ``(level, charging)`` from a 0x1004/0x1000 battery payload.
 
         Both features put the state-of-charge % in ``params[0]`` and the
@@ -2749,8 +2751,19 @@ class HidGestureListener:
         level = params[0] if params else None
         if level is None or not (0 <= level <= 100):
             return None
-        charging = len(params) > 2 and params[2] in (1, 2, 3, 4)
+        status = params[2] if len(params) > 2 else 0
+        charging = status in (1, 2, 3, 4)
+        if feature_id == FEAT_BATTERY_STATUS:
+            if status == 3:
+                level = 100
+            elif status != 0 and level == 0:
+                level = BATTERY_LEVEL_UNKNOWN
         return (level, charging)
+
+    @staticmethod
+    def _format_battery(level, charging):
+        text = "level unknown" if level == BATTERY_LEVEL_UNKNOWN else f"{level}%"
+        return text + (" (charging)" if charging else "")
 
     def _apply_pending_read_battery(self):
         """Called from the listener thread to read current battery level."""
@@ -2769,12 +2782,12 @@ class HidGestureListener:
         result = None
         if resp:
             _, _, _, _, params = resp
-            result = self._parse_battery_params(params)
+            result = self._parse_battery_params(params, self._battery_feature_id)
         if result is not None:
             level, charging = result
             if level != self._last_logged_battery:
-                suffix = " (charging)" if charging else ""
-                print(f"[HidGesture] Battery ({label}): {level}%{suffix}")
+                print(f"[HidGesture] Battery ({label}): "
+                      f"{self._format_battery(level, charging)}")
                 self._last_logged_battery = level
         self._battery_result = result
 
@@ -2804,15 +2817,14 @@ class HidGestureListener:
         # Devices broadcast battery status when they (re)link to a receiver,
         # which is also when they drop our temporary diverts.
         self._divert_check_due = True
-        result = self._parse_battery_params(params)
+        result = self._parse_battery_params(params, self._battery_feature_id)
         if result is None:
             return
         level, charging = result
         if (level, charging) == self._last_battery_event:
             return
         self._last_battery_event = (level, charging)
-        suffix = " (charging)" if charging else ""
-        print(f"[HidGesture] Battery event: {level}%{suffix}")
+        print(f"[HidGesture] Battery event: {self._format_battery(level, charging)}")
         if self._on_battery:
             try:
                 self._on_battery(level, charging)

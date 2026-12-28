@@ -34,6 +34,7 @@ HSCROLL_ACTION_COOLDOWN_S = 0.35
 HSCROLL_VOLUME_COOLDOWN_S = 0.06
 _VOLUME_ACTIONS = {"volume_up", "volume_down"}
 BACKGROUND_BATTERY_POLL_INTERVAL_S = 1800
+CONNECT_BATTERY_READ_ATTEMPTS = 3
 BACKGROUND_SMART_SHIFT_POLL_INTERVAL_S = 300
 BACKGROUND_HID_POLL_IDLE_GRACE_S = 60.0
 BACKGROUND_HID_POLL_EVENT_FUZZ_S = 2.0
@@ -1371,18 +1372,22 @@ class Engine:
         _last_battery = time.time() - _battery_poll_interval  # fire immediately
         _last_ss = time.time() - _ss_poll_interval            # fire immediately
         _last_ss_mode = None
+        _connect_reads_left = CONNECT_BATTERY_READ_ATTEMPTS
 
         while not stop_event.is_set():
             now = time.time()
             hg = self.hook._hid_gesture
             if hg and hg.connected_device is not None:
-                if (
+                if _connect_reads_left > 0 or (
                     now - _last_battery >= _battery_poll_interval
                     and self._background_hid_poll_allowed(now)
                 ):
                     _last_battery = now
                     self._record_background_hid_poll(now)
                     result = hg.read_battery()
+                    _connect_reads_left = (
+                        0 if result is not None else _connect_reads_left - 1
+                    )
                     if stop_event.is_set():
                         return
                     if result is not None and self._battery_read_cb:

@@ -60,6 +60,9 @@ _TRANSLATIONS = {
         # Mouse page — connection / status
         "mouse.connected": "Connected",
         "mouse.not_connected": "Not Connected",
+        "mouse.battery_charging": "Charging",
+        "mouse.battery_charging_last": "Charging (last {level}%)",
+        "mouse.battery_charged": "Charged",
         "mouse.waiting_for_connection": "Waiting for connection",
         "mouse.connect_mouse": "Connect your Logitech mouse",
         "mouse.connect_mouse_desc": "Mouser will detect the active device, unlock button mapping, and enable the correct layout mode as soon as the mouse is available.",
@@ -257,6 +260,7 @@ _TRANSLATIONS = {
         "tray.update_available": "Mouser {version} is available. Open the release page to download it.",
         "tray.quit": "Quit Mouser",
         "tray.tray_message": "Mouser is running in the system tray. Click the icon to open settings.",
+        "tray.battery_low": "{device}: battery at {level}%. Charge it or replace the battery soon.",
 
         # Accessibility dialog (macOS)
         "accessibility.title": "Accessibility Permission Required",
@@ -337,6 +341,9 @@ _TRANSLATIONS = {
 
         "mouse.connected": "\u5df2\u8fde\u63a5",
         "mouse.not_connected": "\u672a\u8fde\u63a5",
+        "mouse.battery_charging": "\u5145\u7535\u4e2d",
+        "mouse.battery_charging_last": "\u5145\u7535\u4e2d\uff08\u4e0a\u6b21 {level}%\uff09",
+        "mouse.battery_charged": "\u5df2\u5145\u6ee1",
         "mouse.waiting_for_connection": "\u7b49\u5f85\u8fde\u63a5",
         "mouse.connect_mouse": "\u8fde\u63a5\u60a8\u7684\u7f57\u6280\u9f20\u6807",
         "mouse.connect_mouse_desc": "Mouser \u5c06\u68c0\u6d4b\u6d3b\u52a8\u8bbe\u5907\uff0c\u89e3\u9501\u6309\u952e\u6620\u5c04\uff0c\u5e76\u5728\u9f20\u6807\u53ef\u7528\u540e\u542f\u7528\u6b63\u786e\u7684\u5e03\u5c40\u6a21\u5f0f\u3002",
@@ -524,6 +531,7 @@ _TRANSLATIONS = {
         "tray.update_available": "Mouser {version} \u53ef\u7528\u3002\u8bf7\u6253\u5f00\u53d1\u5e03\u9875\u9762\u624b\u52a8\u4e0b\u8f7d\u3002",
         "tray.quit": "\u9000\u51fa Mouser",
         "tray.tray_message": "Mouser \u6b63\u5728\u7cfb\u7edf\u6258\u76d8\u4e2d\u8fd0\u884c\u3002\u70b9\u51fb\u56fe\u6807\u6253\u5f00\u8bbe\u7f6e\u3002",
+        "tray.battery_low": "{device}\uff1a\u7535\u6c60\u7535\u91cf\u4e3a {level}%\uff0c\u8bf7\u5c3d\u5feb\u5145\u7535\u6216\u66f4\u6362\u7535\u6c60\u3002",
 
         "accessibility.title": "\u9700\u8981\u8f85\u52a9\u529f\u80fd\u6743\u9650",
         "accessibility.text": (
@@ -599,6 +607,9 @@ _TRANSLATIONS = {
 
         "mouse.connected": "\u5df2\u9023\u7dda",
         "mouse.not_connected": "\u672a\u9023\u7dda",
+        "mouse.battery_charging": "\u5145\u96fb\u4e2d",
+        "mouse.battery_charging_last": "\u5145\u96fb\u4e2d\uff08\u4e0a\u6b21 {level}%\uff09",
+        "mouse.battery_charged": "\u5df2\u5145\u6eff",
         "mouse.waiting_for_connection": "\u7b49\u5f85\u9023\u7dda",
         "mouse.connect_mouse": "\u9023\u63a5\u60a8\u7684\u7f85\u6280\u6ed1\u9f20",
         "mouse.connect_mouse_desc": "Mouser \u5c07\u5075\u6e2c\u6d3b\u52d5\u88dd\u7f6e\uff0c\u89e3\u9396\u6309\u9375\u5c0d\u6620\uff0c\u4e26\u5728\u6ed1\u9f20\u53ef\u7528\u5f8c\u555f\u7528\u6b63\u78ba\u7684\u7248\u9762\u914d\u7f6e\u6a21\u5f0f\u3002",
@@ -786,6 +797,7 @@ _TRANSLATIONS = {
         "tray.update_available": "Mouser {version} \u53ef\u7528\u3002\u8acb\u958b\u555f\u767c\u5e03\u9801\u9762\u624b\u52d5\u4e0b\u8f09\u3002",
         "tray.quit": "\u7d50\u675f Mouser",
         "tray.tray_message": "Mouser \u6b63\u5728\u7cfb\u7d71\u5217\u4e2d\u57f7\u884c\u3002\u9ede\u64ca\u5716\u793a\u958b\u555f\u8a2d\u5b9a\u3002",
+        "tray.battery_low": "{device}\uff1a\u96fb\u6c60\u96fb\u91cf\u70ba {level}%\uff0c\u8acb\u76e1\u5feb\u5145\u96fb\u6216\u66f4\u63db\u96fb\u6c60\u3002",
 
         "accessibility.title": "\u9700\u8981\u8f14\u52a9\u4f7f\u7528\u6b0a\u9650",
         "accessibility.text": (

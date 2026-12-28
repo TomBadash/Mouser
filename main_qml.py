@@ -1402,6 +1402,7 @@ def main():
             saved_cfg = load_config()
             saved_cfg.setdefault("settings", {})["language"] = locale_mgr.language
             save_config(saved_cfg)
+            backend.syncLanguage(locale_mgr.language)
         except Exception as exc:
             print(f"[Mouser] Failed to save language preference: {exc}")
 
@@ -1413,6 +1414,13 @@ def main():
         locale_mgr.tr("tray.update_available").format(version=version),
         QSystemTrayIcon.MessageIcon.Information,
         8000,
+    ))
+
+    backend.batteryLow.connect(lambda device, level: tray.showMessage(
+        "Mouser",
+        locale_mgr.tr("tray.battery_low").format(device=device, level=level),
+        QSystemTrayIcon.MessageIcon.Warning,
+        10000,
     ))
 
     tray.setContextMenu(tray_menu)
