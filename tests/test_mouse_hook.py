@@ -74,6 +74,7 @@ class _FakeLinuxEcodes:
     EV_SYN = 0x00
     EV_REL = 0x02
     EV_KEY = 0x01
+    EV_ABS = 0x03
     REL_X = 0x00
     REL_Y = 0x01
     REL_WHEEL = 0x08
@@ -768,6 +769,28 @@ class LinuxMouseHookReconnectTests(unittest.TestCase):
         )
 
         hook._dispatch.assert_not_called()
+
+    def test_filtered_uinput_events_drop_absolute_axes(self):
+        """With absinfo=False an axis has no range, so uinput creates it with
+        min == max == 0 and libinput rejects the whole virtual mouse (#331)."""
+        module = self._reload_for_linux()
+        hook = module.MouseHook()
+        abs_volume = 0x20
+        dev = _FakeEvdevDevice(
+            name="Logitech MX Vertical",
+            path="/dev/input/event6",
+            vendor=module._LOGI_VENDOR,
+            capabilities={
+                **self._fake_caps(module),
+                module._ecodes.EV_ABS: [abs_volume],
+            },
+        )
+
+        events = hook._filtered_uinput_events(dev)
+
+        self.assertNotIn(module._ecodes.EV_ABS, events)
+        self.assertIn(module._ecodes.REL_X, events[module._ecodes.EV_REL])
+        self.assertIn(module._ecodes.BTN_LEFT, events[module._ecodes.EV_KEY])
 
     def test_filtered_uinput_events_drop_hi_res_wheel_codes(self):
         module = self._reload_for_linux()

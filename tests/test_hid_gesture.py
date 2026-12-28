@@ -1550,5 +1550,138 @@ class MacNativeRemovalTests(unittest.TestCase):
             dev.read(64, 0)
 
 
+class HidReportParsingTests(unittest.TestCase):
+    """Issue #332: plain mouse reports must not be parsed as HID++."""
+
+    # Report ID 0x02 mouse report: back button (0x08) held, small motion.
+    MOUSE_BACK_PRESS = bytes([0x02, 0x08, 0x00, 0xF0, 0xFF, 0x00, 0x00])
+    # Unsolicited battery broadcast on feature index 0x08, software-id 0.
+    BATTERY_BROADCAST = bytes([0x11, 0xFF, 0x08, 0x00, 0x55, 0x08, 0x00]
+                              + [0x00] * 13)
+
+    def test_mouse_report_is_not_parsed_as_hidpp_on_macos_and_linux(self):
+        for platform in ("darwin", "linux"):
+            with self.subTest(platform=platform), \
+                    patch.object(sys, "platform", platform):
+                self.assertIsNone(hid_gesture._parse(self.MOUSE_BACK_PRESS))
+
+    def test_hidpp_reports_still_parse_with_report_id(self):
+        with patch.object(sys, "platform", "darwin"):
+            dev, feat, func, sw, params = hid_gesture._parse(
+                self.BATTERY_BROADCAST)
+            short = hid_gesture._parse(
+                bytes([0x10, 0x01, 0x0A, 0x00, 0xFD, 0x01, 0x00]))
+        self.assertEqual((dev, feat, func, sw), (0xFF, 0x08, 0, 0))
+        self.assertEqual(params[0], 0x55)
+        self.assertEqual(short[:4], (0x01, 0x0A, 0, 0))
+
+    def test_stripped_report_id_layout_still_parses_on_windows(self):
+        with patch.object(sys, "platform", "win32"):
+            msg = hid_gesture._parse(bytes([0xFF, 0x08, 0x00, 0x55, 0x08]))
+        self.assertEqual(msg[:4], (0xFF, 0x08, 0, 0))
+
+    def test_back_button_press_does_not_overwrite_battery(self):
+        events = []
+        listener = hid_gesture.HidGestureListener(
+            on_battery=lambda level, charging: events.append(level))
+        listener._battery_idx = 0x08
+        listener._battery_feature_id = hid_gesture.FEAT_UNIFIED_BATT
+        with patch.object(sys, "platform", "darwin"):
+            listener._on_report(self.MOUSE_BACK_PRESS)
+            self.assertEqual(events, [])
+            listener._on_report(self.BATTERY_BROADCAST)
+        self.assertEqual(events, [85])
+
+
+class HidapiAutoreleasePoolTests(unittest.TestCase):
+    """macOS hidapi calls must drain an autorelease pool to avoid leaking
+    HIDLibElement / HIDElement / CFData objects on the HidGesture thread."""
+
+    def test_hidapi_enumerate_open_io_close_drain_autorelease_pool(self):
+        events = []
+
+        class RecordingPool:
+            def __enter__(self):
+                events.append("enter")
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                events.append("exit")
+                return False
+
+        class RecordingDev:
+            def open_path(self, path):
+                events.append(("open_path", path))
+
+            def set_nonblocking(self, enabled):
+                events.append(("set_nonblocking", enabled))
+
+            def write(self, buf):
+                events.append("write")
+                return len(buf)
+
+            def read(self, size, timeout_ms=0):
+                events.append("read")
+                return b"\x11\x01"
+
+            def close(self):
+                events.append("close")
+
+        info = {
+            "product_id": 0xC52B,
+            "usage_page": 0xFF00,
+            "usage": 0x0001,
+            "product_string": "USB Receiver",
+            "path": b"DevSrvsID:123",
+        }
+        fake_dev = RecordingDev()
+        listener = hid_gesture.HidGestureListener()
+
+        with (
+            patch.object(hid_gesture, "_AutoreleasePool", RecordingPool),
+            patch.object(hid_gesture, "HIDAPI_OK", True),
+            patch.object(hid_gesture, "_BACKEND_PREFERENCE", "hidapi"),
+            patch.object(hid_gesture, "_HID_API_STYLE", "hidapi"),
+            patch.object(
+                hid_gesture,
+                "_hid",
+                SimpleNamespace(
+                    enumerate=lambda vid, pid: [info],
+                    device=lambda: fake_dev,
+                ),
+                create=True,
+            ),
+            patch.object(listener, "_find_feature", return_value=None),
+            patch(
+                "core.hid_gesture._load_last_device_cache",
+                return_value=None,
+            ),
+            patch("builtins.print"),
+        ):
+            # Failed probe: enumerate -> open_path -> close, each inside a pool
+            self.assertFalse(listener._try_connect())
+            # Direct I/O and stop teardown also drain pools
+            listener._dev = fake_dev
+            listener._tx(0x11, 0x00, 0x00, [])
+            listener._rx(timeout_ms=10)
+            listener.stop()
+
+        # Every hidapi operation must happen while inside an active pool
+        depth = 0
+        saw_ops = set()
+        for item in events:
+            if item == "enter":
+                depth += 1
+            elif item == "exit":
+                depth -= 1
+                self.assertGreaterEqual(depth, 0)
+            else:
+                op = item[0] if isinstance(item, tuple) else item
+                self.assertGreater(depth, 0, f"{op} ran outside _AutoreleasePool")
+                saw_ops.add(op)
+        self.assertEqual(depth, 0)
+        self.assertTrue({"open_path", "write", "read", "close"}.issubset(saw_ops))
+
+
 if __name__ == "__main__":
     unittest.main()
