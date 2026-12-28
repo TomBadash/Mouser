@@ -7,13 +7,16 @@ on:
   pull_request_target:
     branches: [master]
     types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+  # By hand: judge open pull requests that have no verdict yet.
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   gate:
     if: >-
-      contains(fromJSON('["opened", "reopened", "synchronize"]'), github.event.action)
+      github.event_name == 'workflow_dispatch'
+      || contains(fromJSON('["opened", "reopened", "synchronize"]'), github.event.action)
       || (github.event.action == 'edited' && github.event.changes.base)
       || github.event.label.name == 'security-approved'
     runs-on: ubuntu-latest

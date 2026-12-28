@@ -163,6 +163,30 @@ class MainTests(unittest.TestCase):
             ([], True))
 
 
+class PublishMissingTests(unittest.TestCase):
+    def test_judges_only_pull_requests_without_a_verdict(self):
+        posted = {}
+
+        def call(_self, method, path, body=None):
+            if path.startswith("/pulls?"):
+                return [{"number": n, "head": {"sha": f"sha{n}"}} for n in (1, 2)]
+            if path.startswith("/commits/sha1/"):
+                return {"statuses": [{"context": gate.STATUS_CONTEXT}]}
+            if path.startswith("/commits/"):
+                return {"statuses": [{"context": "other"}]}
+            if "/files?" in path:
+                return [_file("core/engine.py", "subprocess.run(cmd)")]
+            if method == "GET":
+                return {"head": {"sha": "sha2"}, "changed_files": 1}
+            posted[path] = body["state"]
+            return None
+
+        with patch.object(gate.GitHub, "call", call), redirect_stdout(io.StringIO()), \
+                patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+            gate.publish_missing(gate.GitHub("t", "o/r"), "master", "https://example.test")
+        self.assertEqual(posted, {"/statuses/sha2": "failure"})
+
+
 class WorkflowTests(unittest.TestCase):
     def test_gate_never_checks_out_the_pull_request(self):
         text = (ROOT / ".github/workflows/pr-security.yml").read_text(encoding="utf-8")

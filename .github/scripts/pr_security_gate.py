@@ -230,31 +230,19 @@ class GitHub:
                 raise
 
 
-def main() -> int:
-    with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
-        event = json.load(handle)
-    github = GitHub(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"])
-    number = event["pull_request"]["number"]
-    head = event["pull_request"]["head"]["sha"]
-    run_url = (f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
-               f"/actions/runs/{os.environ['GITHUB_RUN_ID']}")
-
-    approved = is_approval(event)
-    if not approved:
-        github.remove_label(number)
-
+def publish(github: GitHub, number: int, head: str, approved: bool, run_url: str) -> None:
     # The file list describes the current head. If a push landed after this
     # event, leave the verdict to that push's own run.
     files = github.files(number)
     current = github.call("GET", f"/pulls/{number}")
     if current["head"]["sha"] != head:
         github.remove_label(number)
-        print("The pull request moved on; a newer run will report.")
-        return 0
+        print(f"#{number} moved on; a newer run will report.")
+        return
 
     findings = scan(files, current["changed_files"])
     state, description = decide(findings, approved)
-    report = summary(findings, state, description)
+    report = summary(findings, f"{state} (#{number})", description)
     print(report)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
@@ -265,6 +253,41 @@ def main() -> int:
         "description": description[:140],
         "target_url": run_url,
     })
+
+
+def publish_missing(github: GitHub, base: str, run_url: str) -> None:
+    """Judge open pull requests that have no verdict yet. Never approves."""
+    page = 1
+    while True:
+        batch = github.call(
+            "GET", f"/pulls?state=open&base={urllib.parse.quote(base)}&per_page=100&page={page}")
+        for pull in batch:
+            head = pull["head"]["sha"]
+            combined = github.call("GET", f"/commits/{head}/status?per_page=100")
+            if any(s["context"] == STATUS_CONTEXT for s in combined["statuses"]):
+                continue
+            publish(github, pull["number"], head, False, run_url)
+        if len(batch) < 100:
+            return
+        page += 1
+
+
+def main() -> int:
+    with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
+        event = json.load(handle)
+    github = GitHub(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"])
+    run_url = (f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
+               f"/actions/runs/{os.environ['GITHUB_RUN_ID']}")
+
+    if "pull_request" not in event:  # started by hand
+        publish_missing(github, event["repository"]["default_branch"], run_url)
+        return 0
+
+    number = event["pull_request"]["number"]
+    approved = is_approval(event)
+    if not approved:
+        github.remove_label(number)
+    publish(github, number, event["pull_request"]["head"]["sha"], approved, run_url)
     return 0
 
 
