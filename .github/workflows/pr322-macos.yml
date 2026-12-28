@@ -1,0 +1,27 @@
+name: PR 322 macOS check
+on:
+  push:
+    branches: [claude/project-thread-jtki28]
+permissions:
+  contents: read
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        tree: [merged, master]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: python -m pip install -q -r requirements.txt
+      - name: Probe real IOKit
+        run: |
+          cp -R tools/pr322 "$RUNNER_TEMP/pr322"
+          if [ "${{ matrix.tree }}" = master ]; then git checkout -q origin/master; fi
+          sudo "$(which python)" "$RUNNER_TEMP/pr322/probe.py"
+      - name: Unit tests
+        if: always()
+        run: python -m unittest discover -v -s tests -p "test_*.py"
