@@ -52,6 +52,8 @@ class ScanTests(unittest.TestCase):
             "url = 'https://github.com/someone/Mouser/releases'",
             "url = 'https://github.com/TomBadash/Mouser-evil'",
             "from tests.helper import run",
+            "sys.path.insert(0, folder)",
+            "Qt.openUrlExternally(link)",
         ):
             with self.subTest(line=line):
                 self.assertTrue(_blocking(_file("core/engine.py", line)))

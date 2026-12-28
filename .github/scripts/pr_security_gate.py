@@ -53,6 +53,11 @@ CODE_PATTERNS = (
      r"\bbuiltins\b|__builtins__|\bmarshal\b|\bpickle\b|\bdill\b|\bshelve\b|"
      r"\bFunctionType\b|\bCodeType\b|Qt\.createQmlObject|\byaml\.(unsafe_)?load\b",
      "runs or loads dynamic code"),
+    (r"\bsys\.(path|meta_path|path_hooks|modules)\b|\bQPluginLoader\b|\bQLibrary\b|"
+     r"\baddImportPath\b|\baddLibraryPath\b",
+     "changes where code is loaded from"),
+    (r"\bwebbrowser\b|\bopenUrl(Externally)?\b|\bQDesktopServices\b",
+     "opens a link or file outside the app"),
     (r"\bbase64\b|\bb64decode\b|\bunhexlify\b|\bfromhex\b|\bcodecs\.decode\b|"
      r"\bzlib\b|\blzma\b|\bbz2\b|(\\x[0-9a-fA-F]{2}){12}|[A-Za-z0-9+/]{160}",
      "encoded or hidden data"),
