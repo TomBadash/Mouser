@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import uuid
 import zipfile
 
 from core.version import APP_VERSION
@@ -542,30 +543,26 @@ def same_volume_windows_stage_dir(
 
 
 def _probe_directory_writable(directory: Path) -> bool:
+    # Do not use tempfile.mkstemp() here. On Windows it treats "access denied"
+    # as a name collision and retries up to TMP_MAX (2**31 - 1) times.
+    marker = directory / f".mouser-update-write-test-{uuid.uuid4().hex}"
     try:
-        handle, marker = tempfile.mkstemp(
-            prefix=".mouser-update-write-test-",
-            dir=str(directory),
-        )
+        marker_file = open(marker, "xb")
     except OSError:
         return False
     try:
-        with os.fdopen(handle, "wb") as marker_file:
+        with marker_file:
             marker_file.write(b"mouser")
             marker_file.flush()
             os.fsync(marker_file.fileno())
     except OSError:
         try:
-            os.close(handle)
-        except OSError:
-            pass
-        try:
-            Path(marker).unlink()
+            marker.unlink()
         except OSError:
             pass
         return False
     try:
-        Path(marker).unlink()
+        marker.unlink()
     except OSError:
         return False
     return True
