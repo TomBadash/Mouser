@@ -222,9 +222,12 @@ mouser/
 ├── packaging/linux/             # 69-mouser-logitech.rules + install-linux-permissions.sh
 ├── .github/workflows/
 │   ├── ci.yml                   # CI checks (compile, tests, QML lint)
+│   ├── codeql.yml               # CodeQL vulnerability scan
+│   ├── pr-security.yml          # Blocks sensitive PRs until the owner adds `security-approved`
 │   └── release.yml              # Automated release builds (Windows / macOS arm64+intel / Linux)
 ├── README.md / README_CN.md / readme_mac_osx.md / CONTRIBUTING_DEVICES.md / DEVELOPMENT.md
 ├── requirements.txt
+├── requirements-release.txt     # Pinned, hash-checked dependencies for release builds
 │
 ├── core/                        # Backend logic
 │   ├── accessibility.py         # macOS Accessibility trust checks

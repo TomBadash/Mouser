@@ -13,8 +13,10 @@ on:
         required: false
         default: ""
 
+# Build jobs run third-party code (pip, PyInstaller), so they get a read-only
+# token. Only the release job below may write.
 permissions:
-  contents: write
+  contents: read
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
@@ -26,14 +28,16 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install --require-hashes -r requirements-release.txt
 
       - name: Build with PyInstaller
         run: pyinstaller Mouser.spec --noconfirm
@@ -41,7 +45,7 @@ jobs:
       - name: Create archive
         run: Compress-Archive -Path dist\Mouser -DestinationPath Mouser-Windows.zip
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Mouser-Windows
           path: Mouser-Windows.zip
@@ -66,15 +70,17 @@ jobs:
             archive_name: Mouser-macOS-intel.zip
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
           architecture: ${{ matrix.python_architecture }}
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install --require-hashes -r requirements-release.txt
 
       - name: Build macOS app
         env:
@@ -86,7 +92,7 @@ jobs:
       - name: Create archive
         run: cd dist && zip -r -y "../${{ matrix.archive_name }}" Mouser.app
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.archive_name }}
@@ -94,9 +100,11 @@ jobs:
   build-linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
 
@@ -117,7 +125,7 @@ jobs:
             libxcb-xkb1
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install --require-hashes -r requirements-release.txt
 
       - name: Build with PyInstaller
         run: pyinstaller Mouser-linux.spec --noconfirm
@@ -222,7 +230,7 @@ jobs:
       - name: Create archive
         run: cd dist && zip -r -y ../Mouser-Linux.zip Mouser
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Mouser-Linux
           path: Mouser-Linux.zip
@@ -231,14 +239,25 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
     needs: [build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
     steps:
-      - uses: actions/checkout@v6
+      - name: Validate release tag
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag must look like v1.2.3"
+            exit 1
+          fi
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v6
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
 
@@ -251,12 +270,12 @@ jobs:
           cp Mouser-Linux/Mouser-Linux.zip update-assets/
           python tools/generate_update_manifest.py \
             --repo "${{ github.repository }}" \
-            --tag "${{ env.RELEASE_TAG }}" \
+            --tag "$RELEASE_TAG" \
             --commit "${{ github.sha }}" \
             --asset-dir update-assets \
-            --output "mouser-${{ env.RELEASE_TAG }}-update.json"
+            --output "mouser-${RELEASE_TAG}-update.json"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Mouser-Update-Metadata
           path: mouser-${{ env.RELEASE_TAG }}-update.json
@@ -265,34 +284,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "${{ env.RELEASE_TAG }}" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+          if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" > /dev/null 2>&1; then
             # Release already exists — just upload the assets
-            gh release upload "${{ env.RELEASE_TAG }}" \
+            gh release upload "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \
               --clobber \
               Mouser-Windows/Mouser-Windows.zip \
               Mouser-macOS/Mouser-macOS.zip \
               Mouser-macOS-intel/Mouser-macOS-intel.zip \
               Mouser-Linux/Mouser-Linux.zip \
-              mouser-${{ env.RELEASE_TAG }}-update.json
+              "mouser-${RELEASE_TAG}-update.json"
           else
             # Checked-in notes win over auto-generated ones; a workflow_dispatch
             # run also creates the tag here (--target), since tag pushes are
             # not possible from every contributor environment.
-            notes_file=".github/release-notes/${{ env.RELEASE_TAG }}.md"
+            notes_file=".github/release-notes/${RELEASE_TAG}.md"
             if [ -f "$notes_file" ]; then
               notes_args=(--notes-file "$notes_file")
             else
               notes_args=(--generate-notes)
             fi
-            gh release create "${{ env.RELEASE_TAG }}" \
+            gh release create "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
-              --title "Mouser ${{ env.RELEASE_TAG }}" \
+              --title "Mouser ${RELEASE_TAG}" \
               "${notes_args[@]}" \
               Mouser-Windows/Mouser-Windows.zip \
               Mouser-macOS/Mouser-macOS.zip \
               Mouser-macOS-intel/Mouser-macOS-intel.zip \
               Mouser-Linux/Mouser-Linux.zip \
-              mouser-${{ env.RELEASE_TAG }}-update.json
+              "mouser-${RELEASE_TAG}-update.json"
           fi
