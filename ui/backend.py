@@ -223,6 +223,10 @@ def _normalize_directory_path(path: str) -> str:
     return os.path.normpath(expanded)
 
 
+BATTERY_ALERT_LEVELS = (20, 5)
+BATTERY_ALERT_REARM_LEVEL = 30
+
+
 class Backend(QObject):
     """QML-exposed backend that bridges the engine and configuration."""
 
@@ -238,6 +242,8 @@ class Backend(QObject):
     hidFeaturesReadyChanged = Signal()
     batteryLevelChanged = Signal()
     batteryChargingChanged = Signal()
+    batteryLastKnownLevelChanged = Signal()
+    batteryLow = Signal(str, int)
     debugLogChanged = Signal()
     debugEventsEnabledChanged = Signal()
     gestureStateChanged = Signal()
@@ -1035,6 +1041,52 @@ class Backend(QObject):
     @Property(bool, notify=batteryChargingChanged)
     def batteryCharging(self):
         return self._battery_charging
+
+    @Property(int, notify=batteryLastKnownLevelChanged)
+    def batteryLastKnownLevel(self):
+        return self._battery_state()["level"]
+
+    def syncLanguage(self, language):
+        self._cfg.setdefault("settings", {})["language"] = language
+
+    def _battery_state(self):
+        states = self._cfg.get("settings", {}).get("battery_state")
+        saved = states.get(self._connected_device_key) if isinstance(states, dict) else None
+        saved = saved if isinstance(saved, dict) else {}
+        level = saved.get("level")
+        alerted = saved.get("alerted")
+        return {
+            "level": level if type(level) is int and 0 <= level <= 100 else -1,
+            "alerted": alerted if alerted in BATTERY_ALERT_LEVELS else None,
+        }
+
+    def _update_battery_state(self, level):
+        old = self._battery_state()
+        new = {"level": level, "alerted": old["alerted"]}
+        reached = min((t for t in BATTERY_ALERT_LEVELS if level <= t), default=None)
+        alert = reached is not None and (
+            old["alerted"] is None or reached < old["alerted"]
+        )
+        if alert:
+            new["alerted"] = reached
+        elif level >= BATTERY_ALERT_REARM_LEVEL:
+            new["alerted"] = None
+        if new != old:
+            settings = self._cfg.setdefault("settings", {})
+            states = settings.get("battery_state")
+            settings["battery_state"] = {
+                **(states if isinstance(states, dict) else {}),
+                self._connected_device_key: new,
+            }
+            try:
+                save_config(self._cfg)
+            except OSError as exc:
+                print(f"[Backend] Failed to save battery state: {exc}")
+            if self._engine:
+                self._engine.cfg = self._cfg
+            self.batteryLastKnownLevelChanged.emit()
+        if alert:
+            self.batteryLow.emit(self._device_display_name, level)
 
     @Property(str, notify=debugLogChanged)
     def debugLog(self):
@@ -2429,6 +2481,7 @@ class Backend(QObject):
         if device_key != self._connected_device_key:
             self._connected_device_key = device_key
             info_changed = True
+            self.batteryLastKnownLevelChanged.emit()
         if source != self._connected_device_source:
             self._connected_device_source = source
             info_changed = True
@@ -2499,6 +2552,8 @@ class Backend(QObject):
         if charging != self._battery_charging:
             self._battery_charging = charging
             self.batteryChargingChanged.emit()
+        if self._mouse_connected and not charging and level >= 0:
+            self._update_battery_state(level)
 
     @Slot(str)
     def _handleDebugMessage(self, message):

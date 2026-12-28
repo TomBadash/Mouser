@@ -292,6 +292,7 @@ DEFAULT_CONFIG = {
         "wheel_divert": WHEEL_DIVERT_DEFAULT,
         "check_for_updates": True,
         "update_check_state": {},
+        "battery_state": {},
         "force_sensitivity": None,
         "actions_ring_hold_ms": 250,
         "actions_ring_hover_haptic": True,
