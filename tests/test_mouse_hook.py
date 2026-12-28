@@ -519,6 +519,30 @@ class LinuxMouseHookReconnectTests(unittest.TestCase):
         self.assertTrue(combo.close.called)
         self.assertFalse(mouse.close.called)
 
+    def test_find_mouse_device_keeps_mice_that_expose_keyboard_keys(self):
+        # Behind a Unifying receiver the kernel gives mice a keyboard too.
+        module = self._reload_for_linux()
+        caps = self._fake_caps(module)
+        caps[module._ecodes.EV_KEY] = (
+            list(caps[module._ecodes.EV_KEY]) + list(range(1, 120)))
+        for name in (
+            "Logitech MX Vertical",
+            "Logitech Wireless Mouse MX Master 3",
+            "Logitech M720 Triathlon",
+            "Logitech Wireless Mouse PID:4082",
+        ):
+            with self.subTest(name=name):
+                mouse = _FakeEvdevDevice(
+                    name=name,
+                    path="/dev/input/event6",
+                    vendor=module._LOGI_VENDOR,
+                    capabilities=caps,
+                )
+                patches = self._patch_evdev_lookup(module, {mouse.path: mouse})
+                with patches[0], patches[1]:
+                    chosen = module.MouseHook()._find_mouse_device()
+                self.assertIs(chosen, mouse)
+
     def test_find_mouse_device_returns_none_when_only_non_logitech_candidates_exist(self):
         module = self._reload_for_linux()
         generic_one = _FakeEvdevDevice(
