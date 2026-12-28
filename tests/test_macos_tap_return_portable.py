@@ -21,6 +21,8 @@ import weakref
 from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
 
+import core
+
 
 class _Event:
     """Stand-in for a CGEventRef proxy (weak-referenceable)."""
@@ -34,13 +36,24 @@ class MacOSTapReturnBoxPortableTests(unittest.TestCase):
         self.quartz = MagicMock(name="Quartz")
         self.quartz.CGEventTapCreate.return_value = object()
 
-        sys.modules.pop("core.mouse_hook_macos", None)
+        # On macOS the real module is already loaded and other tests rely on it,
+        # so both references to it (the sys.modules entry and the attribute on
+        # the ``core`` package) must be back in place afterwards. Dropping the
+        # entry inside patch.dict lets patcher.stop restore it.
+        self.addCleanup(self._restore_core_attribute, vars(core).get("mouse_hook_macos"))
         patcher = patch.dict(sys.modules, {"objc": fake_objc, "Quartz": self.quartz})
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.addCleanup(sys.modules.pop, "core.mouse_hook_macos", None)
+        sys.modules.pop("core.mouse_hook_macos", None)
         self.module = importlib.import_module("core.mouse_hook_macos")
         self.hook = self.module.MouseHook()
+
+    @staticmethod
+    def _restore_core_attribute(original):
+        if original is None:
+            vars(core).pop("mouse_hook_macos", None)
+        else:
+            core.mouse_hook_macos = original
 
     def test_tap_is_registered_with_the_box_returning_entry(self):
         with (
