@@ -284,6 +284,12 @@ class MouseHook(BaseMouseHook):
             # Logitech to another machine while Mouser keeps running on
             # this one.
             if not self._should_intercept_events():
+                hg = self._hid_gesture
+                if hg is not None:
+                    try:
+                        hg.wake_connect()
+                    except Exception:
+                        pass
                 return cg_event
 
             mouse_event = None

@@ -3,6 +3,7 @@ import importlib
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from types import SimpleNamespace
@@ -1527,6 +1528,116 @@ class HidReconnectStormTests(unittest.TestCase):
         listener._interruptible_sleep(5)
         self.assertLess(time.monotonic() - start, 0.5)
 
+    def test_wake_connect_interrupts_backoff_sleep(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._running = True
+        listener._connected = False
+        timer = threading.Timer(0.05, listener.wake_connect)
+        timer.start()
+        try:
+            start = time.monotonic()
+            woke = listener._interruptible_sleep(5.0)
+            elapsed = time.monotonic() - start
+        finally:
+            timer.cancel()
+        self.assertTrue(woke)
+        self.assertLess(elapsed, 0.5)
+
+    def test_wake_connect_skips_when_connected_or_stopped(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._running = True
+        listener._connected = True
+        self.assertFalse(listener.wake_connect())
+        listener._connected = False
+        listener._running = False
+        self.assertFalse(listener.wake_connect())
+
+    def _run_disconnected(self, seconds, active_at):
+        """Run the reconnect loop on a virtual clock with no device present.
+        ``active_at(t)`` says whether there is pointer input at second ``t``.
+        Returns the times of the connect attempts."""
+        listener = hid_gesture.HidGestureListener()
+        listener._running = True
+        clock = [0.0]
+        attempts = []
+
+        class FakeEvent:
+            flag = False
+
+            def set(self):
+                self.flag = True
+
+            def clear(self):
+                self.flag = False
+
+            def wait(self, timeout):
+                deadline = clock[0] + timeout
+                while not self.flag and clock[0] < deadline:
+                    clock[0] += 0.5
+                    if active_at(clock[0]):
+                        listener.wake_connect()
+                return self.flag
+
+        def fake_connect():
+            attempts.append(clock[0])
+            if clock[0] >= seconds:
+                listener._running = False
+            return False
+
+        listener._connect_wake_event = FakeEvent()
+        with (
+            patch.object(listener, "_try_connect", side_effect=fake_connect),
+            patch.object(hid_gesture.time, "monotonic", lambda: clock[0]),
+            patch("builtins.print"),
+        ):
+            listener._main_loop()
+        return attempts
+
+    def test_constant_input_does_not_defeat_the_connect_backoff(self):
+        idle = self._run_disconnected(600, lambda t: False)
+        busy = self._run_disconnected(600, lambda t: True)
+        self.assertLessEqual(len(busy), 2 * len(idle))
+
+    def test_first_input_after_a_quiet_spell_retries_at_once(self):
+        attempts = self._run_disconnected(400, lambda t: t >= 310)
+        self.assertIn(310.0, attempts)
+        self.assertTrue(any(310.0 < t <= 316.0 for t in attempts))
+
+    def test_reconnect_requested_while_disconnected_connects_once(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._running = True
+        listener._reconnect_requested = True
+        events = []
+        listener._on_connect = lambda: events.append("connect")
+        listener._on_disconnect = lambda: events.append("disconnect")
+
+        def fake_rx(timeout_ms=0):
+            listener._running = False
+            return None
+
+        with (
+            patch.object(listener, "_try_connect", return_value=True),
+            patch.object(listener, "_rx", side_effect=fake_rx),
+            patch("builtins.print"),
+        ):
+            listener._main_loop()
+        self.assertEqual(events, ["connect", "disconnect"])
+
+    def test_force_reconnect_wakes_sleeping_reconnect_loop(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._running = True
+        listener._connected = False
+        timer = threading.Timer(0.05, listener.force_reconnect)
+        timer.start()
+        try:
+            start = time.monotonic()
+            woke = listener._interruptible_sleep(5.0)
+            elapsed = time.monotonic() - start
+        finally:
+            timer.cancel()
+        self.assertTrue(woke)
+        self.assertLess(elapsed, 0.5)
+
 
 @unittest.skipUnless(
     hasattr(hid_gesture, "_MacNativeHidDevice"),
@@ -1681,6 +1792,122 @@ class HidapiAutoreleasePoolTests(unittest.TestCase):
                 saw_ops.add(op)
         self.assertEqual(depth, 0)
         self.assertTrue({"open_path", "write", "read", "close"}.issubset(saw_ops))
+
+
+class DivertHealthCheckTests(unittest.TestCase):
+    def _make_listener(self, reporting_flags=0x33):
+        listener = hid_gesture.HidGestureListener()
+        listener._feat_idx = 0x0D
+        listener._gesture_cid = 0x01A0
+        listener._get_cid_reporting = Mock(return_value=(
+            0x02, 0x0D, 2, hid_gesture.MY_SW,
+            [0x01, 0xA0, reporting_flags, 0x00, 0x00],
+        ))
+        return listener
+
+    def test_lost_divert_raises_to_trigger_reconnect(self):
+        listener = self._make_listener(reporting_flags=0x00)
+        listener._divert_flag_seen = True
+        listener._divert_check_due = True
+        with self.assertRaises(IOError):
+            listener._maybe_verify_divert()
+        listener._get_cid_reporting.assert_called_once_with(0x01A0)
+
+    def test_intact_divert_is_left_alone(self):
+        listener = self._make_listener(reporting_flags=0x33)
+        listener._divert_check_due = True
+        listener._maybe_verify_divert()
+        self.assertFalse(listener._divert_check_due)
+        self.assertTrue(listener._divert_flag_seen)
+
+    def test_firmware_that_never_shows_the_flag_is_not_reconnected(self):
+        listener = self._make_listener(reporting_flags=0x00)
+        for _ in range(3):
+            listener._divert_check_due = True
+            listener._maybe_verify_divert()
+        self.assertFalse(listener._divert_check_due)
+
+    def test_no_answer_is_retried_once_then_dropped(self):
+        listener = self._make_listener()
+        listener._get_cid_reporting = Mock(return_value=None)
+        listener._divert_check_due = True
+        for _ in range(5):
+            listener._maybe_verify_divert()
+        self.assertEqual(listener._get_cid_reporting.call_count, 2)
+
+    def test_device_is_not_polled_when_no_check_is_due(self):
+        listener = self._make_listener()
+        for _ in range(5):
+            listener._maybe_verify_divert()
+        listener._get_cid_reporting.assert_not_called()
+
+    def test_due_check_waits_while_a_button_is_held(self):
+        listener = self._make_listener()
+        listener._divert_check_due = True
+        listener._held = True
+        listener._maybe_verify_divert()
+        listener._get_cid_reporting.assert_not_called()
+        listener._held = False
+        listener._maybe_verify_divert()
+        listener._get_cid_reporting.assert_called_once()
+
+    def test_relink_with_lost_divert_reconnects_through_the_main_loop(self):
+        listener = self._make_listener(reporting_flags=0x33)
+        listener._wireless_status_idx = 0x04
+        listener._running = True
+        events = []
+        listener._on_connect = lambda: events.append("connect")
+        listener._on_disconnect = lambda: events.append("disconnect")
+        relink = [0x11, 0x02, 0x04, 0x00, 0x01, 0x01, 0x01] + [0x00] * 13
+
+        def fake_connect():
+            if "disconnect" in events:
+                listener._running = False
+                return False
+            return True
+
+        def fake_rx(timeout_ms=0):
+            # The power-cycled mouse comes back without its divert.
+            listener._get_cid_reporting.return_value = (
+                0x02, 0x0D, 2, hid_gesture.MY_SW, [0x01, 0xA0, 0x00, 0x00, 0x00])
+            return relink
+
+        with (
+            patch.object(listener, "_try_connect", side_effect=fake_connect),
+            patch.object(listener, "_rx", side_effect=fake_rx),
+            patch.object(listener, "_interruptible_sleep"),
+            patch("builtins.print"),
+        ):
+            listener._main_loop()
+        self.assertEqual(events, ["connect", "disconnect"])
+
+    def test_battery_broadcast_schedules_divert_check(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._handle_battery_notification([])
+        self.assertTrue(listener._divert_check_due)
+
+    def test_wireless_relink_broadcast_schedules_divert_check(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._feat_idx = 0x0D
+        listener._wireless_status_idx = 0x04
+        # Captured from an MX Master 4 on Bolt after a power-switch cycle.
+        listener._on_report([0x11, 0x02, 0x04, 0x00, 0x01, 0x01, 0x01]
+                            + [0x00] * 13)
+        self.assertTrue(listener._divert_check_due)
+
+    def test_wireless_status_without_relink_is_ignored(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._wireless_status_idx = 0x04
+        listener._on_report([0x11, 0x02, 0x04, 0x00, 0x00, 0x00, 0x00]
+                            + [0x00] * 13)
+        self.assertFalse(listener._divert_check_due)
+
+    def test_own_wireless_status_response_is_ignored(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._wireless_status_idx = 0x04
+        listener._on_report([0x11, 0x02, 0x04, hid_gesture.MY_SW,
+                             0x01, 0x01, 0x01] + [0x00] * 13)
+        self.assertFalse(listener._divert_check_due)
 
 
 if __name__ == "__main__":

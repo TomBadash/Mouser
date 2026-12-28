@@ -4,6 +4,7 @@ Linux mouse hook implementation.
 
 import glob
 import os
+import re
 import stat
 import sys
 import threading
@@ -95,6 +96,26 @@ def _format_linux_device_access_list(paths, limit=8):
     if remaining:
         details.append(f"... {remaining} more")
     return "; ".join(details) if details else "-"
+
+
+# Linux input key codes for letter/space keys (stable kernel ABI values).
+_KEYBOARD_PROBE_KEYS = (30, 44, 57)  # KEY_A, KEY_Z, KEY_SPACE
+
+# Logitech keyboard names: "K400 Plus", "MK540", "MX Keys", "Craft Keyboard".
+_KEYBOARD_NAME_RE = re.compile(r"\b(?:m?k\d{3,4}[a-z]?|keys|keyboard|craft)\b", re.I)
+
+
+def _is_keyboard_combo(name, key_caps) -> bool:
+    """True for a keyboard whose evdev node also has pointer axes.
+
+    Letter keys alone prove nothing: behind a Unifying receiver the kernel
+    gives real mice (e.g. MX Vertical, #331) a full keyboard on the same node.
+    So the name has to say keyboard as well.
+    """
+    return (
+        all(code in key_caps for code in _KEYBOARD_PROBE_KEYS)
+        and _KEYBOARD_NAME_RE.search(name or "") is not None
+    )
 
 
 class MouseHook(BaseMouseHook):
@@ -424,6 +445,18 @@ class MouseHook(BaseMouseHook):
                         _ecodes.BTN_MIDDLE,
                     }
                 ):
+                    dev.close()
+                    continue
+                if _is_keyboard_combo(dev.name, key_caps):
+                    # Keyboard + touchpad combos (e.g. Logitech K400 Plus)
+                    # expose pointer axes and buttons on the same node as
+                    # their letter keys. Grabbing that node would swallow
+                    # every keystroke, so never treat it as the mouse.
+                    _log_once(
+                        ("evdev-skip-keyboard-combo", dev.path),
+                        f"[MouseHook] Skipping keyboard/touchpad combo: "
+                        f"{dev.name} ({dev.path})",
+                    )
                     dev.close()
                     continue
                 has_side = bool(

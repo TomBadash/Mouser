@@ -490,6 +490,59 @@ class LinuxMouseHookReconnectTests(unittest.TestCase):
         self.assertTrue(legacy.close.called)
         self.assertFalse(modern.close.called)
 
+    def test_find_mouse_device_skips_keyboard_touchpad_combo(self):
+        # Regression: a Logitech K400 Plus (keyboard + touchpad on one evdev
+        # node, higher event number) was chosen and grabbed, killing its keys.
+        module = self._reload_for_linux()
+        mouse = _FakeEvdevDevice(
+            name="Logitech USB Receiver Mouse",
+            path="/dev/input/event3",
+            vendor=module._LOGI_VENDOR,
+            capabilities=self._fake_caps(module),
+        )
+        combo_caps = self._fake_caps(module)
+        combo_caps[module._ecodes.EV_KEY] = list(combo_caps[module._ecodes.EV_KEY]) + [30, 44, 57]
+        combo = _FakeEvdevDevice(
+            name="Logitech K400 Plus",
+            path="/dev/input/event8",
+            vendor=module._LOGI_VENDOR,
+            product=0x404D,
+            capabilities=combo_caps,
+        )
+        patches = self._patch_evdev_lookup(
+            module, {mouse.path: mouse, combo.path: combo}
+        )
+        with patches[0], patches[1]:
+            chosen = module.MouseHook()._find_mouse_device()
+
+        self.assertIs(chosen, mouse)
+        self.assertTrue(combo.close.called)
+        self.assertFalse(mouse.close.called)
+
+    def test_find_mouse_device_keeps_mice_that_expose_keyboard_keys(self):
+        # Behind a Unifying receiver the kernel gives mice a keyboard too.
+        module = self._reload_for_linux()
+        caps = self._fake_caps(module)
+        caps[module._ecodes.EV_KEY] = (
+            list(caps[module._ecodes.EV_KEY]) + list(range(1, 120)))
+        for name in (
+            "Logitech MX Vertical",
+            "Logitech Wireless Mouse MX Master 3",
+            "Logitech M720 Triathlon",
+            "Logitech Wireless Mouse PID:4082",
+        ):
+            with self.subTest(name=name):
+                mouse = _FakeEvdevDevice(
+                    name=name,
+                    path="/dev/input/event6",
+                    vendor=module._LOGI_VENDOR,
+                    capabilities=caps,
+                )
+                patches = self._patch_evdev_lookup(module, {mouse.path: mouse})
+                with patches[0], patches[1]:
+                    chosen = module.MouseHook()._find_mouse_device()
+                self.assertIs(chosen, mouse)
+
     def test_find_mouse_device_returns_none_when_only_non_logitech_candidates_exist(self):
         module = self._reload_for_linux()
         generic_one = _FakeEvdevDevice(
@@ -1364,6 +1417,40 @@ class MacOSTapReturnBoxTests(unittest.TestCase):
         box.__pyobjc_object__ = event
 
         self.assertEqual(Quartz.CGEventGetType(box), Quartz.kCGEventScrollWheel)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "macOS-only tests")
+class MacOSWakeReconnectOnInputTests(unittest.TestCase):
+    """When disconnected, passing-through mouse events nudge the HID reconnect
+    backoff loop so a newly woken mouse reconnects immediately."""
+
+    def setUp(self):
+        self._orig_quartz = getattr(mouse_hook, "Quartz", None)
+        self.mock_quartz = MagicMock(name="Quartz")
+        self.mock_quartz.kCGEventMouseMoved = 5
+        self.mock_quartz.kCGEventSourceUserData = 42
+        self.mock_quartz.CGEventGetIntegerValueField.return_value = 0
+        mouse_hook.Quartz = self.mock_quartz
+
+    def tearDown(self):
+        if self._orig_quartz is not None:
+            mouse_hook.Quartz = self._orig_quartz
+        elif hasattr(mouse_hook, "Quartz") and isinstance(
+                mouse_hook.Quartz, MagicMock):
+            del mouse_hook.Quartz
+
+    def test_disconnected_event_nudges_hid_wake_connect_and_passes_through(self):
+        hook = mouse_hook.MouseHook()
+        hook._running = True
+        hook._connected_device = None
+        hook._hid_gesture = MagicMock(name="hid_gesture")
+        cg_event = MagicMock(name="cg_event")
+
+        result = hook._event_tap_callback(
+            None, self.mock_quartz.kCGEventMouseMoved, cg_event, None)
+
+        self.assertIs(result, cg_event)
+        hook._hid_gesture.wake_connect.assert_called_once_with()
 
 
 class LinuxShiftWheelHScrollTests(unittest.TestCase):

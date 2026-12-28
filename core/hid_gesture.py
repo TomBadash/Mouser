@@ -939,6 +939,11 @@ FEAT_DEVICE_NAME    = 0x0005      # Device Name & Type
 FEAT_BATTERY_STATUS = 0x1000      # Battery Status (fallback)
 FEAT_HAPTIC         = 0x19B0      # Haptic Feedback (MX Master 4)
 FEAT_FORCE_SENSING  = 0x19C0      # Force Sensing Button (MX Master 4)
+FEAT_WIRELESS_DEVICE_STATUS = 0x1D4B  # Wireless Device Status
+# 0x1D4B statusBroadcastEvent (function 0). The device sends this itself when
+# it re-links to the receiver, which is exactly when volatile diverts are lost.
+_WDS_STATUS_RECONNECTION = 0x01
+_WDS_REQUEST_RECONFIGURE = 0x01
 DEFAULT_GESTURE_CID = DEFAULT_GESTURE_CIDS[0]
 
 # REPROG_V4 ``setCidReporting`` control flags (fn 3 byte 2). The
@@ -1161,6 +1166,11 @@ class HidGestureListener:
         self._smart_shift_slot_lock = threading.Lock()
         self._smart_shift_event = threading.Event()
         self._reconnect_requested = False
+        self._connect_wake_event = threading.Event()
+        # Throttle for wake_connect(); see _ACTIVITY_WAKE_MIN_S.
+        self._activity_wake_interval_s = self._ACTIVITY_WAKE_MIN_S
+        self._last_activity_at = None
+        self._last_activity_wake_at = None
         # signature -> monotonic deadline; see _REPROG_ABSENT_COOLDOWN_S.
         self._reprog_absent_until = {}
         self._pending_battery = None
@@ -1171,6 +1181,11 @@ class HidGestureListener:
         self._connected_device_info = None
         self._last_controls = []   # REPROG_V4 controls from last connection
         self._consecutive_request_timeouts = 0
+        self._wireless_status_idx = None    # feature index of 0x1D4B
+        # Divert health check (see _maybe_verify_divert).
+        self._divert_check_due = False
+        self._divert_check_failures = 0
+        self._divert_flag_seen = False
         # 0x2121 Hi-Res Wheel + 0x2150 Thumbwheel native-invert state.
         # Lock ordering: outer `_wheel_divert_call_lock` serializes
         # cross-thread callers, inner `_wheel_divert_lock` protects the
@@ -1255,6 +1270,7 @@ class HidGestureListener:
                 print(f"[HidGesture] stop: horizontal invert revert failed: {exc}")
             self._wheel_divert_state = False
         self._running = False
+        self._connect_wake_event.set()
         d = self._dev
         if d:
             try:
@@ -2151,8 +2167,43 @@ class HidGestureListener:
         Thread-safe: sets a flag checked at the top of the inner event loop.
         The loop raises IOError, which triggers full cleanup + _try_connect(),
         re-applying all button diverts (including CID 0x00C4).
+        Also interrupts any disconnected connect-backoff sleep immediately.
         """
         self._reconnect_requested = True
+        self._connect_wake_event.set()
+
+    # Pointer input while disconnected may be the mouse waking up, or just a
+    # trackpad while the mouse is away. The first input after a quiet spell
+    # retries at once; while input keeps coming and connects keep failing, the
+    # gap between early retries doubles, so the connect backoff still holds.
+    _ACTIVITY_WAKE_MIN_S = 5.0
+    _ACTIVITY_WAKE_MAX_S = 30.0
+    _ACTIVITY_QUIET_S = 60.0
+
+    def wake_connect(self):
+        """Interrupt a disconnected connect-backoff sleep so a newly woken
+        mouse reconnects immediately instead of waiting up to 30 s.
+
+        Safe to call from hot input callbacks: returns immediately when
+        already connected or when the last early retry was too recent.
+        """
+        if self._connected or not self._running:
+            return False
+        now = time.monotonic()
+        last_input, self._last_activity_at = self._last_activity_at, now
+        if last_input is None or now - last_input >= self._ACTIVITY_QUIET_S:
+            self._activity_wake_interval_s = self._ACTIVITY_WAKE_MIN_S
+        elif (self._last_activity_wake_at is not None
+                and now - self._last_activity_wake_at
+                < self._activity_wake_interval_s):
+            return False
+        else:
+            self._activity_wake_interval_s = min(
+                self._activity_wake_interval_s * 2, self._ACTIVITY_WAKE_MAX_S
+            )
+        self._last_activity_wake_at = now
+        self._connect_wake_event.set()
+        return True
 
     def read_smart_shift(self):
         """Queue a Smart Shift read.
@@ -2730,6 +2781,19 @@ class HidGestureListener:
         self._pending_battery = None
         self._battery_event.set()
 
+    def _handle_wireless_status_event(self, params):
+        """Decode a 0x1D4B statusBroadcastEvent and schedule a divert check
+        when the device reports a re-link or asks to be reconfigured."""
+        status = params[0] if len(params) > 0 else 0
+        request = params[1] if len(params) > 1 else 0
+        reason = params[2] if len(params) > 2 else 0
+        if not (status == _WDS_STATUS_RECONNECTION
+                or request == _WDS_REQUEST_RECONFIGURE):
+            return
+        print(f"[HidGesture] Device re-linked (0x1D4B status={status:#04x} "
+              f"request={request:#04x} reason={reason:#04x})")
+        self._divert_check_due = True
+
     def _handle_battery_notification(self, params):
         """Push an unsolicited battery status broadcast straight to the UI.
 
@@ -2737,6 +2801,9 @@ class HidGestureListener:
         change (e.g. USB just plugged in), so the charging indicator updates
         immediately instead of on the next 300s poll.
         """
+        # Devices broadcast battery status when they (re)link to a receiver,
+        # which is also when they drop our temporary diverts.
+        self._divert_check_due = True
         result = self._parse_battery_params(params)
         if result is None:
             return
@@ -2807,6 +2874,14 @@ class HidGestureListener:
         if msg is None:
             return
         _, feat, func, _sw, params = msg
+
+        # 0x1D4B statusBroadcastEvent: the device re-linked and dropped our
+        # volatile diverts. `_sw != MY_SW` keeps our own responses out.
+        if (self._wireless_status_idx is not None
+                and feat == self._wireless_status_idx
+                and func == 0 and _sw != MY_SW):
+            self._handle_wireless_status_event(params)
+            return
 
         # Unsolicited battery status broadcast (feature 0x1004 / 0x1000,
         # event func 0) — pushed to the UI so charging shows instantly.
@@ -3002,6 +3077,7 @@ class HidGestureListener:
             self._smart_shift_idx = None
             self._battery_idx = None
             self._battery_feature_id = None
+            self._wireless_status_idx = None
             self._haptic_idx = None
             self._force_sensing_idx = None
             self._force_sensing_range = None
@@ -3204,6 +3280,14 @@ class HidGestureListener:
                             self._battery_idx = batt_fi
                             self._battery_feature_id = FEAT_BATTERY_STATUS
                             print(f"[HidGesture] Found BATTERY_STATUS @0x{batt_fi:02X}")
+                    # Optional: older or wired-only devices lack it. Assign
+                    # either way so a previous slot's index never lingers.
+                    self._wireless_status_idx = self._find_feature(
+                        FEAT_WIRELESS_DEVICE_STATUS
+                    )
+                    if self._wireless_status_idx:
+                        print("[HidGesture] Found WIRELESS_DEVICE_STATUS "
+                              f"@0x{self._wireless_status_idx:02X}")
                     # Haptic Feedback (MX Master 4)
                     haptic_fi = self._find_feature(FEAT_HAPTIC)
                     if haptic_fi:
@@ -3373,12 +3457,57 @@ class HidGestureListener:
         return False
 
     def _interruptible_sleep(self, seconds):
-        """Sleep up to ``seconds`` in 0.1 s slices, returning early if the
-        listener has been stopped so teardown stays responsive."""
-        for _ in range(int(max(0.0, seconds) / 0.1)):
-            if not self._running:
+        """Sleep up to ``seconds``, returning early if the listener has been
+        stopped or woken for an immediate reconnect attempt."""
+        duration = max(0.0, float(seconds))
+        if duration <= 0.0 or not self._running:
+            return False
+        woke = self._connect_wake_event.wait(timeout=duration)
+        if woke:
+            self._connect_wake_event.clear()
+        return woke
+
+    # Receiver-attached devices (Bolt / Unifying) silently drop temporary
+    # diverts when they power-cycle, deep-sleep or re-link, while the
+    # receiver handle stays open and healthy. So confirm the gesture CID is
+    # still diverted, but only right after the device itself was heard from:
+    # polling on a timer would hit a sleeping mouse, whose timeouts look like
+    # a disconnect.
+    _DIVERT_CHECK_ATTEMPTS = 2
+
+    def _gesture_divert_intact(self):
+        """True/False when getCidReporting confirms/denies the gesture
+        divert, None when the device gave no usable answer."""
+        cid = self._gesture_cid
+        resp = self._get_cid_reporting(cid)
+        if not resp:
+            return None
+        params = resp[4]
+        if len(params) < 3 or ((params[0] << 8) | params[1]) != cid:
+            return None
+        return bool(params[2] & 0x01)
+
+    def _maybe_verify_divert(self):
+        """Raise IOError (triggering a full reconnect) when the device has
+        lost the gesture divert. Does nothing unless a check is due."""
+        if not self._divert_check_due:
+            return
+        if self._held or any(i["held"] for i in self._extra_diverts.values()):
+            return
+        intact = self._gesture_divert_intact()
+        if intact is None:
+            # A device that is still waking may miss the first request.
+            self._divert_check_failures += 1
+            if self._divert_check_failures < self._DIVERT_CHECK_ATTEMPTS:
                 return
-            time.sleep(0.1)
+        self._divert_check_due = False
+        self._divert_check_failures = 0
+        if intact:
+            self._divert_flag_seen = True
+        elif intact is False and self._divert_flag_seen:
+            print(f"[HidGesture] Divert of {_format_cid(self._gesture_cid)} "
+                  "lost (device re-linked or reset) — reconnecting")
+            raise IOError("gesture divert lost")
 
     def _main_loop(self):
         """Outer loop: connect → listen → reconnect on error/disconnect."""
@@ -3392,6 +3521,9 @@ class HidGestureListener:
         _CONNECT_BACKOFF_MAX_S = 30.0
         connect_backoff_s = _CONNECT_BACKOFF_BASE_S
         while self._running:
+            # The attempt below satisfies any reconnect requested before it.
+            # Left set, the flag would tear the new connection down at once.
+            self._reconnect_requested = False
             if not self._try_connect():
                 if not retry_logged:
                     print(
@@ -3400,9 +3532,14 @@ class HidGestureListener:
                     )
                     retry_logged = True
                 self._interruptible_sleep(connect_backoff_s)
-                connect_backoff_s = min(
-                    connect_backoff_s * 2, _CONNECT_BACKOFF_MAX_S
-                )
+                # Only an explicit request starts the backoff over. Input
+                # activity just brings the next attempt forward.
+                if self._reconnect_requested:
+                    connect_backoff_s = _CONNECT_BACKOFF_BASE_S
+                else:
+                    connect_backoff_s = min(
+                        connect_backoff_s * 2, _CONNECT_BACKOFF_MAX_S
+                    )
                 continue
             retry_logged = False
             connect_backoff_s = _CONNECT_BACKOFF_BASE_S
@@ -3421,6 +3558,11 @@ class HidGestureListener:
             self._consecutive_request_timeouts = 0
             _device_asleep = False
             _device_sleep_time = None
+            # First check runs right away as a baseline. Firmware that never
+            # shows the flag must not be reconnected over and over for it.
+            self._divert_check_due = True
+            self._divert_check_failures = 0
+            self._divert_flag_seen = False
             try:
                 while self._running:
                     if self._reconnect_requested:
@@ -3464,6 +3606,7 @@ class HidGestureListener:
                                 except Exception:
                                     pass
                             print("[HidGesture] Device woke from sleep")
+                            self._divert_check_due = True
                             self._on_report(raw)
                         continue
 
@@ -3483,6 +3626,7 @@ class HidGestureListener:
                         self._apply_pending_haptic()
                     if self._pending_force_sensing is not None:
                         self._apply_pending_force_sensing()
+                    self._maybe_verify_divert()
                     raw = self._rx(1000)
                     if raw:
                         _no_data_count = 0
@@ -3510,6 +3654,7 @@ class HidGestureListener:
             self._smart_shift_idx = None
             self._battery_idx = None
             self._battery_feature_id = None
+            self._wireless_status_idx = None
             self._wheel_feature_indexes = {}
             self._drain_pending_requests()
             self._hires_wheel_idx = None
@@ -3547,6 +3692,9 @@ class HidGestureListener:
             self._rawxy_enabled = False
             self._connected_device_info = None
             self._reconnect_requested = False
+            # Drop a wake left over from this session, so the pause before
+            # reopening the device is not skipped.
+            self._connect_wake_event.clear()
             if self._connected:
                 self._connected = False
                 if self._on_disconnect:
