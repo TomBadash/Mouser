@@ -225,6 +225,7 @@ mouser/
 │   └── release.yml              # Automated release builds (Windows / macOS arm64+intel / Linux)
 ├── README.md / README_CN.md / readme_mac_osx.md / CONTRIBUTING_DEVICES.md / DEVELOPMENT.md
 ├── requirements.txt
+├── requirements-release.txt     # Pinned, hash-checked dependencies for release builds
 │
 ├── core/                        # Backend logic
 │   ├── accessibility.py         # macOS Accessibility trust checks
