@@ -254,15 +254,6 @@ def _log_once(key, message):
     print(message)
 
 
-def _user_idle_seconds():
-    """Seconds since the last user input, or None when unknown."""
-    try:
-        from core.engine import _system_idle_seconds
-    except Exception:
-        return None
-    return _system_idle_seconds()
-
-
 def _device_path_display(path):
     if isinstance(path, memoryview):
         path = bytes(path)
@@ -1193,7 +1184,8 @@ class HidGestureListener:
         self._wireless_status_idx = None    # feature index of 0x1D4B
         # Divert health check (see _maybe_verify_divert).
         self._divert_check_due = False
-        self._last_divert_check = 0.0
+        self._divert_check_failures = 0
+        self._divert_flag_seen = False
         # 0x2121 Hi-Res Wheel + 0x2150 Thumbwheel native-invert state.
         # Lock ordering: outer `_wheel_divert_call_lock` serializes
         # cross-thread callers, inner `_wheel_divert_lock` protects the
@@ -3288,9 +3280,8 @@ class HidGestureListener:
                             self._battery_idx = batt_fi
                             self._battery_feature_id = FEAT_BATTERY_STATUS
                             print(f"[HidGesture] Found BATTERY_STATUS @0x{batt_fi:02X}")
-                    # Optional: older or wired-only devices lack it and rely
-                    # on the periodic divert check alone. Assign either way
-                    # so a previous slot's index never lingers.
+                    # Optional: older or wired-only devices lack it. Assign
+                    # either way so a previous slot's index never lingers.
                     self._wireless_status_idx = self._find_feature(
                         FEAT_WIRELESS_DEVICE_STATUS
                     )
@@ -3478,14 +3469,11 @@ class HidGestureListener:
 
     # Receiver-attached devices (Bolt / Unifying) silently drop temporary
     # diverts when they power-cycle, deep-sleep or re-link, while the
-    # receiver handle stays open and healthy. Nothing surfaces on the long
-    # HID++ collection we listen on, so periodically confirm the gesture
-    # CID is still diverted and reconnect when it is not.
-    _DIVERT_CHECK_INTERVAL_S = 30.0
-    # Only run the periodic check when the user produced input this
-    # recently, so we never poke a sleeping mouse (timeouts would flip the
-    # listener into its "asleep" state for nothing).
-    _DIVERT_CHECK_ACTIVE_WINDOW_S = 30.0
+    # receiver handle stays open and healthy. So confirm the gesture CID is
+    # still diverted, but only right after the device itself was heard from:
+    # polling on a timer would hit a sleeping mouse, whose timeouts look like
+    # a disconnect.
+    _DIVERT_CHECK_ATTEMPTS = 2
 
     def _gesture_divert_intact(self):
         """True/False when getCidReporting confirms/denies the gesture
@@ -3499,22 +3487,24 @@ class HidGestureListener:
             return None
         return bool(params[2] & 0x01)
 
-    def _maybe_verify_divert(self, now=None):
+    def _maybe_verify_divert(self):
         """Raise IOError (triggering a full reconnect) when the device has
-        lost the gesture divert."""
-        if now is None:
-            now = time.monotonic()
+        lost the gesture divert. Does nothing unless a check is due."""
         if not self._divert_check_due:
-            if now - self._last_divert_check < self._DIVERT_CHECK_INTERVAL_S:
-                return
-            idle = _user_idle_seconds()
-            if idle is not None and idle >= self._DIVERT_CHECK_ACTIVE_WINDOW_S:
-                return
+            return
         if self._held or any(i["held"] for i in self._extra_diverts.values()):
             return
+        intact = self._gesture_divert_intact()
+        if intact is None:
+            # A device that is still waking may miss the first request.
+            self._divert_check_failures += 1
+            if self._divert_check_failures < self._DIVERT_CHECK_ATTEMPTS:
+                return
         self._divert_check_due = False
-        self._last_divert_check = now
-        if self._gesture_divert_intact() is False:
+        self._divert_check_failures = 0
+        if intact:
+            self._divert_flag_seen = True
+        elif intact is False and self._divert_flag_seen:
             print(f"[HidGesture] Divert of {_format_cid(self._gesture_cid)} "
                   "lost (device re-linked or reset) — reconnecting")
             raise IOError("gesture divert lost")
@@ -3568,8 +3558,11 @@ class HidGestureListener:
             self._consecutive_request_timeouts = 0
             _device_asleep = False
             _device_sleep_time = None
-            self._divert_check_due = False
-            self._last_divert_check = time.monotonic()
+            # First check runs right away as a baseline. Firmware that never
+            # shows the flag must not be reconnected over and over for it.
+            self._divert_check_due = True
+            self._divert_check_failures = 0
+            self._divert_flag_seen = False
             try:
                 while self._running:
                     if self._reconnect_requested:

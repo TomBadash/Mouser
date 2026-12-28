@@ -1807,50 +1807,79 @@ class DivertHealthCheckTests(unittest.TestCase):
 
     def test_lost_divert_raises_to_trigger_reconnect(self):
         listener = self._make_listener(reporting_flags=0x00)
+        listener._divert_flag_seen = True
         listener._divert_check_due = True
         with self.assertRaises(IOError):
-            listener._maybe_verify_divert(now=100.0)
+            listener._maybe_verify_divert()
         listener._get_cid_reporting.assert_called_once_with(0x01A0)
 
     def test_intact_divert_is_left_alone(self):
         listener = self._make_listener(reporting_flags=0x33)
         listener._divert_check_due = True
-        listener._maybe_verify_divert(now=100.0)
+        listener._maybe_verify_divert()
         self.assertFalse(listener._divert_check_due)
-        self.assertEqual(listener._last_divert_check, 100.0)
+        self.assertTrue(listener._divert_flag_seen)
 
-    def test_no_answer_does_not_reconnect(self):
+    def test_firmware_that_never_shows_the_flag_is_not_reconnected(self):
+        listener = self._make_listener(reporting_flags=0x00)
+        for _ in range(3):
+            listener._divert_check_due = True
+            listener._maybe_verify_divert()
+        self.assertFalse(listener._divert_check_due)
+
+    def test_no_answer_is_retried_once_then_dropped(self):
         listener = self._make_listener()
         listener._get_cid_reporting = Mock(return_value=None)
         listener._divert_check_due = True
-        listener._maybe_verify_divert(now=100.0)
+        for _ in range(5):
+            listener._maybe_verify_divert()
+        self.assertEqual(listener._get_cid_reporting.call_count, 2)
 
-    def test_periodic_check_waits_for_interval(self):
+    def test_device_is_not_polled_when_no_check_is_due(self):
         listener = self._make_listener()
-        listener._last_divert_check = 100.0
-        with patch.object(hid_gesture, "_user_idle_seconds", return_value=0.0):
-            listener._maybe_verify_divert(now=110.0)
-            listener._get_cid_reporting.assert_not_called()
-            listener._maybe_verify_divert(now=131.0)
-        listener._get_cid_reporting.assert_called_once()
-
-    def test_periodic_check_skipped_while_user_idle(self):
-        listener = self._make_listener()
-        listener._last_divert_check = 0.0
-        with patch.object(hid_gesture, "_user_idle_seconds", return_value=600.0):
-            listener._maybe_verify_divert(now=1000.0)
+        for _ in range(5):
+            listener._maybe_verify_divert()
         listener._get_cid_reporting.assert_not_called()
 
-    def test_due_check_ignores_idle_and_skips_while_held(self):
+    def test_due_check_waits_while_a_button_is_held(self):
         listener = self._make_listener()
         listener._divert_check_due = True
         listener._held = True
-        with patch.object(hid_gesture, "_user_idle_seconds", return_value=600.0):
-            listener._maybe_verify_divert(now=1000.0)
-            listener._get_cid_reporting.assert_not_called()
-            listener._held = False
-            listener._maybe_verify_divert(now=1000.0)
+        listener._maybe_verify_divert()
+        listener._get_cid_reporting.assert_not_called()
+        listener._held = False
+        listener._maybe_verify_divert()
         listener._get_cid_reporting.assert_called_once()
+
+    def test_relink_with_lost_divert_reconnects_through_the_main_loop(self):
+        listener = self._make_listener(reporting_flags=0x33)
+        listener._wireless_status_idx = 0x04
+        listener._running = True
+        events = []
+        listener._on_connect = lambda: events.append("connect")
+        listener._on_disconnect = lambda: events.append("disconnect")
+        relink = [0x11, 0x02, 0x04, 0x00, 0x01, 0x01, 0x01] + [0x00] * 13
+
+        def fake_connect():
+            if "disconnect" in events:
+                listener._running = False
+                return False
+            return True
+
+        def fake_rx(timeout_ms=0):
+            # The power-cycled mouse comes back without its divert.
+            listener._get_cid_reporting.return_value = (
+                0x02, 0x0D, 2, hid_gesture.MY_SW, [0x01, 0xA0, 0x00, 0x00, 0x00])
+            return relink
+
+        with (
+            patch.object(listener, "_try_connect", side_effect=fake_connect),
+            patch.object(listener, "_rx", side_effect=fake_rx),
+            patch.object(listener, "_interruptible_sleep"),
+            patch("builtins.print"),
+        ):
+            listener._main_loop()
+        self.assertEqual(events, ["connect", "disconnect"])
 
     def test_battery_broadcast_schedules_divert_check(self):
         listener = hid_gesture.HidGestureListener()
