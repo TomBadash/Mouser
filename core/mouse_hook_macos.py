@@ -287,7 +287,7 @@ class MouseHook(BaseMouseHook):
                 hg = self._hid_gesture
                 if hg is not None:
                     try:
-                        hg.wake_connect(min_interval_s=5.0)
+                        hg.wake_connect()
                     except Exception:
                         pass
                 return cg_event

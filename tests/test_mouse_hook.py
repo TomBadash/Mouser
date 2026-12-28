@@ -1397,7 +1397,7 @@ class MacOSWakeReconnectOnInputTests(unittest.TestCase):
             None, self.mock_quartz.kCGEventMouseMoved, cg_event, None)
 
         self.assertIs(result, cg_event)
-        hook._hid_gesture.wake_connect.assert_called_once_with(min_interval_s=5.0)
+        hook._hid_gesture.wake_connect.assert_called_once_with()
 
 
 class LinuxShiftWheelHScrollTests(unittest.TestCase):

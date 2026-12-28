@@ -1162,7 +1162,10 @@ class HidGestureListener:
         self._smart_shift_event = threading.Event()
         self._reconnect_requested = False
         self._connect_wake_event = threading.Event()
-        self._last_activity_wake_at = 0.0
+        # Throttle for wake_connect(); see _ACTIVITY_WAKE_MIN_S.
+        self._activity_wake_interval_s = self._ACTIVITY_WAKE_MIN_S
+        self._last_activity_at = None
+        self._last_activity_wake_at = None
         # signature -> monotonic deadline; see _REPROG_ABSENT_COOLDOWN_S.
         self._reprog_absent_until = {}
         self._pending_battery = None
@@ -2159,20 +2162,36 @@ class HidGestureListener:
         self._reconnect_requested = True
         self._connect_wake_event.set()
 
-    def wake_connect(self, min_interval_s=0.0):
+    # Pointer input while disconnected may be the mouse waking up, or just a
+    # trackpad while the mouse is away. The first input after a quiet spell
+    # retries at once; while input keeps coming and connects keep failing, the
+    # gap between early retries doubles, so the connect backoff still holds.
+    _ACTIVITY_WAKE_MIN_S = 5.0
+    _ACTIVITY_WAKE_MAX_S = 30.0
+    _ACTIVITY_QUIET_S = 60.0
+
+    def wake_connect(self):
         """Interrupt a disconnected connect-backoff sleep so a newly woken
         mouse reconnects immediately instead of waiting up to 30 s.
 
         Safe to call from hot input callbacks: returns immediately when
-        already connected or within ``min_interval_s`` of the last wake.
+        already connected or when the last early retry was too recent.
         """
         if self._connected or not self._running:
             return False
-        if min_interval_s > 0.0:
-            now = time.monotonic()
-            if now - self._last_activity_wake_at < min_interval_s:
-                return False
-            self._last_activity_wake_at = now
+        now = time.monotonic()
+        last_input, self._last_activity_at = self._last_activity_at, now
+        if last_input is None or now - last_input >= self._ACTIVITY_QUIET_S:
+            self._activity_wake_interval_s = self._ACTIVITY_WAKE_MIN_S
+        elif (self._last_activity_wake_at is not None
+                and now - self._last_activity_wake_at
+                < self._activity_wake_interval_s):
+            return False
+        else:
+            self._activity_wake_interval_s = min(
+                self._activity_wake_interval_s * 2, self._ACTIVITY_WAKE_MAX_S
+            )
+        self._last_activity_wake_at = now
         self._connect_wake_event.set()
         return True
 
@@ -3417,6 +3436,9 @@ class HidGestureListener:
         _CONNECT_BACKOFF_MAX_S = 30.0
         connect_backoff_s = _CONNECT_BACKOFF_BASE_S
         while self._running:
+            # The attempt below satisfies any reconnect requested before it.
+            # Left set, the flag would tear the new connection down at once.
+            self._reconnect_requested = False
             if not self._try_connect():
                 if not retry_logged:
                     print(
@@ -3424,8 +3446,10 @@ class HidGestureListener:
                         f"backoff up to {_CONNECT_BACKOFF_MAX_S:.0f} s…"
                     )
                     retry_logged = True
-                woke = self._interruptible_sleep(connect_backoff_s)
-                if woke and self._running:
+                self._interruptible_sleep(connect_backoff_s)
+                # Only an explicit request starts the backoff over. Input
+                # activity just brings the next attempt forward.
+                if self._reconnect_requested:
                     connect_backoff_s = _CONNECT_BACKOFF_BASE_S
                 else:
                     connect_backoff_s = min(
@@ -3575,6 +3599,9 @@ class HidGestureListener:
             self._rawxy_enabled = False
             self._connected_device_info = None
             self._reconnect_requested = False
+            # Drop a wake left over from this session, so the pause before
+            # reopening the device is not skipped.
+            self._connect_wake_event.clear()
             if self._connected:
                 self._connected = False
                 if self._on_disconnect:

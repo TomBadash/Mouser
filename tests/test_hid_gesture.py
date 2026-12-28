@@ -1543,14 +1543,85 @@ class HidReconnectStormTests(unittest.TestCase):
         self.assertTrue(woke)
         self.assertLess(elapsed, 0.5)
 
-    def test_wake_connect_throttles_activity_and_skips_when_connected(self):
+    def test_wake_connect_skips_when_connected_or_stopped(self):
         listener = hid_gesture.HidGestureListener()
         listener._running = True
-        listener._connected = False
-        self.assertTrue(listener.wake_connect(min_interval_s=5.0))
-        self.assertFalse(listener.wake_connect(min_interval_s=5.0))
         listener._connected = True
-        self.assertFalse(listener.wake_connect(min_interval_s=0.0))
+        self.assertFalse(listener.wake_connect())
+        listener._connected = False
+        listener._running = False
+        self.assertFalse(listener.wake_connect())
+
+    def _run_disconnected(self, seconds, active_at):
+        """Run the reconnect loop on a virtual clock with no device present.
+        ``active_at(t)`` says whether there is pointer input at second ``t``.
+        Returns the times of the connect attempts."""
+        listener = hid_gesture.HidGestureListener()
+        listener._running = True
+        clock = [0.0]
+        attempts = []
+
+        class FakeEvent:
+            flag = False
+
+            def set(self):
+                self.flag = True
+
+            def clear(self):
+                self.flag = False
+
+            def wait(self, timeout):
+                deadline = clock[0] + timeout
+                while not self.flag and clock[0] < deadline:
+                    clock[0] += 0.5
+                    if active_at(clock[0]):
+                        listener.wake_connect()
+                return self.flag
+
+        def fake_connect():
+            attempts.append(clock[0])
+            if clock[0] >= seconds:
+                listener._running = False
+            return False
+
+        listener._connect_wake_event = FakeEvent()
+        with (
+            patch.object(listener, "_try_connect", side_effect=fake_connect),
+            patch.object(hid_gesture.time, "monotonic", lambda: clock[0]),
+            patch("builtins.print"),
+        ):
+            listener._main_loop()
+        return attempts
+
+    def test_constant_input_does_not_defeat_the_connect_backoff(self):
+        idle = self._run_disconnected(600, lambda t: False)
+        busy = self._run_disconnected(600, lambda t: True)
+        self.assertLessEqual(len(busy), 2 * len(idle))
+
+    def test_first_input_after_a_quiet_spell_retries_at_once(self):
+        attempts = self._run_disconnected(400, lambda t: t >= 310)
+        self.assertIn(310.0, attempts)
+        self.assertTrue(any(310.0 < t <= 316.0 for t in attempts))
+
+    def test_reconnect_requested_while_disconnected_connects_once(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._running = True
+        listener._reconnect_requested = True
+        events = []
+        listener._on_connect = lambda: events.append("connect")
+        listener._on_disconnect = lambda: events.append("disconnect")
+
+        def fake_rx(timeout_ms=0):
+            listener._running = False
+            return None
+
+        with (
+            patch.object(listener, "_try_connect", return_value=True),
+            patch.object(listener, "_rx", side_effect=fake_rx),
+            patch("builtins.print"),
+        ):
+            listener._main_loop()
+        self.assertEqual(events, ["connect", "disconnect"])
 
     def test_force_reconnect_wakes_sleeping_reconnect_loop(self):
         listener = hid_gesture.HidGestureListener()
