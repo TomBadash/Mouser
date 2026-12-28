@@ -1,0 +1,33 @@
+name: PR security gate
+
+# pull_request_target runs this file and the script from master, so a pull
+# request cannot weaken its own check. It is safe only because nothing from the
+# pull request is ever checked out or executed here. Keep it that way.
+on:
+  pull_request_target:
+    branches: [master]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+
+permissions: {}
+
+jobs:
+  gate:
+    if: >-
+      contains(fromJSON('["opened", "reopened", "synchronize"]'), github.event.action)
+      || (github.event.action == 'edited' && github.event.changes.base)
+      || github.event.label.name == 'security-approved'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # read the diff, remove a stale approval label
+      statuses: write      # report the verdict on the head commit
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Check the diff
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/pr_security_gate.py
