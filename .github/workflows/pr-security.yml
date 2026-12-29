@@ -16,8 +16,7 @@ jobs:
   gate:
     if: >-
       github.event_name == 'workflow_dispatch'
-      || contains(fromJSON('["opened", "reopened", "synchronize"]'), github.event.action)
-      || (github.event.action == 'edited' && github.event.changes.base)
+      || contains(fromJSON('["opened", "reopened", "synchronize", "edited"]'), github.event.action)
       || github.event.label.name == 'security-approved'
     runs-on: ubuntu-latest
     permissions:
