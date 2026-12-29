@@ -1149,11 +1149,11 @@ class HidGestureListener:
         # Static extras (mode_shift, dpi_switch). Action ring extras are
         # added DYNAMICALLY at connect time via `_install_thumb_button_extra`
         # because the choice depends on which CID `_divert` settled on.
+        # This is what the settings ask for; ``_extra_diverts`` is what the
+        # current connection has, and only the listener thread changes it.
         self._static_extra_diverts = dict(extra_diverts or {})
-        self._extra_diverts = {
-            cid: {**info, "held": False}
-            for cid, info in self._static_extra_diverts.items()
-        }
+        self._extra_diverts = {}
+        self._reset_extra_diverts()
         self._thumb_button_cid: int | None = None
         # Per-CID divert acknowledgment: a CID lives in ``_extra_diverts`` from
         # the moment it is installed, but it only joins this set after the
@@ -1952,6 +1952,57 @@ class HidGestureListener:
     def extra_held_during_gesture(self) -> bool:
         return self._extra_held_during_gesture
 
+    def set_extra_diverts(self, extra_diverts):
+        """Change which extra controls are diverted, without reconnecting.
+
+        Thread-safe: the listener thread applies the difference to the device
+        (see ``_sync_extra_diverts``).
+        """
+        extra_diverts = dict(extra_diverts or {})
+        changed = extra_diverts.keys() != self._static_extra_diverts.keys()
+        self._static_extra_diverts = extra_diverts
+        if changed:
+            self._extra_diverts_dirty = True
+
+    def _reset_extra_diverts(self):
+        """Start a connection from the full requested set, so a control that
+        failed to divert on the last one (say, because the mouse was still
+        waking) gets another chance."""
+        self._extra_diverts_dirty = False
+        self._extra_diverts = {
+            cid: {**info, "held": False}
+            for cid, info in self._static_extra_diverts.items()
+        }
+
+    def _sync_extra_diverts(self):
+        """Bring the live diverts in line with the requested set.
+        Listener-thread only; waits until no diverted button is held."""
+        if not self._extra_diverts_dirty or self._feat_idx is None:
+            return
+        if self._held or any(i["held"] for i in self._extra_diverts.values()):
+            return
+        # Clear before writing, so a change made meanwhile gets its own pass.
+        self._extra_diverts_dirty = False
+        wanted = self._static_extra_diverts
+        for cid in list(self._extra_diverts):
+            if cid in wanted or cid == self._thumb_button_cid:
+                continue
+            del self._extra_diverts[cid]
+            if cid in self._extra_divert_acks:
+                self._extra_divert_acks.discard(cid)
+                ok = self._set_cid_reporting(cid, _UNDIVERT_BUTTON) is not None
+                print(f"[HidGesture] Extra undivert {_format_cid(cid)}: "
+                      f"{'OK' if ok else 'FAILED'}")
+        for cid, info in wanted.items():
+            if cid in self._extra_diverts:
+                continue
+            ok = self._set_cid_reporting(cid, _DIVERT_BUTTON_ONLY) is not None
+            print(f"[HidGesture] Extra divert {_format_cid(cid)}: "
+                  f"{'OK' if ok else 'FAILED'}")
+            if ok:
+                self._extra_diverts[cid] = {**info, "held": False}
+                self._extra_divert_acks.add(cid)
+
     def _divert_extras(self):
         """Divert additional CIDs (e.g. mode shift) without raw XY.
 
@@ -2603,6 +2654,8 @@ class HidGestureListener:
             self.force_reconnect()
             return True
         self._extra_divert_acks = acknowledged
+        # Retry any control that could not be diverted before the wake.
+        self._extra_diverts_dirty = True
         self._notify_wake()
         return True
 
@@ -3600,6 +3653,7 @@ class HidGestureListener:
                         # same setCidReporting round. Pass the live REPROG_V4
                         # controls so the helper can refuse to divert CIDs the
                         # firmware does not advertise.
+                        self._reset_extra_diverts()
                         self._install_thumb_button_extra(device_spec, controls)
                         self._divert_extras()
                         if idx == BT_DEV_IDX:
@@ -3836,6 +3890,7 @@ class HidGestureListener:
                                     pass
                             print("[HidGesture] Device woke from sleep")
                             self._divert_check_due = True
+                            self._extra_diverts_dirty = True
                             self._on_report(raw)
                         continue
 
@@ -3860,6 +3915,7 @@ class HidGestureListener:
                         self._run_liveness_ping()
                     if self._consume_wake_reconfiguration():
                         continue
+                    self._sync_extra_diverts()
                     self._maybe_verify_divert()
                     raw = self._rx(1000)
                     if raw:

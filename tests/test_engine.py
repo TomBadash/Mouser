@@ -119,6 +119,23 @@ class EngineHorizontalScrollTests(unittest.TestCase):
         ):
             return Engine()
 
+    def test_mapping_a_button_reaches_the_running_listener(self):
+        # Issue #340: the DPI switch stayed native until the next start.
+        from core.mouse_hook_base import BaseMouseHook
+
+        engine = self._make_engine()
+        listener = Mock()
+        engine.hook = BaseMouseHook()
+        engine.hook._hid_gesture = listener
+        for action, expected in (("copy", {0x00FD}), ("none", set())):
+            cfg = copy.deepcopy(DEFAULT_CONFIG)
+            cfg["profiles"]["default"]["mappings"]["mode_shift"] = "none"
+            cfg["profiles"]["default"]["mappings"]["dpi_switch"] = action
+            with patch("core.engine.load_config", return_value=cfg):
+                engine.reload_mappings()
+            sent = listener.set_extra_diverts.call_args.args[0]
+            self.assertEqual(set(sent), expected)
+
     def test_hscroll_desktop_action_uses_cooldown(self):
         engine = self._make_engine()
         handler = engine._make_hscroll_handler("space_left")
