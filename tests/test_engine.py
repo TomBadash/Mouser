@@ -159,6 +159,31 @@ class EngineHorizontalScrollTests(unittest.TestCase):
 
         self.assertEqual(execute_action_mock.call_count, 2)
 
+    def test_side_wheel_speed_scales_volume_only(self):
+        """#130: one turn of the side wheel barely moved the volume."""
+        engine = self._make_engine()
+        for speed, action, expected in (
+            (1.0, "volume_up", 10), (3.0, "volume_up", 30),
+            (0.5, "volume_up", 5), (0.1 * 7, "volume_up", 7),
+            (3.0, "space_left", 10), (0.5, "space_left", 10),
+        ):
+            with self.subTest(speed=speed, action=action), \
+                    patch("core.engine.execute_action") as execute_action_mock:
+                engine._hscroll_state.clear()
+                engine.cfg["settings"]["hscroll_step_multiplier"] = speed
+                handler = engine._make_hscroll_handler(action)
+                for i in range(10):
+                    handler(SimpleNamespace(event_type=MouseEvent.HSCROLL_LEFT,
+                                            raw_data=1, timestamp=1.0 + i))
+                self.assertEqual(execute_action_mock.call_count, expected)
+
+    def test_side_wheel_speed_reaches_the_hook(self):
+        engine = self._make_engine()
+        self.assertEqual(engine.hook.hscroll_speed, 1.0)
+        engine.cfg["settings"]["hscroll_step_multiplier"] = 2.5
+        engine._setup_hooks()
+        self.assertEqual(engine.hook.hscroll_speed, 2.5)
+
     def test_hscroll_accumulates_fractional_mac_deltas(self):
         engine = self._make_engine()
         handler = engine._make_hscroll_handler("space_right")

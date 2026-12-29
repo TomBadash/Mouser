@@ -561,6 +561,61 @@ class WindowsHookWatchdogTests(unittest.TestCase):
         self.assertEqual(len(self._run_watchdog(100, hook_revives=True)), 20)
 
 
+class SideWheelSpeedTests(unittest.TestCase):
+    def test_fractions_are_carried_and_dropped_on_a_turn(self):
+        from core.mouse_hook_base import BaseMouseHook
+
+        hook = BaseMouseHook()
+        self.assertEqual(hook._scale_hscroll(3), 3)
+        hook.hscroll_speed = 0.6
+        self.assertEqual([hook._scale_hscroll(1) for _ in range(5)], [0, 1, 0, 1, 1])
+        hook._scale_hscroll(1)
+        self.assertEqual([hook._scale_hscroll(-1) for _ in range(2)], [0, -1])
+
+
+@unittest.skipUnless(sys.platform == "darwin", "macOS-only tests")
+class MacOSSideWheelSpeedTests(unittest.TestCase):
+    """#130, with real CGEvents."""
+
+    def _posted(self, wheel_v, wheel_h, **settings):
+        import Quartz
+        from core import mouse_hook_macos
+
+        hook = mouse_hook_macos.MouseHook()
+        hook._connected_device = object()
+        for name, value in settings.items():
+            setattr(hook, name, value)
+        event = Quartz.CGEventCreateScrollWheelEvent(
+            None, Quartz.kCGScrollEventUnitLine, 2, wheel_v, wheel_h)
+        posted = []
+        with patch.object(mouse_hook_macos, "Quartz", Quartz, create=True), \
+                patch.object(Quartz, "CGEventPost", lambda _tap, e: posted.append(e)):
+            result = hook._event_tap_callback(
+                None, Quartz.kCGEventScrollWheel, event, None)
+        if not posted:
+            self.assertIs(result, event)
+            return None
+        self.assertIsNone(result)
+        get = Quartz.CGEventGetIntegerValueField
+        return tuple(get(posted[0], field) for field in (
+            Quartz.kCGScrollWheelEventDeltaAxis1,
+            Quartz.kCGScrollWheelEventDeltaAxis2,
+            Quartz.kCGScrollWheelEventFixedPtDeltaAxis2))
+
+    def test_only_the_side_wheel_changes(self):
+        self.assertIsNone(self._posted(0, 2, hscroll_speed=1.0))
+        self.assertIsNone(self._posted(2, 0, hscroll_speed=2.0))
+        self.assertEqual(self._posted(0, 2, hscroll_speed=2.0), (0, 4, 4 * 65536))
+        self.assertEqual(
+            self._posted(0, 2, hscroll_speed=2.0, invert_hscroll=True),
+            (0, -4, -4 * 65536))
+        # The mouse already inverts by itself: only the speed is left to do.
+        self.assertEqual(
+            self._posted(3, 2, hscroll_speed=2.0, invert_hscroll=True,
+                         invert_vscroll=True, wheel_native_invert_active=True),
+            (3, 4, 4 * 65536))
+
+
 class WindowsWheelTests(unittest.TestCase):
     """Sideways touchpad scrolling fired the side-wheel mappings (#205)."""
 
@@ -658,6 +713,41 @@ class WindowsWheelTests(unittest.TestCase):
                 self.assertEqual(self.hook._low_level_handler_inner(
                     self.module.HC_ACTION, self.module.WM_MOUSEWHEEL,
                     SimpleNamespace(contents=data)), handled)
+
+    def _scrolled(self, deltas, *, speed, **settings):
+        """Side-wheel deltas in, what Mouser sends to Windows instead out."""
+        module, sent, queue = self.module, [], []
+        self.hook._blocked_events.clear()
+        self.hook.hscroll_speed = speed
+        for name, value in settings.items():
+            setattr(self.hook, name, value)
+
+        def post(*message):
+            queue.append(message)
+            return 1
+
+        with patch.object(module, "PostMessageW", post), \
+                patch.object(module, "_inject_scroll_impl",
+                             lambda _flag, delta: sent.append(delta)):
+            for delta in deltas:
+                data = module.MSLLHOOKSTRUCT(mouseData=(delta & 0xFFFF) << 16)
+                self.hook._low_level_handler_inner(
+                    module.HC_ACTION, module.WM_MOUSEHWHEEL,
+                    SimpleNamespace(contents=data))
+                while queue:
+                    self.hook._ri_wndproc(*queue.pop())
+        return sent
+
+    def test_side_wheel_speed(self):
+        """#130: horizontal scrolling can be made faster or slower."""
+        self.assertEqual(self._scrolled([120, -120], speed=1.0), [])
+        self.assertEqual(self._scrolled([120, -120], speed=2.5), [300, -300])
+        self.assertEqual(self._scrolled([15, 15], speed=0.5), [7, 8])
+        self.assertEqual(
+            self._scrolled([120], speed=2.0, invert_hscroll=True), [-240])
+        # The mouse already inverts by itself: only the speed is left to do.
+        self.assertEqual(
+            self._scrolled([120], speed=2.0, wheel_native_invert_active=True), [240])
 
     def test_structures_match_windows(self):
         self.assertEqual(self.module.RAWMOUSE.usButtonFlags.offset, 4)
@@ -2128,6 +2218,23 @@ class LinuxShiftWheelHScrollTests(unittest.TestCase):
 
         hook._uinput.write_event.assert_called_once_with(event)
         hook._uinput.write.assert_not_called()
+
+    def test_side_wheel_speed(self):
+        """#130: horizontal scrolling can be made faster or slower."""
+        module = self._reload_for_linux()
+        ecodes = module._ecodes
+        hook, _ = self._install_hook(module, keyboards=[])
+        hook.hscroll_speed = 0.5
+        for code, value in ((ecodes.REL_HWHEEL, 1), (ecodes.REL_HWHEEL_HI_RES, 120)) * 2:
+            hook._handle_rel(self._make_rel_event(code, value))
+
+        # Half speed: every other step, while the fine deltas halve.
+        self.assertEqual([c.args[1:] for c in hook._uinput.write.call_args_list], [
+            (ecodes.REL_HWHEEL_HI_RES, 60),
+            (ecodes.REL_HWHEEL, 1),
+            (ecodes.REL_HWHEEL_HI_RES, 60),
+        ])
+        hook._uinput.write_event.assert_not_called()
 
     def test_rel_wheel_without_shift_passes_through(self):
         module = self._reload_for_linux()

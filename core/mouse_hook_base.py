@@ -42,6 +42,24 @@ _BUTTON_SWIPE_EVENTS = {
 
 
 class BaseMouseHook:
+    def _scale_hscroll(self, delta, key="wheel"):
+        """Apply `hscroll_speed` to a whole-number wheel delta.
+
+        The fraction that does not fit is carried to the next event of the
+        same kind (`key`), and dropped when the direction changes.
+        """
+        speed = self.hscroll_speed
+        if speed == 1.0 or not delta:
+            return delta
+        carry = self._hscroll_carry.get(key, 0.0)
+        if carry * delta < 0:
+            carry = 0.0
+        # Rounded so that ten steps of 0.1 add up to exactly 1.
+        total = round(carry + delta * speed, 6)
+        scaled = int(total)
+        self._hscroll_carry[key] = total - scaled
+        return scaled
+
     def __init__(self):
         self._callbacks = {}
         self._blocked_events = set()
@@ -52,6 +70,9 @@ class BaseMouseHook:
         self.invert_vscroll = False
         self.invert_hscroll = False
         self.shift_wheel_hscroll = True
+        # Side-wheel speed for scrolling that is passed on to the system.
+        self.hscroll_speed = 1.0
+        self._hscroll_carry = {}
         self._gesture_active = False
         self._hid_gesture = None
         self._device_connected = False

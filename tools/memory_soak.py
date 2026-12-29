@@ -457,7 +457,7 @@ def screenshot():
 
 @scenario("mac_scroll", steps=5000, limit_bytes=20, platforms=("darwin",))
 def mac_scroll():
-    """Scroll events through the event-tap callback, including inversion."""
+    """Scroll events through the event-tap callback, inverted and sped up too."""
     import objc
     import Quartz
     from core.mouse_hook_macos import MouseHook
@@ -468,10 +468,11 @@ def mac_scroll():
     Quartz.CGEventPost = lambda *_: None
     hook._soak_restore = posted
 
-    def one(invert, flags):
+    def one(invert, flags, side=0, speed=1.0):
         with objc.autorelease_pool():
             hook.invert_vscroll = invert
-            event = Quartz.CGEventCreateScrollWheelEvent(None, 1, 2, 3, 0)
+            hook.hscroll_speed = speed
+            event = Quartz.CGEventCreateScrollWheelEvent(None, 1, 2, 3, side)
             Quartz.CGEventSetFlags(event, flags)
             hook._tap_callback_entry(None, Quartz.kCGEventScrollWheel, event, None)
 
@@ -479,6 +480,7 @@ def mac_scroll():
         one(False, 0)
         one(True, 0)
         one(False, Quartz.kCGEventFlagMaskShift)
+        one(False, 0, side=3, speed=2.5)
     return step
 
 
@@ -499,6 +501,7 @@ def mac_tap():
         return inner(*args)
     hook._event_tap_callback = counted
     hook._connected_device = object()
+    hook.hscroll_speed = 2.0
     hook._start_hid_listener = lambda: None
     if not hook.start():
         raise RuntimeError("event tap unavailable: no Accessibility permission")
@@ -510,7 +513,7 @@ def mac_tap():
     def step():
         target = seen[0] + 1
         with objc.autorelease_pool():
-            event = Quartz.CGEventCreateScrollWheelEvent(None, 1, 1, 1)
+            event = Quartz.CGEventCreateScrollWheelEvent(None, 1, 2, 1, 1)
             Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
         _wait(lambda: seen[0] >= target, 10, pump=run_loop)
     return step
@@ -552,6 +555,7 @@ def linux_input():
     mouse = _linux_mouse()
     hook = _linux_hook()
     hook.invert_vscroll = True
+    hook.hscroll_speed = 2.5
     seen = [0]
     inner = hook._handle_button
 
@@ -565,6 +569,7 @@ def linux_input():
     def step():
         target = seen[0] + 2
         mouse.write(e.EV_REL, e.REL_WHEEL, 1)
+        mouse.write(e.EV_REL, e.REL_HWHEEL, 1)
         mouse.write(e.EV_REL, e.REL_X, 1)
         for value in (1, 0):
             mouse.write(e.EV_KEY, e.BTN_SIDE, value)
@@ -594,12 +599,14 @@ def linux_replug():
           needs_input=True)
 def windows_input():
     """Real wheel events through the low-level hook and raw input."""
-    from core.key_simulator import MOUSEEVENTF_WHEEL, inject_scroll
+    from core.key_simulator import (
+        MOUSEEVENTF_HWHEEL, MOUSEEVENTF_WHEEL, inject_scroll)
     import core.mouse_hook_windows as win
     hook = win.MouseHook()
     hook._start_hid_listener = lambda: None
     hook._connected_device = object()
     hook.invert_vscroll = True
+    hook.hscroll_speed = 2.5
     # Our own injected events are normally passed straight through; treat them
     # as the mouse's so the remap path runs too. The re-injected ones are not
     # looped because the inversion handler is replaced with a counter.
@@ -623,10 +630,11 @@ def windows_input():
         raise RuntimeError("could not install the low-level hook")
 
     def step():
-        wanted = seen["hook"] + 1, seen["raw"] + 1
-        inject_scroll(MOUSEEVENTF_WHEEL, 120)
-        _wait(lambda: (seen["hook"], seen["raw"]) >= wanted
-              and seen["raw"] >= wanted[1], 10)
+        for wheel in (MOUSEEVENTF_WHEEL, MOUSEEVENTF_HWHEEL):
+            wanted = seen["hook"] + 1, seen["raw"] + 1
+            inject_scroll(wheel, 120)
+            _wait(lambda: (seen["hook"], seen["raw"]) >= wanted
+                  and seen["raw"] >= wanted[1], 10)
     return step
 
 

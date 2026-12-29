@@ -580,18 +580,20 @@ class MouseHook(BaseMouseHook):
                     event = MouseEvent(event_type, abs(delta))
                     should_block = event_type in self._blocked_events
 
-                if self.invert_hscroll and not self.wheel_native_invert_active:
+                invert = self.invert_hscroll and not self.wheel_native_invert_active
+                if invert or self.hscroll_speed != 1.0:
+                    out_delta = -delta if invert else delta
                     if delta != 0 and self._ri_hwnd and not should_block:
-                        self._pending_hscroll += -delta
+                        self._pending_hscroll += out_delta
                         if self._hscroll_posted:
                             return 1
                         if PostMessageW(self._ri_hwnd, WM_APP_INJECT_HSCROLL, 0, 0):
                             self._hscroll_posted = True
                             return 1
-                        self._pending_hscroll -= -delta
+                        self._pending_hscroll -= out_delta
                     elif delta != 0 and not should_block:
                         self._emit_debug(
-                            "Invert horizontal scroll skipped: raw input window unavailable"
+                            "Horizontal scroll change skipped: raw input window unavailable"
                         )
 
             if event:
@@ -675,6 +677,7 @@ class MouseHook(BaseMouseHook):
             delta = self._pending_hscroll
             self._pending_hscroll = 0
             self._hscroll_posted = False
+            delta = self._scale_hscroll(delta)
             if delta != 0:
                 _inject_scroll_impl(MOUSEEVENTF_HWHEEL, delta)
             return 0

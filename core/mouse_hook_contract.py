@@ -13,6 +13,8 @@ class MouseHookLike(Protocol):
     invert_vscroll: bool
     invert_hscroll: bool
     shift_wheel_hscroll: bool
+    # Side-wheel speed for scrolling that is passed on to the system.
+    hscroll_speed: float
     divert_mode_shift: bool
     divert_dpi_switch: bool
     # A HID++ button is mapped to an action that lasts as long as it is held.
