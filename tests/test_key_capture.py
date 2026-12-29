@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import Mock, patch
 
 from core import key_capture
 
@@ -62,7 +63,7 @@ class GuardFactoryTests(unittest.TestCase):
         self.assertIsInstance(guard, key_capture.WindowsSuperKeyGuard)
 
     def test_other_platforms_get_the_no_op_guard(self):
-        for platform_name in ("darwin", "linux", "freebsd"):
+        for platform_name in ("linux", "freebsd"):
             with self.subTest(platform=platform_name):
                 guard = key_capture.create_super_key_guard(platform_name)
                 self.assertNotIsInstance(guard, key_capture.WindowsSuperKeyGuard)
@@ -70,6 +71,39 @@ class GuardFactoryTests(unittest.TestCase):
                 self.assertFalse(guard.active)
                 self.assertFalse(guard.super_held)
                 guard.stop()  # must stay a no-op
+
+
+class MacSystemShortcutGuardTests(unittest.TestCase):
+    """#204: Cmd+Ctrl+Shift+4 took a screenshot instead of being recorded."""
+
+    def setUp(self):
+        self.carbon = Mock()
+        self.carbon.PushSymbolicHotKeyMode.return_value = 0x1234
+        patcher = patch.object(key_capture, "_carbon", return_value=self.carbon)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.guard = key_capture.create_super_key_guard("darwin")
+
+    def test_system_shortcuts_are_held_back_only_while_recording(self):
+        self.assertTrue(self.guard.start())
+        self.carbon.PushSymbolicHotKeyMode.assert_called_once_with(1)
+        self.guard.stop()
+        self.carbon.PopSymbolicHotKeyMode.assert_called_once_with(0x1234)
+        self.assertFalse(self.guard.active)
+
+    def test_repeated_calls_stay_balanced(self):
+        self.guard.start()
+        self.guard.start()
+        self.guard.stop()
+        self.guard.stop()
+        self.assertEqual(self.carbon.PushSymbolicHotKeyMode.call_count, 1)
+        self.assertEqual(self.carbon.PopSymbolicHotKeyMode.call_count, 1)
+
+    def test_a_refused_request_is_not_reported_as_active(self):
+        self.carbon.PushSymbolicHotKeyMode.return_value = None
+        self.assertFalse(self.guard.start())
+        self.guard.stop()
+        self.carbon.PopSymbolicHotKeyMode.assert_not_called()
 
 
 class WindowsGuardStateTests(unittest.TestCase):
