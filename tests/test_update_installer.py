@@ -168,6 +168,26 @@ class UpdateInstallerTests(unittest.TestCase):
         self.assertEqual(parsed["schema"], 1)
         self.assertEqual(parsed["app_id"], APP_ID)
 
+    def test_downloads_use_the_update_ssl_context(self):
+        sentinel_ctx = object()
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch(
+                "core.update_installer.create_ssl_context", return_value=sentinel_ctx
+            ),
+            patch(
+                "urllib.request.urlopen",
+                side_effect=lambda *args, **kwargs: io.BytesIO(b"{}"),
+            ) as mocked,
+        ):
+            fetch_json("https://example.test/update.json")
+            download_to_file("https://example.test/a.zip", Path(tmp) / "a.zip")
+
+        self.assertEqual(mocked.call_count, 2)
+        for call in mocked.call_args_list:
+            self.assertIs(call.kwargs.get("context"), sentinel_ctx)
+
     def test_update_manifest_verifies_selected_platform(self):
         manifest = verify_update_manifest(_payload(), platform_key="windows-x64")
 
