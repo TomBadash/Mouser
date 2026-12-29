@@ -3,7 +3,7 @@ import os
 import sys
 import types
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import MagicMock, call, patch
 
 from core import key_simulator
 
@@ -224,6 +224,50 @@ class MacOSZoomActionTests(unittest.TestCase):
         self.assertEqual(module.ACTIONS["zoom_out"]["label"], "Zoom Out")
         self.assertEqual(module.ACTIONS["zoom_out"]["category"], "Navigation")
         self.assertEqual(module.ACTIONS["zoom_out"]["keys"], [])
+
+    def _hotkey_events(self, modifiers, failing_vk=None):
+        """Events posted for a hotkey, as (keycode, down, flags)."""
+        module = self._reload_for_macos()
+        posted = []
+        quartz = MagicMock()
+        quartz.CGEventCreateKeyboardEvent.side_effect = (
+            lambda _source, vk, down: None if vk == failing_vk else [vk, down])
+        quartz.CGEventSetFlags.side_effect = lambda ev, flags: ev.append(flags)
+        quartz.CGEventPost.side_effect = lambda _tap, ev: posted.append(tuple(ev))
+        masks = {
+            module.kVK_Command: 0x100000, module.kVK_Shift: 0x20000,
+            module.kVK_Option: 0x80000, module.kVK_Control: 0x40000,
+        }
+        with (
+            patch.object(module, "Quartz", quartz, create=True),
+            patch.object(module, "_MOD_FLAGS", masks),
+        ):
+            ok = module._post_hotkey_events(module.kVK_LeftArrow, modifiers)
+        return module, ok, posted
+
+    def test_desktop_switch_releases_control(self):
+        # Issue #348: Control stayed down and left clicks became right clicks.
+        control_fn = 0x840000   # what macOS reports for Move left a space
+        module, ok, posted = self._hotkey_events(control_fn)
+        self.assertTrue(ok)
+        self.assertEqual(posted, [
+            (module.kVK_Control, True, 0x40000),
+            (module.kVK_LeftArrow, True, control_fn),
+            (module.kVK_LeftArrow, False, control_fn),
+            (module.kVK_Control, False, 0),
+        ])
+
+    def test_hotkey_releases_every_modifier_it_pressed(self):
+        _, _, posted = self._hotkey_events(0x40000 | 0x20000)
+        pressed = [vk for vk, down, _ in posted if down]
+        released = [vk for vk, down, _ in posted if not down]
+        self.assertCountEqual(pressed, released)
+        self.assertEqual(posted[-1][2], 0)
+
+    def test_hotkey_that_cannot_be_built_presses_nothing(self):
+        _, ok, posted = self._hotkey_events(0x40000, failing_vk=0x7B)
+        self.assertFalse(ok)
+        self.assertEqual(posted, [])
 
     def test_zoom_in_sends_three_command_equal_presses(self):
         module = self._reload_for_macos()

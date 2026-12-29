@@ -1016,6 +1016,38 @@ elif sys.platform == "darwin":
         finally:
             _CORE_FOUNDATION.CFRelease(cf_string)
 
+    def _post_hotkey_events(virtual_key, modifiers):
+        """Tap a key with its modifiers pressed and released as real keys.
+
+        Setting the modifier flags on the key alone leaves macOS believing
+        the modifier is still down: after a Control+Arrow desktop switch,
+        every left click became a Control+click (issue #348).
+        """
+        steps = []
+        flags = 0
+        held = [(vk, mask) for vk, mask in _MOD_FLAGS.items() if modifiers & mask]
+        for vk, mask in held:
+            flags |= mask
+            steps.append((vk, True, flags))
+        steps.append((virtual_key, True, modifiers))
+        steps.append((virtual_key, False, modifiers))
+        for vk, mask in reversed(held):
+            flags &= ~mask
+            steps.append((vk, False, flags))
+
+        # Create every event before posting any, so a failure cannot leave a
+        # modifier pressed.
+        events = []
+        for vk, down, event_flags in steps:
+            event = Quartz.CGEventCreateKeyboardEvent(None, vk, down)
+            if not event:
+                return False
+            Quartz.CGEventSetFlags(event, event_flags)
+            events.append(event)
+        for event in events:
+            Quartz.CGEventPost(Quartz.kCGSessionEventTap, event)
+        return True
+
     def _post_symbolic_hotkey(hotkey):
         if not (_PRIVATE_MAC_APIS_OK and _QUARTZ_OK):
             return False
@@ -1035,14 +1067,8 @@ elif sys.platform == "darwin":
         if not was_enabled:
             _APP_SERVICES.CGSSetSymbolicHotKeyEnabled(hotkey, True)
         try:
-            key_down = Quartz.CGEventCreateKeyboardEvent(None, virtual_key.value, True)
-            key_up = Quartz.CGEventCreateKeyboardEvent(None, virtual_key.value, False)
-            if not key_down or not key_up:
+            if not _post_hotkey_events(virtual_key.value, modifiers.value):
                 return False
-            Quartz.CGEventSetFlags(key_down, modifiers.value)
-            Quartz.CGEventSetFlags(key_up, modifiers.value)
-            Quartz.CGEventPost(Quartz.kCGSessionEventTap, key_down)
-            Quartz.CGEventPost(Quartz.kCGSessionEventTap, key_up)
             time.sleep(0.05)
             return True
         finally:
