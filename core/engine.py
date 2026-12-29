@@ -1660,10 +1660,19 @@ class Engine:
     # Public API
     # ------------------------------------------------------------------
     def set_dpi(self, dpi_value):
-        """Send DPI change to the mouse via HID++."""
+        """Send DPI change to the mouse via HID++.
+
+        Only HID++ devices have software DPI control. A plain HID mouse can
+        still store the value (it clamps against the profile's range) but the
+        sensor is not programmable, so no write is attempted -- and no 3 s
+        listener timeout is spent waiting for one.
+        """
         dpi = clamp_dpi(dpi_value, self.connected_device)
         self.cfg.setdefault("settings", {})["dpi"] = dpi
         save_config(self.cfg)
+        if not self.hid_features_ready:
+            print("[Engine] No HID++ device — DPI stored, not applied")
+            return False
         # Try via the hook's HidGestureListener
         hg = self.hook._hid_gesture
         if hg:

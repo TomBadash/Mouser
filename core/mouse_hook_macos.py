@@ -644,6 +644,7 @@ class MouseHook(BaseMouseHook):
         self._dispatch_thread.start()
 
         self._start_hid_listener()
+        self._start_device_presence()
         self._register_wake_observer()
         return True
 

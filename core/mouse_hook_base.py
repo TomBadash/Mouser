@@ -11,6 +11,8 @@ try:
 except Exception:
     HidGestureListener = None
 
+from core.device_presence import DevicePresenceWatcher
+from core.device_profiles import profile_to_device_info
 from core.gesture_recognizer import GestureRecognizer
 from core.logi_devices import DPI_SWITCH_CIDS
 from core.mouse_hook_types import HidRuntimeState, MouseEvent, format_debug_details
@@ -102,6 +104,12 @@ class BaseMouseHook:
             on_debug=self._emit_gesture_event,
         )
         self._connected_device = None
+        # Non-HID++ device reported by core/device_presence.py (plain HID
+        # mice). Kept apart from ``_connected_device`` so HID++ always wins
+        # when both are present, and so disconnect of one never clears the
+        # other.
+        self._device_presence = None
+        self._profile_device = None
         self._dispatch_queue = None
         # ── Liveness watchdog state (see _liveness_watchdog_loop) ─────────
         self._last_os_mouse_activity_at = 0.0
@@ -182,7 +190,14 @@ class BaseMouseHook:
         the mouse is demonstrably in use. Returns True if a probe was asked
         for (test seam)."""
         hg = self._hid_gesture
-        if hg is None or not self._device_connected:
+        # Both gates matter: a plain HID mouse keeps the hook "connected"
+        # without a HID++ listener device, and a listener may hold a device
+        # the hook has not accepted yet (the reconnect loop owns that case).
+        if (
+            hg is None
+            or not self._device_connected
+            or not self._hid_device_connected()
+        ):
             return False
         ping = getattr(hg, "request_liveness_ping", None)
         silence_of = getattr(hg, "seconds_since_last_report", None)
@@ -576,7 +591,13 @@ class BaseMouseHook:
                 print(f"[MouseHook] callback error: {exc}")
 
     def _hid_gesture_available(self):
-        return self._hid_gesture is not None and self._device_connected
+        """True only while the HID++ listener actually holds a device.
+
+        Previously this read ``_device_connected``, which used to imply HID++.
+        With plain-HID devices connected (no HID++) that no longer holds, so
+        ask the listener directly.
+        """
+        return self._hid_device_connected()
 
     def _build_extra_diverts(self):
         extra = {}
@@ -630,6 +651,7 @@ class BaseMouseHook:
         return self._hid_gesture
 
     def _stop_hid_listener(self):
+        self._stop_device_presence()
         if self._hid_gesture:
             self._hid_gesture.stop()
             self._hid_gesture = None
@@ -644,6 +666,65 @@ class BaseMouseHook:
         self._set_device_connected(True)
 
     def _on_hid_disconnect(self):
+        self._connected_device = None
+        profile_device = self._profile_device
+        if profile_device is not None:
+            # A plain HID mouse is still attached: hand the connection over
+            # to it instead of reporting the app as disconnected.
+            self._connected_device = profile_device
+            self._set_device_connected(True)
+            return
+        self._set_device_connected(False)
+
+    # ── Plain HID (non-HID++) device presence ──────────────────────────
+    def _start_device_presence(self):
+        """Start polling for non-HID++ mice (see core/device_presence.py).
+
+        Runs alongside the HID++ listener rather than replacing it: a Logitech
+        mouse always wins, this is the fallback that makes a plain HID mouse
+        usable at all.
+        """
+        if self._device_presence is not None:
+            return
+        watcher = DevicePresenceWatcher(
+            on_present=self._on_profile_device_present,
+            on_gone=self._on_profile_device_gone,
+        )
+        if not watcher.start():
+            return
+        self._device_presence = watcher
+
+    def _stop_device_presence(self):
+        watcher = self._device_presence
+        self._device_presence = None
+        if watcher is not None:
+            watcher.stop()
+
+    def _hid_device_connected(self):
+        hg = self._hid_gesture
+        return hg is not None and getattr(hg, "connected_device", None) is not None
+
+    def _on_profile_device_present(self, profile, ref):
+        """Presence watcher callback (runs on the watcher thread)."""
+        self._profile_device = profile_to_device_info(
+            profile,
+            vendor_id=getattr(ref, "vendor_id", None),
+            product_id=getattr(ref, "product_id", None),
+            product_name=getattr(ref, "product_string", None),
+            transport=getattr(ref, "transport", None),
+            source="hid-enumerate",
+        )
+        if self._hid_device_connected():
+            # HID++ device already owns the connection.
+            return
+        self._connected_device = self._profile_device
+        self._gesture_via_sense_panel = False
+        self._set_device_connected(True)
+
+    def _on_profile_device_gone(self, profile, ref):
+        self._profile_device = None
+        if self._hid_device_connected():
+            return
         self._connected_device = None
         self._set_device_connected(False)
 
