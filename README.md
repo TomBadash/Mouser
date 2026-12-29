@@ -1,398 +1,367 @@
-# Mouser — Logitech Mouse Remapper
+<div align="center">
 
-<p align="center">
-  <img src="images/logo_icon.png" width="128" alt="Mouser logo" />
-</p>
+<img src="images/logo_icon.png" width="120" alt="Mouser logo" />
 
-English | [中文文档](README_CN.md)
+# Mouser
 
-A lightweight, open-source, fully local alternative to **Logitech Options+** for
-remapping Logitech HID++ mice. The current best experience is on the **MX Master**
-and **MX Anywhere** families, with detection and fallback UI support for additional
-Logitech models.
+**Make every button on your Logitech mouse do what you want.**
 
-**No telemetry. No cloud. No Logitech account required.**
+A free, open-source alternative to Logitech Options+ that runs entirely on your computer.<br />
+No account. No cloud. No telemetry.
 
----
+[![Latest release](https://img.shields.io/github/v/release/TomBadash/Mouser?style=flat-square&color=00d4aa&label=release)](https://github.com/TomBadash/Mouser/releases/latest)
+[![Total downloads](https://img.shields.io/github/downloads/TomBadash/Mouser/total?style=flat-square&color=00d4aa&label=downloads)](https://github.com/TomBadash/Mouser/releases)
+[![GitHub stars](https://img.shields.io/github/stars/TomBadash/Mouser?style=flat-square&color=00d4aa&label=stars)](https://github.com/TomBadash/Mouser/stargazers)
+[![Contributors](https://img.shields.io/github/contributors/TomBadash/Mouser?style=flat-square&color=00d4aa)](https://github.com/TomBadash/Mouser/graphs/contributors)
+[![MIT license](https://img.shields.io/github/license/TomBadash/Mouser?style=flat-square&color=00d4aa)](LICENSE)
+<br />
+[![Tests](https://img.shields.io/github/actions/workflow/status/TomBadash/Mouser/ci.yml?branch=master&style=flat-square&label=tests)](https://github.com/TomBadash/Mouser/actions/workflows/ci.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/TomBadash/Mouser/codeql.yml?branch=master&style=flat-square&label=CodeQL)](https://github.com/TomBadash/Mouser/actions/workflows/codeql.yml)
+![Windows, macOS and Linux](https://img.shields.io/badge/works%20on-Windows%20%7C%20macOS%20%7C%20Linux-475569?style=flat-square)
+![Bluetooth, Logi Bolt and Unifying](https://img.shields.io/badge/connects%20by-Bluetooth%20%7C%20Bolt%20%7C%20Unifying-475569?style=flat-square)
+[![Sponsor](https://img.shields.io/badge/sponsor-%E2%9D%A4-ea4aaa?style=flat-square)](https://github.com/sponsors/TomBadash)
 
-## Contents
+**English** · [简体中文](README_CN.md)
 
-- [Download & Run](#download--run)
-- [Screenshots](#screenshots)
-- [Features](#features)
-- [Device coverage](#device-coverage)
-- [Default mappings](#default-mappings)
-- [Available actions](#available-actions)
-- [Build from source](#build-from-source)
-- [Limitations](#limitations)
-- [Roadmap](#roadmap)
-- [Contributing](#contributing)
-- [Acknowledgments](#acknowledgments)
-- [License](#license)
+[Download](#download) · [First steps](#first-steps) · [What it can do](#what-it-can-do) · [Supported mice](#supported-mice) · [Help](#help) · [Contribute](#contribute)
 
----
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/mouse-dark.webp" />
+  <img src="docs/images/mouse-light.webp" width="860" alt="Mouser's main window: an MX Master 3S with a label on each button showing what it does, and app profiles on the left" />
+</picture>
 
-## Download & Run
+</div>
 
-> **No install required.** Just download, extract, and double-click.
+## Download
 
-<p align="center">
-  <a href="https://github.com/TomBadash/Mouser/releases/latest">
-    <img src="https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-Windows.zip?style=for-the-badge&color=00d4aa&logo=windows&label=Windows&displayAssetName=false" alt="Windows Downloads" />
-  </a>
-  <a href="https://github.com/TomBadash/Mouser/releases/latest">
-    <img src="https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-macOS.zip?style=for-the-badge&color=00d4aa&logo=apple&label=macOS%20Apple%20Silicon&displayAssetName=false" alt="macOS Apple Silicon Downloads" />
-  </a>
-  <a href="https://github.com/TomBadash/Mouser/releases/latest">
-    <img src="https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-macOS-intel.zip?style=for-the-badge&color=00d4aa&logo=apple&label=macOS%20Intel&displayAssetName=false" alt="macOS Intel Downloads" />
-  </a>
-  <a href="https://github.com/TomBadash/Mouser/releases/latest">
-    <img src="https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-Linux.zip?style=for-the-badge&color=00d4aa&logo=linux&label=Linux&displayAssetName=false" alt="Linux Downloads" />
-  </a>
-  <br />
-  <img src="https://img.shields.io/github/downloads/TomBadash/Mouser/total?style=for-the-badge&color=00d4aa&label=Total%20Downloads%20(all%20versions)" alt="Downloads" />
-</p>
+Pick your system. The download starts right away.
 
-1. Open the [**latest release page**](https://github.com/TomBadash/Mouser/releases/latest).
-2. Download the zip for your platform:
-   - **Windows** — `Mouser-Windows.zip`
-   - **macOS (Apple Silicon)** — `Mouser-macOS.zip`
-   - **macOS (Intel)** — `Mouser-macOS-intel.zip`
-   - **Linux** — `Mouser-Linux.zip`
-3. Extract it anywhere (Desktop, Documents, `/Applications`, wherever).
-4. Run the executable: `Mouser.exe`, `Mouser.app`, or `./Mouser`.
+<div align="center">
 
-That's it. The app opens, drops a tray / menu-bar icon, and starts remapping immediately.
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-00a88a?style=for-the-badge)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-Windows.zip)
+[![Download for Mac with Apple Silicon](https://img.shields.io/badge/Download-Mac%20(Apple%20Silicon)-00a88a?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-macOS.zip)
+[![Download for Mac with Intel](https://img.shields.io/badge/Download-Mac%20(Intel)-00a88a?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-macOS-intel.zip)
+[![Download for Linux](https://img.shields.io/badge/Download-Linux-00a88a?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-Linux.zip)
 
-### What to expect on first launch
+</div>
 
-- The settings window opens to the device-aware **Mouse & Profiles** page.
-- A tray icon appears (next to the clock on Windows / Linux, in the menu bar on macOS).
-- Closing the window keeps Mouser running in the tray. Right-click the tray icon → **Quit Mouser** to fully exit.
-- Mouser remembers language and startup behavior between runs.
+There is no installer: unzip the file and open Mouser.
 
-### First-time notes
+> [!TIP]
+> **Which Mac do I have?** Open the Apple menu → **About This Mac**. If it says *Chip: Apple M…*, choose Apple Silicon. If it says *Processor: Intel*, choose Intel.
 
-- **Windows SmartScreen** may warn the first time — click **More info** → **Run anyway**.
-- **Logitech Options+ must not be running.** Both apps fight over HID++ access; quit Options+ before launching Mouser.
-- **macOS** asks for **Accessibility** permission so the event tap can intercept mouse events. See [readme_mac_osx.md](readme_mac_osx.md) for the full setup walkthrough.
-- **Linux** needs read access to `/dev/hidraw*`, `/dev/input/event*`, and write access to `/dev/uinput`. Run the bundled helper once after extracting:
-  ```bash
-  cd /path/to/extracted/Mouser
-  ./install-linux-permissions.sh
-  ```
-  Reconnect the mouse, then relaunch.
-- Config is saved automatically to:
-  - `%APPDATA%\Mouser\config.json` (Windows)
-  - `~/Library/Application Support/Mouser/config.json` (macOS)
-  - `~/.config/Mouser/config.json` (Linux)
-- Logs rotate automatically (5 × 5 MB) under `%APPDATA%\Mouser\logs`, `~/Library/Logs/Mouser`, or `$XDG_STATE_HOME/Mouser/logs`.
-
----
-
-## Screenshots
-
-| Mouse & Profiles | Point & Scroll |
+| | What you need |
 |---|---|
-| <img src="images/Screenshot_mouse.png" alt="Mouser — Mouse & Profiles page" /> | <img src="images/Screenshot_settings.png" alt="Mouser — Point & Scroll settings" /> |
+| **Windows** | Windows 10 or 11 |
+| **Mac** | macOS 14 (Sonoma) or later |
+| **Linux** | A recent distribution with glibc 2.43 or later, such as Ubuntu 26.04. On an older one, [run Mouser from source](#build-from-source). |
 
----
+Release notes and older versions are on the [releases page](https://github.com/TomBadash/Mouser/releases).
 
-## Features
+## First steps
 
-### Button remapping
+**1. Quit Logitech Options+.** The two apps compete for control of the mouse, so only one can run at a time.
 
-- **Remap any programmable button** — middle click, gesture button, back, forward, mode shift, DPI switch (MX Vertical), and horizontal scroll.
-- **Mouse-to-mouse remap** — bind any button to act as left, right, middle, back, or forward click.
-- **Per-application profiles** — Mouser auto-switches mappings when the foreground app changes (e.g. Chrome vs. VS Code).
-- **Custom keyboard shortcuts** — record any key combination (e.g. `Ctrl+Shift+P`) directly in the UI.
-- **40+ built-in actions** — navigation, browser, editing, media, scroll-mode, and DPI shortcuts that adapt per platform.
+**2. Open Mouser.** Your system may ask you to confirm the first time:
 
-### Device control
+<details>
+<summary><b>Windows</b>: "Windows protected your PC"</summary>
 
-- **DPI / pointer speed** — slider from 200 to the device max (8000 on MX Master) with quick presets, plus a `Cycle DPI Presets` action you can map to a button.
-- **Smart Shift** — toggle Logitech's ratchet ↔ free-spin scroll mode (HID++ `0x2111`), with a sensitivity threshold and a mappable `Toggle SmartShift` action.
-- **Switch scroll mode** — bind a button to flip ratchet / free-spin without opening the UI; defaults to mode-shift.
-- **Scroll direction inversion** — independent toggles for vertical and horizontal scroll.
-- **Gesture button + swipe actions** — tap for one action, swipe up/down/left/right for four others.
+<br />
 
-### Cross-platform
+1. Right-click the zip, choose **Extract All**, and open the extracted folder.
+2. Double-click `Mouser.exe`.
+3. If the blue SmartScreen window appears, click **More info**, then **Run anyway**. It appears because Mouser is not code-signed.
 
-- **Windows, macOS, and Linux** — native hooks per platform (`WH_MOUSE_LL`, `CGEventTap`, `evdev` + `uinput`).
-- **Native Intel and Apple Silicon macOS builds** — separate `Mouser-macOS-intel.zip` and `Mouser-macOS.zip` artifacts; the menu-bar app runs as `LSUIElement` (no Dock icon).
-- **Resizable UI** — main window starts at 1060 × 700 with a 920 × 620 minimum; the mouse diagram and controls reflow as you resize.
-- **Start at login** — Windows registry key, macOS LaunchAgent, and Linux XDG autostart, with an independent **Start minimized** option that boots straight into the tray. Linux autostart intentionally waits about 15 seconds after login so Bluetooth / HID devices are usually ready before Mouser restores device settings.
-- **Single-instance guard** — launching a second copy brings the existing window to the front instead of starting a duplicate.
+</details>
 
-### Smart connectivity
+<details>
+<summary><b>Mac</b>: "Mouser can't be opened", and the Accessibility permission</summary>
 
-- **Bluetooth and Logi Bolt** — both transports are supported on all three platforms; the UI labels the live connection (`Logi Bolt` only when the receiver PID is positively identified).
-- **Auto-reconnection** — Mouser watches for power-off / on cycles and rebinds HID++ + the OS mouse hook without a restart; SmartShift settings are replayed on every reconnect (including wake-from-sleep).
-- **Live connection status** — real-time Connected / Not Connected badge, model name, and active layout in the UI.
-- **Device-aware UI** — interactive MX Master and MX Anywhere diagrams with clickable hotspots; generic fallback card for other models, with an experimental layout-override picker.
+<br />
 
-### Multi-language UI
+1. Unzip the file and move `Mouser.app` to your **Applications** folder.
+2. Open it. If macOS blocks it, go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. It is blocked because Mouser is not notarized by Apple.
+3. Allow Mouser in **System Settings → Privacy & Security → Accessibility**. Without this, macOS does not let Mouser change what the buttons do.
 
-- **English / Simplified Chinese / Traditional Chinese** — switch instantly, no restart required.
-- Language preference is saved to `config.json` and restored on next launch.
-- Covers nav, mouse page, settings page, dialogs, system tray / menu bar, and permission prompts.
+If you updated Mouser and the buttons stopped working, remove Mouser from the Accessibility list and add it again. The [Mac guide](readme_mac_osx.md) has more detail.
 
-### Privacy first
+</details>
 
-- **Fully local** — config is a plain JSON file, all processing happens on your machine.
-- **System tray / menu bar** — runs quietly in the background.
-- **Zero telemetry, zero cloud, zero account required.**
+<details>
+<summary><b>Linux</b>: one command to allow access to the mouse</summary>
 
----
+<br />
 
-## Device coverage
+Run this once, in the folder you extracted:
 
-| Family / model | Detection + HID++ probing | UI support |
-|---|---|---|
-| MX Master 4 / 3S / 3 / 2S / MX Master | Yes | Dedicated interactive per-model layouts |
-| MX Anywhere 3S / 3 / 2S | Yes | Dedicated interactive per-model layouts |
-| MX Vertical | Yes | Generic fallback card (with DPI switch button support) |
-| Unknown Logitech HID++ mice | Best effort by PID/name | Generic fallback card |
+```bash
+./install-linux-permissions.sh
+```
 
-> MX Master and MX Anywhere devices have dedicated visual overlays. Other devices are still detected, show their model name, and can opt into an experimental layout override — button positions just may not line up until a real overlay lands. See [CONTRIBUTING_DEVICES.md](CONTRIBUTING_DEVICES.md) to add yours.
+Reconnect the mouse, then start Mouser with `./Mouser`. You do not need to run it as root.
 
----
+</details>
 
-## Default mappings
+**3. Find the Mouser icon.** Mouser starts quietly in the background, so no window opens. Click its icon next to the clock (on Windows it may be behind the **^** arrow) or in the Mac menu bar, and choose **Open Settings** if a menu appears. Opening Mouser a second time also brings up the window.
 
-| Button | Default action |
+**4. Click a dot on the mouse picture and choose an action.** It works immediately; there is nothing to save.
+
+> [!NOTE]
+> Closing the window leaves Mouser running, so your buttons keep working. To stop it completely, right-click the icon and choose **Quit Mouser**. To have it start with your computer, turn on **General → Startup → Start at login**.
+
+## What it can do
+
+| | |
 |---|---|
-| Back button (XButton1) | Alt + Tab (Switch Windows) |
-| Forward button (XButton2) | Alt + Tab (Switch Windows) |
-| Middle click | Pass-through |
-| Gesture button | Pass-through |
-| Gesture swipes (up / down / left / right) | Pass-through |
-| Mode shift (scroll click) | Switch Scroll Mode (Ratchet / Free Spin) |
-| Horizontal scroll left | Browser Back |
-| Horizontal scroll right | Browser Forward |
-| DPI switch (MX Vertical) | Pass-through |
+| 🖱️ **Change any button** | Give the middle, back, forward, gesture and scroll-mode buttons, and the side wheel, a new job. |
+| 🪟 **Different buttons per app** | Back can close a tab in Chrome and copy in VS Code. Mouser switches when you change apps. |
+| 👆 **Gestures** | Hold a button and slide the mouse up, down, left or right for four more actions. Works with almost any button. |
+| ⌨️ **Your own shortcuts** | Press a key combination once to record it, then put it on a button. |
+| 🎯 **Pointer speed** | Set the DPI with a slider, or put your presets on a button and cycle through them. |
+| 🌀 **Scrolling** | Switch between click-by-click and free-spinning, let SmartShift choose for you, or reverse the direction. |
+| 📸 **Screenshots** | Capture an area or the full screen, to the clipboard or to a file. |
+| 🔋 **Battery** | See the battery level, and get an alert at 20% and at 5%. |
+| 🌗 **Your look, your language** | Light and dark themes. English, Simplified Chinese and Traditional Chinese. |
 
----
+<details>
+<summary><b>All the actions you can put on a button</b></summary>
 
-## Available actions
+<br />
 
-Action labels adapt per platform. Windows exposes `Win+D` and `Task View`; macOS exposes `Mission Control`, `Show Desktop`, `App Exposé`, and `Launchpad`; Linux falls back to compositor-native equivalents.
-
-| Category | Actions |
+| Group | Actions |
 |---|---|
-| **Navigation** | Alt+Tab, Alt+Shift+Tab, Show Desktop, Previous Desktop, Next Desktop, Task View (Windows), Mission Control / App Exposé / Launchpad (macOS), Page Up / Page Down / Home / End |
-| **Browser** | Back, Forward, Close Tab (Ctrl+W), New Tab (Ctrl+T), Next Tab (Ctrl+Tab), Previous Tab (Ctrl+Shift+Tab) |
-| **Editing** | Copy, Paste, Cut, Undo, Select All, Save, Find |
-| **Media** | Volume Up, Volume Down, Volume Mute, Play / Pause, Next Track, Previous Track |
-| **Scroll** | Switch Scroll Mode (Ratchet / Free Spin), Toggle SmartShift, Cycle DPI Presets |
-| **Mouse** | Left Click, Right Click, Middle Click, Back (Mouse Button 4), Forward (Mouse Button 5) |
-| **Custom** | User-defined keyboard shortcuts (any key combination, captured in the UI) |
-| **Other** | Do Nothing (pass-through) |
+| **Windows and desktops** | Switch windows, show desktop, previous or next desktop, Task View (Windows), Activities (Linux), Mission Control, App Exposé, Launchpad and Cycle Desktops (Mac) |
+| **Browser** | Back, forward, new tab, close tab, next or previous tab (Windows and Mac) |
+| **Editing** | Copy, paste, cut, undo, select all, save, find |
+| **Media** | Volume up, volume down, mute, play / pause, next or previous track |
+| **Navigation** | Page Up, Page Down, Home, End, zoom in, zoom out |
+| **Mouse** | Left, right, middle, back or forward click |
+| **Scroll and pointer** | Switch scroll mode, toggle SmartShift, cycle DPI presets |
+| **Screenshots** | Area or full screen, to the clipboard or to a file |
+| **More** | Your own keyboard shortcut, Gesture Swipe, Actions Ring, or do nothing special |
 
----
+</details>
 
-## Build from source
+<details>
+<summary><b>What the buttons do before you change anything</b></summary>
 
-You only need this if you want to hack on Mouser or run a development build. Most users should grab a release zip — see [Download & Run](#download--run).
+<br />
 
-### Common prerequisites
+| Button | Starts as |
+|---|---|
+| Back / Forward | Back / Forward, as usual |
+| Middle click | Middle click, as usual |
+| Side wheel | Scrolls sideways, as usual |
+| Gesture button | Task View (Windows), Activities (Linux), App Exposé (Mac) |
+| Button behind the wheel | Switches between click-by-click and free-spinning scroll |
+| Actions Ring panel (MX Master 4) | Opens the Actions Ring |
+| DPI button (MX Vertical) | Unchanged |
 
-- **Windows 10/11**, **macOS 12+ (Monterey)**, or **Linux** (X11; KDE Wayland for app detection)
-- **Python 3.10+** (tested up to 3.14)
-- A supported Logitech HID++ mouse paired via Bluetooth or a USB receiver
-- **Logitech Options+ must NOT be running** — it conflicts with HID++ access
-- `git` and a working build toolchain
+</details>
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/general-dark.webp" />
+  <img src="docs/images/general-light.webp" width="405" alt="General settings: pointer speed, SmartShift, scroll force and appearance" />
+</picture>
+<img src="docs/images/actions-ring.webp" width="405" alt="The Actions Ring: a round menu with Task View, Play / Pause, Show Desktop and Screenshot" />
+
+**General settings, and the Actions Ring: a quick menu around your pointer**
+
+</div>
+
+## Supported mice
+
+| Mouse | Support |
+|---|---|
+| **MX Master 4** | ✅ Full, with Actions Ring and haptic feedback (experimental) |
+| **MX Master 3S, 3, 2S and the original** | ✅ Full |
+| **MX Anywhere 3S, 3, 2S and 2** | ✅ Full |
+| **MX Vertical** | ✅ Full, including the DPI button |
+| **M720 Triathlon** | ✅ Full (its DPI is fixed at 1000) |
+| **M585 / M590** | ✅ Full, including wheel tilt |
+| **Signature M650** | 🟡 Middle, back and forward buttons. No mouse picture yet. |
+| **G502 family** | 🟡 Middle, back, forward, wheel tilt and DPI. No mouse picture yet. |
+| **Other Logitech mice** | 🔎 Often detected, with the basic buttons |
+
+"Full" means Mouser shows a picture of your mouse and you can set each button it supports by clicking it.
+
+**Yours is missing or not quite right?** You can help without writing code: in Mouser, click **Copy device info** below the mouse and paste it into a [device request](https://github.com/TomBadash/Mouser/issues/new?template=device_request.yml).
+
+## Your privacy
+
+Mouser reads your mouse and keeps its settings in one file on your computer. It has no account, no analytics and no ads. The only time it goes online is to ask GitHub whether there is a newer version, and you can turn that off under **General → Check for updates**. It never installs an update by itself.
+
+## Help
+
+<details>
+<summary><b>I opened Mouser and nothing happened</b></summary>
+
+<br />
+
+It is probably running. Look for its icon next to the clock or in the Mac menu bar, or open Mouser again to bring up the window. If you prefer the window to open every time, turn off **General → Startup → Start minimized**.
+
+On Linux, start it from a terminal to see any error. `GLIBC_2.43 not found` means your distribution is older than the download supports; [run it from source](#build-from-source) instead.
+
+</details>
+
+<details>
+<summary><b>My mouse says "Not Connected"</b></summary>
+
+<br />
+
+1. Check that Logitech Options+ is fully closed, including its background process.
+2. Turn the mouse off and on.
+3. On Linux, check that you ran `install-linux-permissions.sh` and reconnected the mouse.
+
+Mouser does not pair a new mouse with a Logi Bolt receiver. Pair it first with [Logi Web Connect](https://logiwebconnect.com/), then open Mouser.
+
+</details>
+
+<details>
+<summary><b>The mouse is connected, but the buttons do nothing new</b></summary>
+
+<br />
+
+- **Mac:** check the Accessibility permission in [First steps](#first-steps).
+- **Windows:** a program that runs as administrator ignores Mouser unless Mouser also runs as administrator. Some games ignore it too.
+- Right-click the Mouser icon. If the menu says **Enable Remapping**, click it.
+
+</details>
+
+<details>
+<summary><b>App profiles do not switch on Linux</b></summary>
+
+<br />
+
+Install `xdotool` on X11 or `kdotool` on KDE Wayland. GNOME and other Wayland desktops are not supported yet, so they always use the default profile.
+
+</details>
+
+<details>
+<summary><b>My antivirus warns about Mouser</b></summary>
+
+<br />
+
+This has been [reported](https://github.com/TomBadash/Mouser/issues/296). Mouser is unsigned and listens to mouse buttons, and some security tools flag that combination. Download it only from this page, and if you are not sure, read the code or build it yourself. On a work computer, ask your IT team first.
+
+</details>
+
+<details>
+<summary><b>Where are my settings and logs?</b></summary>
+
+<br />
+
+**Windows**
+- Settings: `%APPDATA%\Mouser\config.json`
+- Logs: `%APPDATA%\Mouser\logs`
+
+**Mac**
+- Settings: `~/Library/Application Support/Mouser/config.json`
+- Logs: `~/Library/Logs/Mouser`
+
+**Linux**
+- Settings: `~/.config/Mouser/config.json`
+- Logs: `~/.local/state/Mouser/logs`
+
+To move your setup to another computer, copy `config.json`.
+
+</details>
+
+<details>
+<summary><b>What does not work yet</b></summary>
+
+<br />
+
+- If you use several Logitech mice on one computer, they share the same button settings.
+- Reversed scrolling can misbehave in some games on Windows.
+- On the list for later: pictures for more mice, separate settings per mouse, settings export and import, wider Wayland support, and plugins.
+
+</details>
+
+Still stuck? [Report a bug](https://github.com/TomBadash/Mouser/issues/new?template=bug_report.yml), [suggest a feature](https://github.com/TomBadash/Mouser/issues/new?template=feature_request.yml), or ask in [Discussions](https://github.com/TomBadash/Mouser/discussions). Found a security problem? Please follow the [security policy](.github/SECURITY.md).
+
+## Contribute
+
+Every bit helps, with or without code:
+
+- ⭐ **Star the project** so others can find it.
+- 🖱️ **Test your mouse** and [send its details](CONTRIBUTING_DEVICES.md).
+- 🌍 **Improve a translation**, or report text that reads badly.
+- 🛠️ **Send a pull request.** The [development guide](DEVELOPMENT.md) explains how Mouser works and how to run the tests.
+- ❤️ **[Sponsor Mouser](https://github.com/sponsors/TomBadash)** if it saves you time.
+
+### Build from source
+
+You need Python 3.10 or later and `git`.
 
 ```bash
 git clone https://github.com/TomBadash/Mouser.git
 cd Mouser
 python -m venv .venv
-```
-
-<details>
-<summary><strong>Windows</strong></summary>
-
-```powershell
-.\.venv\Scripts\activate
-pip install -r requirements.txt
-
-# Run from source
-python main_qml.py
-
-# Or start straight into the tray
-python main_qml.py --start-hidden
-
-# Build a portable zip
-build.bat                # standard
-build.bat --clean        # force clean rebuild
-```
-
-`build.bat` installs requirements, verifies that `hidapi` is importable, and packages with PyInstaller. The output lives in `dist\Mouser\` — zip the folder and ship it.
-
-To launch a source checkout without a console window, create a shortcut that uses `pythonw.exe`; see [DEVELOPMENT.md](DEVELOPMENT.md#desktop-shortcut-windows).
-
-</details>
-
-<details>
-<summary><strong>macOS</strong></summary>
-
-```bash
 source .venv/bin/activate
 pip install -r requirements.txt
-
-# Run from source
 python main_qml.py
-python main_qml.py --start-hidden     # launch directly to menu bar
-
-# Build the native menu-bar bundle
-pip install pyinstaller
-./build_macos_app.sh
 ```
 
-The output is `dist/Mouser.app`. The script reuses `images/AppIcon.icns` when present, otherwise generates one from `images/logo_icon.png`. Signing depends on whether `MOUSER_SIGN_IDENTITY` is set in the environment:
-
-- **Unset (default)**: ad-hoc signs with `codesign --sign -`. Convenient for one-off builds, but the bundle's code identity can change on rebuild, so macOS may ask for Accessibility permission again.
-- **Set to a codesigning identity** (`security find-identity -v -p codesigning` to list them — SHA-1 form preferred): signs every nested `.dylib` / `.so` / `.framework` with hardened runtime options, then signs the outer app with the hardened-runtime exceptions at `build_resources/Mouser.entitlements`. This is a local developer signing path for repeated builds; stable macOS permission behavior depends on keeping the same source, resolved Python interpreter, dependency versions, architecture, signing identity, entitlements, and timestamp policy. A failing `codesign --verify --deep --strict` check aborts the build.
-
-```sh
-MOUSER_SIGN_IDENTITY="ABCD1234..." ./build_macos_app.sh   # local signed build
-```
-
-- This is **not** a notarized release-signing flow. Public macOS release zips remain ad-hoc signed until a separate Developer ID signing, secure timestamp, notarization, stapling, and Gatekeeper validation workflow exists.
-- Build on the architecture you want to ship: an `arm64` Python produces an Apple Silicon bundle, an `x86_64` Python produces an Intel bundle. Set `PYINSTALLER_TARGET_ARCH=arm64|x86_64|universal2` to override.
-- Release CI publishes both `Mouser-macOS.zip` (Apple Silicon) and `Mouser-macOS-intel.zip` (Intel) automatically on tag pushes.
-- Accessibility permission is required. See [readme_mac_osx.md](readme_mac_osx.md) for the full grant flow and platform-specific notes.
-
-</details>
+On Windows, use `.\.venv\Scripts\activate` instead of the `source` line. On Linux, also run `./packaging/linux/install-linux-permissions.sh` once and reconnect the mouse.
 
 <details>
-<summary><strong>Linux</strong></summary>
+<summary><b>Build the app itself</b></summary>
 
-```bash
-source .venv/bin/activate
-pip install -r requirements.txt
+<br />
 
-# Run from source
-python main_qml.py
+- **Windows:** run `build.bat`. The app is created in `dist\Mouser\`.
+- **Mac:** run `./build_macos_app.sh`. It creates `dist/Mouser.app`.
+- **Linux:** install `libhidapi-dev`, then run `pyinstaller Mouser-linux.spec --noconfirm`. The app is created in `dist/Mouser/`.
 
-# Install device permissions (only needed once, then reconnect the mouse)
-./packaging/linux/install-linux-permissions.sh
-
-# Build a portable bundle
-sudo apt-get install libhidapi-dev
-pip install pyinstaller
-pyinstaller Mouser-linux.spec --noconfirm
-```
-
-The helper installs `69-mouser-logitech.rules`, reloads `udev`, and tries to `modprobe uinput`. After a successful run, reconnect the mouse, fully quit Mouser, and launch normally — no `sudo`. On systems without logind / `uaccess`, adding the user to the `input` group is the distro-specific fallback.
-
-The first normal Linux launch creates or refreshes:
-
-```text
-~/.local/share/applications/io.github.tombadash.mouser.desktop
-```
-
-The generated launcher uses absolute paths for the current portable app or source checkout, and syncs Mouser's app icon into the per-user hicolor icon theme when possible. If you move the checkout, launch Mouser once from the new path to refresh the app-menu entry. Enabling **Start at login** also manages:
-
-```text
-~/.config/autostart/io.github.tombadash.mouser.desktop
-```
-
-That Linux autostart entry includes a short GNOME startup delay so Mouser does not race Bluetooth / HID initialization immediately after login.
-
-`xdotool` enables per-app profile switching on X11; `kdotool` adds KDE Wayland support. Other Wayland compositors fall back to the default profile.
+Signing, target architecture and command-line options are in the [development guide](DEVELOPMENT.md#build-internals).
 
 </details>
 
-> **Automated releases:** pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds Windows, macOS (Apple Silicon + Intel), and Linux artifacts in CI and uploads them to the GitHub Release.
+## Thanks
 
-For project layout, the architecture diagram, the HID++ gesture detector, the Engine + reconnection flow, debug CLI flags (`--hid-backend=iokit|hidapi|auto`), and how to run the test suite, see [DEVELOPMENT.md](DEVELOPMENT.md). To add a new device, see [CONTRIBUTING_DEVICES.md](CONTRIBUTING_DEVICES.md).
+Mouser is built by its [contributors](https://github.com/TomBadash/Mouser/graphs/contributors). Thank you.
 
----
+<details>
+<summary><b>Who did what</b></summary>
 
-## Limitations
+<br />
 
-- **Initial Logi Bolt pairing** — Mouser does not pair a mouse with a receiver. If your MX Master 3S is not yet paired with its Logi Bolt receiver, use [Logi Web Connect](https://logiwebconnect.com/) to complete pairing first, then use Mouser to configure the mouse. Already-paired devices do not need to be paired again.
-- **Per-device mappings aren't fully separated yet** — layout overrides are stored per detected device, but profile mappings are still global.
-- **Conflicts with Logitech Options+** — both apps fight over HID++ access. Quit Options+ before running Mouser.
-- **Scroll inversion** uses coalesced post-injection on Windows to avoid LL-hook deadlocks; it's stable in mainstream apps but may misbehave in some games or low-level drivers.
-- **Admin not required** — but injected keystrokes may not reach elevated windows or some games. Run Mouser elevated if you need that path.
-- **Linux app detection is partial** — X11 works via `xdotool`, KDE Wayland works via `kdotool`, GNOME / other Wayland compositors still fall back to the default profile.
-- **Linux device permissions** — Mouser needs access to `/dev/hidraw*`, `/dev/input/event*`, and `/dev/uinput`. Use [`install-linux-permissions.sh`](packaging/linux/install-linux-permissions.sh) once instead of running as root.
+- **[@andrew-sz](https://github.com/andrew-sz)**: macOS port: CGEventTap mouse hooking, Quartz key simulation, NSWorkspace app detection, and NSEvent media key support.
+- **[@thisislvca](https://github.com/thisislvca)**: significant expansion of the project including macOS compatibility improvements, multi-device support, new UI features, and active triage of open issues.
+- **[@awkure](https://github.com/awkure)**: cross-platform login startup (Windows registry + macOS LaunchAgent), single-instance guard, start-minimized option, and MX Master 4 detection.
+- **[@hieshima](https://github.com/hieshima)**: Linux support (evdev + HID++ + uinput), mode-shift mapping, Smart Shift toggle, custom keyboard shortcut support, Linux connection-state stabilization, and macOS CGEventTap reliability fixes (auto re-enable on timeout, trackpad scroll filtering).
+- **[@pavelzaichyk](https://github.com/pavelzaichyk)**: Next Tab / Previous Tab browser actions, persistent rotating log file storage, Smart Shift enhanced support (HID++ `0x2111`) with sensitivity control and scroll-mode sync.
+- **[@nellwhoami](https://github.com/nellwhoami)**: Multi-language UI system (English, Simplified Chinese, Traditional Chinese) and Page Up / Page Down / Home / End navigation actions.
+- **[@guilamu](https://github.com/guilamu)**: Mouse-to-mouse button remapping (left, right, middle, back, forward click) and HID++ stability fixes (stuck-button auto-release, auto-reconnect after consecutive timeouts, async dispatch queue for the Windows hook).
+- **[@vcanuel](https://github.com/vcanuel)**: Logi Bolt receiver support on macOS via the `hidapi` fallback path.
+- **[@farfromrefug](https://github.com/farfromrefug)**: smaller macOS bundle (Qt Quick Controls trim, QtDBus, Qt asset filtering).
+- **[@MysticalMike60t](https://github.com/MysticalMike60t)**: README structure ideas (collapsible per-OS build sections).
+- **[@davidnoyes](https://github.com/davidnoyes)**: Full Logitech MX Master 4 support: Actions Ring radial menu, per-slot haptics, stroke-aware gestures, dual-CID HID++ routing, and force-sensitivity control, integrating and adapting a range of community contributions; plus a charging-state indicator on the battery badge.
+- **[@hughesyadaddy](https://github.com/hughesyadaddy)**: MX Master 4 firmware-first HID++ runtime, hardware-reported DPI persistence, Backend list-property memoization, and OS mouse-event passthrough when no Logitech device is connected.
+- **[@laziukdavid](https://github.com/laziukdavid)**: Reworked swipe-gesture recognition and faster HID++ device detection.
+- **[@FunJim](https://github.com/FunJim)**: Shift+wheel horizontal scroll on macOS/Windows/Linux, and preserving a symlinked config.json on atomic save.
+- **[@chenqianhe](https://github.com/chenqianhe)**: macOS nested app-identity matching for per-app profiles.
+- **[@liuxuAP369](https://github.com/liuxuAP369)**: Fractional macOS horizontal scroll delta handling.
+- **[@winniesi](https://github.com/winniesi)**: Ping-pong desktop cycling action (macOS).
+- **[@Archetipo95](https://github.com/Archetipo95)**: Physical scroll-wheel tilt support and reduced remapping latency on macOS.
+- **[@zeward-lee](https://github.com/zeward-lee)**: Scan-code injection on remapped keystrokes so side-button copy/paste reaches UWP / Store apps.
+- **[@ArtisticZhao](https://github.com/ArtisticZhao)**: Background HID polling no longer resets the system idle timer, so the display can sleep and the system can idle while Mouser runs (visibility-gated polling with an idle-grace period).
+- **[@mizi](https://github.com/mizi)**: Scroll Force control: adjustable ratchet firmness for enhanced SmartShift (HID++ `0x2111`) devices, with a per-device Scroll page slider.
+- **[@kevin-nous](https://github.com/kevin-nous)**: Original per-button slide-gesture concept (event-tap arming, dual-mode tap/gesture), which inspired the cross-platform "Gesture Swipe" action: any device-advertised button becomes a hold-and-slide gesture pad on Windows, macOS, and Linux.
+- **[@unijiang](https://github.com/unijiang)**: Logitech M585/M590 Multi-Device Mouse support: device catalog entry (name/alias matched to avoid over-claiming the shared receiver PID), interactive hotspot layout, and wheel-tilt exposure as configurable left/right controls.
+- **[@sim-pez](https://github.com/sim-pez)** and **[@leoliu0605](https://github.com/leoliu0605)**: faster, reliable Bluetooth reconnection on macOS.
+- **[@tzagim](https://github.com/tzagim)**: low-battery alerts and an honest battery level while charging.
+- **[@GeiserX](https://github.com/GeiserX)**: no more false 0% battery after pressing Back.
+- **[@Terru03](https://github.com/Terru03)**: Mouser starts from `C:\Program Files` and other read-only folders.
+- **[@RamiNoodle733](https://github.com/RamiNoodle733)** and **[@tdvk-hue](https://github.com/tdvk-hue)**: Linux fixes for the MX Vertical and for keyboards with a touchpad.
+- **[@raduraducu](https://github.com/raduraducu)**, **[@l0000000lita](https://github.com/l0000000lita)**, **[@ZMel](https://github.com/ZMel)** and **[@Han1enG](https://github.com/Han1enG)**: macOS memory fixes and measurement tools.
 
----
-
-## Roadmap
-
-- [ ] **Dedicated overlays for more devices** — real hotspot maps and artwork for MX Vertical and other Logitech families
-- [ ] **True per-device config** — separate mappings cleanly when multiple Logitech mice are used on the same machine
-- [ ] **Dynamic button inventory** — build button lists from discovered `REPROG_CONTROLS_V4` controls instead of the current fixed sets
-- [ ] **Improved scroll inversion** — explore driver-level or interception-driver approaches
-- [ ] **Gesture swipe tuning** — improve swipe reliability and defaults across more devices
-- [ ] **Per-app profile auto-creation** — detect new apps and prompt to create a profile
-- [ ] **Export / import config** — share configurations between machines
-- [ ] **Tray icon badge** — show the active profile name in the tray tooltip
-- [ ] **Broader Wayland support** — extend app detection beyond X11 / KDE and validate across more distros
-- [ ] **Plugin system** — allow third-party action providers
-
----
-
-## Contributing
-
-Contributions are welcome.
-
-- **Code, fixes, and features:** fork → branch → PR. The dev setup, architecture overview, debug flags, and test instructions live in [DEVELOPMENT.md](DEVELOPMENT.md).
-- **Adding a new Logitech mouse:** follow the discovery-dump walkthrough in [CONTRIBUTING_DEVICES.md](CONTRIBUTING_DEVICES.md). Even a partial dump helps.
-- **Help wanted:**
-  - Testing with other Logitech HID++ devices
-  - Scroll inversion improvements
-  - Broader Linux / Wayland validation
-  - UI/UX polish, accessibility, and translations
-
-## Support the project
-
-If Mouser saves you from installing Logitech Options+, consider supporting development:
-
-<p align="center">
-  <a href="https://github.com/sponsors/TomBadash">
-    <img src="https://img.shields.io/badge/Sponsor-❤️-ea4aaa?style=for-the-badge&logo=githubsponsors" alt="Sponsor" />
-  </a>
-</p>
-
-Every bit helps keep the project going — thank you.
-
----
-
-## Acknowledgments
-
-- **[@andrew-sz](https://github.com/andrew-sz)** — macOS port: CGEventTap mouse hooking, Quartz key simulation, NSWorkspace app detection, and NSEvent media key support.
-- **[@thisislvca](https://github.com/thisislvca)** — significant expansion of the project including macOS compatibility improvements, multi-device support, new UI features, and active triage of open issues.
-- **[@awkure](https://github.com/awkure)** — cross-platform login startup (Windows registry + macOS LaunchAgent), single-instance guard, start-minimized option, and MX Master 4 detection.
-- **[@hieshima](https://github.com/hieshima)** — Linux support (evdev + HID++ + uinput), mode-shift mapping, Smart Shift toggle, custom keyboard shortcut support, Linux connection-state stabilization, and macOS CGEventTap reliability fixes (auto re-enable on timeout, trackpad scroll filtering).
-- **[@pavelzaichyk](https://github.com/pavelzaichyk)** — Next Tab / Previous Tab browser actions, persistent rotating log file storage, Smart Shift enhanced support (HID++ `0x2111`) with sensitivity control and scroll-mode sync.
-- **[@nellwhoami](https://github.com/nellwhoami)** — Multi-language UI system (English, Simplified Chinese, Traditional Chinese) and Page Up / Page Down / Home / End navigation actions.
-- **[@guilamu](https://github.com/guilamu)** — Mouse-to-mouse button remapping (left, right, middle, back, forward click) and HID++ stability fixes (stuck-button auto-release, auto-reconnect after consecutive timeouts, async dispatch queue for the Windows hook).
-- **[@vcanuel](https://github.com/vcanuel)** — Logi Bolt receiver support on macOS via the `hidapi` fallback path.
-- **[@farfromrefug](https://github.com/farfromrefug)** — smaller macOS bundle (Qt Quick Controls trim, QtDBus, Qt asset filtering).
-- **[@MysticalMike60t](https://github.com/MysticalMike60t)** — README structure ideas (collapsible per-OS build sections).
-- **[@davidnoyes](https://github.com/davidnoyes)** - Full Logitech MX Master 4 support: Actions Ring radial menu, per-slot haptics, stroke-aware gestures, dual-CID HID++ routing, and force-sensitivity control, integrating and adapting a range of community contributions; plus a charging-state indicator on the battery badge.
-- **[@hughesyadaddy](https://github.com/hughesyadaddy)** - MX Master 4 firmware-first HID++ runtime, hardware-reported DPI persistence, Backend list-property memoization, and OS mouse-event passthrough when no Logitech device is connected.
-- **[@laziukdavid](https://github.com/laziukdavid)** - Reworked swipe-gesture recognition and faster HID++ device detection.
-- **[@FunJim](https://github.com/FunJim)** - Shift+wheel horizontal scroll on macOS/Windows/Linux, and preserving a symlinked config.json on atomic save.
-- **[@chenqianhe](https://github.com/chenqianhe)** - macOS nested app-identity matching for per-app profiles.
-- **[@liuxuAP369](https://github.com/liuxuAP369)** - Fractional macOS horizontal scroll delta handling.
-- **[@winniesi](https://github.com/winniesi)** - Ping-pong desktop cycling action (macOS).
-- **[@Archetipo95](https://github.com/Archetipo95)** - Physical scroll-wheel tilt support and reduced remapping latency on macOS.
-- **[@zeward-lee](https://github.com/zeward-lee)** - Scan-code injection on remapped keystrokes so side-button copy/paste reaches UWP / Store apps.
-- **[@ArtisticZhao](https://github.com/ArtisticZhao)** - Background HID polling no longer resets the system idle timer, so the display can sleep and the system can idle while Mouser runs (visibility-gated polling with an idle-grace period).
-- **[@mizi](https://github.com/mizi)** - Scroll Force control: adjustable ratchet firmness for enhanced SmartShift (HID++ `0x2111`) devices, with a per-device Scroll page slider.
-- **[@kevin-nous](https://github.com/kevin-nous)** - Original per-button slide-gesture concept (event-tap arming, dual-mode tap/gesture), which inspired the cross-platform "Gesture Swipe" action: any device-advertised button becomes a hold-and-slide gesture pad on Windows, macOS, and Linux.
-- **[@unijiang](https://github.com/unijiang)** - Logitech M585/M590 Multi-Device Mouse support: device catalog entry (name/alias matched to avoid over-claiming the shared receiver PID), interactive hotspot layout, and wheel-tilt exposure as configurable left/right controls.
-
----
+</details>
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
-
-**Mouser** is not affiliated with or endorsed by Logitech. "Logitech", "MX Master", and "Options+" are trademarks of Logitech International S.A.
+[MIT](LICENSE). Mouser is an independent project, not affiliated with or endorsed by Logitech. "Logitech", "MX Master" and "Options+" are trademarks of Logitech International S.A.
