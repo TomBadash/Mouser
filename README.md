@@ -38,10 +38,21 @@ Pick your system. The download starts right away.
 
 <div align="center">
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows-00a88a?style=for-the-badge)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-Windows.zip)
-[![Download for Mac with Apple Silicon](https://img.shields.io/badge/Download-Mac%20(Apple%20Silicon)-00a88a?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-macOS.zip)
-[![Download for Mac with Intel](https://img.shields.io/badge/Download-Mac%20(Intel)-00a88a?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-macOS-intel.zip)
-[![Download for Linux](https://img.shields.io/badge/Download-Linux-00a88a?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-Linux.zip)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-00a88a?style=for-the-badge)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-Windows.zip)<br />
+![Downloads of this version](https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-Windows.zip?style=flat-square&color=00a88a&label=this%20version&displayAssetName=false)
+![Downloads of all versions](https://img.shields.io/github/downloads/TomBadash/Mouser/Mouser-Windows.zip?style=flat-square&color=00a88a&label=all%20versions&displayAssetName=false)
+
+[![Download for Mac with Apple Silicon](https://img.shields.io/badge/Download-Mac%20(Apple%20Silicon)-00a88a?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-macOS.zip)<br />
+![Downloads of this version](https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-macOS.zip?style=flat-square&color=00a88a&label=this%20version&displayAssetName=false)
+![Downloads of all versions](https://img.shields.io/github/downloads/TomBadash/Mouser/Mouser-macOS.zip?style=flat-square&color=00a88a&label=all%20versions&displayAssetName=false)
+
+[![Download for Mac with Intel](https://img.shields.io/badge/Download-Mac%20(Intel)-00a88a?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-macOS-intel.zip)<br />
+![Downloads of this version](https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-macOS-intel.zip?style=flat-square&color=00a88a&label=this%20version&displayAssetName=false)
+![Downloads of all versions](https://img.shields.io/github/downloads/TomBadash/Mouser/Mouser-macOS-intel.zip?style=flat-square&color=00a88a&label=all%20versions&displayAssetName=false)
+
+[![Download for Linux](https://img.shields.io/badge/Download-Linux-00a88a?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-Linux.zip)<br />
+![Downloads of this version](https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-Linux.zip?style=flat-square&color=00a88a&label=this%20version&displayAssetName=false)
+![Downloads of all versions](https://img.shields.io/github/downloads/TomBadash/Mouser/Mouser-Linux.zip?style=flat-square&color=00a88a&label=all%20versions&displayAssetName=false)
 
 </div>
 
