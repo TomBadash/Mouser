@@ -42,6 +42,29 @@ _BUTTON_SWIPE_EVENTS = {
     "down": MouseEvent.BUTTON_SWIPE_DOWN,
 }
 
+# Extra OS-level buttons (beyond middle/back/forward) reuse an existing config
+# button key instead of adding config surface: the key already carries the
+# user's mapping, its named action and per-device layout overrides, so a mouse
+# whose DPI button shows up as a plain OS button number gains remapping for
+# free.  Each platform maps its own button identity (Quartz button number,
+# evdev key code) onto these keys -- see ``extra_button_event``.
+EXTRA_BUTTON_KEY_EVENTS = {
+    "dpi_switch": (MouseEvent.DPI_SWITCH_DOWN, MouseEvent.DPI_SWITCH_UP),
+}
+
+
+def extra_button_event(button_key, pressed):
+    """MouseEvent for an extra OS button press/release, or ``None``.
+
+    ``button_key`` is a config button key (``BUTTON_NAMES``); ``None`` means
+    the key has no press/release pair to map, so the caller passes the event
+    through untouched.
+    """
+    pair = EXTRA_BUTTON_KEY_EVENTS.get(button_key)
+    if pair is None:
+        return None
+    return MouseEvent(pair[0] if pressed else pair[1])
+
 
 class BaseMouseHook:
     def __init__(self):
@@ -491,6 +514,22 @@ class BaseMouseHook:
             hid_ready=hid_device is not None,
             connected_device=self._connected_device,
         )
+
+    def device_supports_button(self, button_key) -> bool:
+        """True when the connected device advertises this config button key.
+
+        Extra OS buttons (a plain button number, an evdev key code) only mean
+        something for hardware that has them.  Checking the connected device's
+        advertised buttons keeps the event a pass-through on every other mouse
+        -- including the generic fallback device, which claims only the three
+        buttons every mouse has.
+        """
+        return button_key in self._supported_button_keys()
+
+    def _supported_button_keys(self):
+        """Config button keys the connected device advertises (() when none)."""
+        buttons = getattr(self._connected_device, "supported_buttons", None)
+        return tuple(buttons or ())
 
     def _should_intercept_events(self) -> bool:
         """True only when the platform hook should block, remap, or dispatch

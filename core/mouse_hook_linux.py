@@ -21,15 +21,21 @@ except ImportError:
     _EVDEV_OK = False
     print("[MouseHook] python-evdev not installed — pip install evdev")
 
-from core.device_profiles import resolve_device_profile
+from core.device_profiles import profile_to_device_info, resolve_device_profile
 from core.logi_devices import (
     build_evdev_connected_device_info,
     resolve_device as _resolve_logi_device,
 )
-from core.mouse_hook_base import BaseMouseHook, HidGestureListener
+from core.mouse_hook_base import BaseMouseHook, HidGestureListener, extra_button_event
 from core.mouse_hook_types import HidRuntimeState, MouseEvent, hscroll_event_type
 
 _LOGI_VENDOR = 0x046D
+
+# evdev key codes beyond the standard five that map onto a config button key.
+# Honoured only when the connected device advertises that button, so the same
+# code on another mouse keeps going straight to the virtual device.
+_BTN_TASK = getattr(_ecodes, "BTN_TASK", None) if _EVDEV_OK else None
+_EXTRA_BTN_KEYS = {_BTN_TASK: "dpi_switch"} if _BTN_TASK is not None else {}
 
 
 def _is_supported_evdev_vendor(dev) -> bool:
@@ -324,9 +330,24 @@ class MouseHook(BaseMouseHook):
 
     def _build_evdev_connected_device(self, dev):
         info = getattr(dev, "info", None)
+        vendor = getattr(info, "vendor", None) if info else None
+        product = getattr(info, "product", None) if info else None
+        name = getattr(dev, "name", None)
+        # A profiled non-Logitech mouse describes itself: the Logitech catalog
+        # would otherwise fall back to a generic device with no DPI button.
+        profile = resolve_device_profile(vendor, product, name)
+        if profile is not None:
+            return profile_to_device_info(
+                profile,
+                vendor_id=vendor,
+                product_id=product,
+                product_name=name,
+                transport="evdev",
+                source="evdev",
+            )
         return build_evdev_connected_device_info(
-            product_id=getattr(info, "product", None) if info else None,
-            product_name=getattr(dev, "name", None),
+            product_id=product,
+            product_name=name,
             transport="evdev",
             source="evdev",
         )
@@ -859,11 +880,30 @@ class MouseHook(BaseMouseHook):
                 mouse_event = MouseEvent(MouseEvent.MIDDLE_UP)
                 should_block = MouseEvent.MIDDLE_UP in self._blocked_events
 
+        else:
+            mouse_event = self._extra_button_event(event.code, event.value)
+            if mouse_event is not None:
+                should_block = mouse_event.event_type in self._blocked_events
+
         if mouse_event:
             self._dispatch(mouse_event)
 
         if not should_block:
             self._uinput.write_event(event)
+
+    def _extra_button_event(self, code, value):
+        """MouseEvent for an extra evdev button code, or ``None``.
+
+        Only the buttons the connected device advertises are remapped; any
+        other code (``BTN_TASK`` on a mouse without a DPI button, a vendor
+        key) resolves to ``None`` and keeps flowing to the virtual device.
+        """
+        if value not in (0, 1):
+            return None
+        key = _EXTRA_BTN_KEYS.get(code)
+        if key is None or not self.device_supports_button(key):
+            return None
+        return extra_button_event(key, value == 1)
 
     def _handle_rel(self, event):
         if self._ui_passthrough or not self._evdev_remap_ready:
