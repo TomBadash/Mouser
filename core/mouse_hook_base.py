@@ -283,6 +283,7 @@ class BaseMouseHook:
         settle_ms=90,
         cross_ratio=0.5,
         repeat=(),
+        press_window_ms=0,
     ):
         self._gesture_direction_enabled = bool(enabled)
         self._gesture_recognizer.set_repeat(repeat)
@@ -292,6 +293,7 @@ class BaseMouseHook:
             commit_window_ms=commit_window_ms,
             settle_ms=settle_ms,
             cross_ratio=cross_ratio,
+            press_window_ms=press_window_ms,
         )
 
     def configure_thumb_gestures(
@@ -302,6 +304,7 @@ class BaseMouseHook:
         settle_ms=90,
         cross_ratio=0.5,
         repeat=(),
+        press_window_ms=0,
     ):
         """Configure the MX Master 4 thumb Gesture button's swipe recognizer.
         Also tells the HID listener whether to hand rawXY to the thumb on
@@ -314,6 +317,7 @@ class BaseMouseHook:
             commit_window_ms=commit_window_ms,
             settle_ms=settle_ms,
             cross_ratio=cross_ratio,
+            press_window_ms=press_window_ms,
         )
         hg = self._hid_gesture
         if hg is not None and hasattr(hg, "set_thumb_rawxy_enabled"):
@@ -335,6 +339,7 @@ class BaseMouseHook:
         cross_ratio=0.5,
         timeout_ms=3000,
         repeat=None,
+        press_window_ms=0,
     ):
         """Set which buttons (owner names "middle"/"xbutton1"/"xbutton2") are
         armed as slide-gesture pads and configure their shared recognizer.
@@ -349,6 +354,7 @@ class BaseMouseHook:
             commit_window_ms=commit_window_ms,
             settle_ms=settle_ms,
             cross_ratio=cross_ratio,
+            press_window_ms=press_window_ms,
         )
         if not self._button_gesture_enabled:
             self._button_gesture_active_owner = None
@@ -376,7 +382,7 @@ class BaseMouseHook:
         self._button_gesture_recognizer.set_repeat(
             self._button_gesture_repeat.get(owner)
         )
-        self._button_gesture_recognizer.begin()
+        self._button_gesture_recognizer.begin(now=now)
         self._emit_debug(f"Button gesture armed owner={owner}")
         return True
 
@@ -689,6 +695,9 @@ class BaseMouseHook:
         if getattr(self, "_ui_passthrough", False):
             return
         if self._gesture_active:
+            # The previous button-up was lost, or a second path reports the same
+            # press. Drop the old movement, but do not press the button twice.
+            self._gesture_recognizer.begin()
             return
         self._gesture_recognizer.begin()
         self._gesture_active = True
@@ -789,6 +798,7 @@ class BaseMouseHook:
         if getattr(self, "_ui_passthrough", False):
             return
         if self._thumb_active:
+            self._thumb_recognizer.begin()
             return
         self._thumb_recognizer.begin()
         self._thumb_active = True

@@ -203,6 +203,10 @@ class Engine:
         g_commit = settings.get("gesture_commit_window_ms", 400)
         g_settle = settings.get("gesture_settle_ms", 90)
         g_cross = settings.get("gesture_cross_ratio", 0.5)
+        # Press-settle window: ignore movement reports arriving within this
+        # many ms of the button press, so the jolt of pressing the button
+        # itself cannot cross the commit threshold and fire a swipe.
+        g_press = settings.get("gesture_press_window_ms", 80)
 
         def _swipe_enabled(tap_key):
             # A native control's (gesture / Sense Panel) swipe set is active when
@@ -224,6 +228,7 @@ class Engine:
             threshold=g_threshold, commit_window_ms=g_commit,
             settle_ms=g_settle, cross_ratio=g_cross,
             repeat=_repeating_directions(primary_tap_key),
+            press_window_ms=g_press,
         )
         if hasattr(self.hook, "set_gesture_os_passthrough"):
             self.hook.set_gesture_os_passthrough(
@@ -238,6 +243,7 @@ class Engine:
                 threshold=g_threshold, commit_window_ms=g_commit,
                 settle_ms=g_settle, cross_ratio=g_cross,
                 repeat=_repeating_directions(thumb_tap_key),
+                press_window_ms=g_press,
             )
             if hasattr(self.hook, "set_thumb_os_passthrough"):
                 self.hook.set_thumb_os_passthrough(
@@ -299,6 +305,7 @@ class Engine:
                     owner: _repeating_directions(owner)
                     for owner in active_button_gesture_owners
                 },
+                press_window_ms=g_press,
             )
 
         # Divert the mode shift and DPI switch (MX Vertical) controls when any
