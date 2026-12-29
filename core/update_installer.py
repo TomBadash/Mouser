@@ -21,6 +21,7 @@ import urllib.request
 import uuid
 import zipfile
 
+from core.updater import create_ssl_context
 from core.version import APP_VERSION
 
 
@@ -328,7 +329,11 @@ def download_to_file(
     target_path.parent.mkdir(parents=True, exist_ok=True)
     success = False
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(
+            request,
+            timeout=timeout,
+            context=create_ssl_context(),
+        ) as response:
             total = 0
             with open(target_path, "wb") as out:
                 while True:
@@ -361,7 +366,11 @@ def fetch_json(url: str, *, timeout: float = 10.0):
         url,
         headers={"Accept": "application/json", "User-Agent": f"Mouser/{APP_VERSION}"},
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urllib.request.urlopen(
+        request,
+        timeout=timeout,
+        context=create_ssl_context(),
+    ) as response:
         return json.loads(response.read().decode("utf-8-sig"))
 
 

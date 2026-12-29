@@ -25,13 +25,23 @@ DEFAULT_AUTO_CHECK_INTERVAL_SECONDS = 24 * 60 * 60
 
 
 def create_ssl_context() -> ssl.SSLContext:
-    """Build an SSL context using a bundled CA store when available.
+    """Build the SSL context for update requests.
 
     PyInstaller bundles on macOS can link OpenSSL against a hardcoded Python
-    framework CA path that does not exist on end-user machines. Prefer
-    certifi's bundled CA bundle, falling back to macOS's system CA file and
-    finally Python's default SSL context.
+    framework CA path that does not exist on end-user machines. There, prefer
+    certifi's bundled CA file, falling back to macOS's system CA file.
+
+    Windows and Linux keep Python's default context, which trusts the system
+    store. A certifi-only context would drop roots added by the user or their
+    organization. SSL_CERT_FILE / SSL_CERT_DIR are honored for the same reason.
     """
+    if (
+        sys.platform != "darwin"
+        or os.environ.get("SSL_CERT_FILE")
+        or os.environ.get("SSL_CERT_DIR")
+    ):
+        return ssl.create_default_context()
+
     try:
         import certifi
 
@@ -41,7 +51,7 @@ def create_ssl_context() -> ssl.SSLContext:
     except Exception:
         pass
 
-    if sys.platform == "darwin" and os.path.isfile(_MACOS_SYSTEM_CA_BUNDLE):
+    if os.path.isfile(_MACOS_SYSTEM_CA_BUNDLE):
         try:
             return ssl.create_default_context(cafile=_MACOS_SYSTEM_CA_BUNDLE)
         except (OSError, ssl.SSLError):

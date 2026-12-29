@@ -1,6 +1,7 @@
 import builtins
 import json
 import io
+import os
 import ssl
 import sys
 import types
@@ -35,6 +36,15 @@ class _FakeResponse:
         if isinstance(self._payload, bytes):
             return self._payload
         return json.dumps(self._payload).encode("utf-8")
+
+
+def _without_ca_env():
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in ("SSL_CERT_FILE", "SSL_CERT_DIR")
+    }
+    return patch.dict(os.environ, env, clear=True)
 
 
 class UpdaterTests(unittest.TestCase):
@@ -280,6 +290,8 @@ class UpdaterTests(unittest.TestCase):
         sentinel_ctx = MagicMock(spec=ssl.SSLContext)
 
         with (
+            _without_ca_env(),
+            patch("sys.platform", "darwin"),
             patch.dict(sys.modules, {"certifi": fake_certifi}),
             patch("os.path.isfile", side_effect=lambda p: p == "/fake/certifi/cacert.pem"),
             patch("ssl.create_default_context", return_value=sentinel_ctx) as mock_ctx,
@@ -299,6 +311,7 @@ class UpdaterTests(unittest.TestCase):
             return real_import(name, *args, **kwargs)
 
         with (
+            _without_ca_env(),
             patch.dict(sys.modules, {"certifi": None}),
             patch("builtins.__import__", side_effect=block_certifi),
             patch("sys.platform", "darwin"),
@@ -320,6 +333,8 @@ class UpdaterTests(unittest.TestCase):
             return real_import(name, *args, **kwargs)
 
         with (
+            _without_ca_env(),
+            patch("sys.platform", "darwin"),
             patch.dict(sys.modules, {"certifi": None}),
             patch("builtins.__import__", side_effect=block_certifi),
             patch("os.path.isfile", return_value=False),
@@ -329,6 +344,39 @@ class UpdaterTests(unittest.TestCase):
 
         self.assertIs(ctx, sentinel_ctx)
         mock_ctx.assert_called_once_with()
+
+    def test_create_ssl_context_keeps_system_store_off_macos(self):
+        fake_certifi = types.ModuleType("certifi")
+        fake_certifi.where = lambda: "/fake/certifi/cacert.pem"
+
+        for platform in ("win32", "linux"):
+            with (
+                self.subTest(platform=platform),
+                _without_ca_env(),
+                patch("sys.platform", platform),
+                patch.dict(sys.modules, {"certifi": fake_certifi}),
+                patch("os.path.isfile", return_value=True),
+                patch("ssl.create_default_context") as mock_ctx,
+            ):
+                create_ssl_context()
+                mock_ctx.assert_called_once_with()
+
+    def test_create_ssl_context_honors_ca_env_override_on_macos(self):
+        fake_certifi = types.ModuleType("certifi")
+        fake_certifi.where = lambda: "/fake/certifi/cacert.pem"
+
+        for name in ("SSL_CERT_FILE", "SSL_CERT_DIR"):
+            with (
+                self.subTest(name=name),
+                _without_ca_env(),
+                patch.dict(os.environ, {name: "/custom/ca"}),
+                patch("sys.platform", "darwin"),
+                patch.dict(sys.modules, {"certifi": fake_certifi}),
+                patch("os.path.isfile", return_value=True),
+                patch("ssl.create_default_context") as mock_ctx,
+            ):
+                create_ssl_context()
+                mock_ctx.assert_called_once_with()
 
     def test_check_latest_release_passes_ssl_context_to_urlopen(self):
         payload = {
