@@ -108,6 +108,33 @@ M590_BUTTONS = (
     "hscroll_right",
 )
 
+# Logitech Lift: the usual three buttons plus the DPI button behind the wheel
+# (CID 0x00FD, as on the MX Vertical).
+LIFT_BUTTONS = (
+    "middle",
+    "xbutton1",
+    "xbutton2",
+    "dpi_switch",
+)
+
+# ERGO M575 / M575S trackball: no DPI button and no wheel tilt.
+M575_BUTTONS = (
+    "middle",
+    "xbutton1",
+    "xbutton2",
+)
+
+# MX Ergo trackball: wheel tilt (0x005B / 0x005D), and a precision button
+# (CID 0x00ED) that is handled as the DPI button.
+MX_ERGO_BUTTONS = (
+    "middle",
+    "xbutton1",
+    "xbutton2",
+    "hscroll_left",
+    "hscroll_right",
+    "dpi_switch",
+)
+
 # M720 Triathlon Multi-Device Mouse: middle click, back/forward thumb buttons,
 # wheel tilt PLUS a physical gesture button. The gesture button is CID 0x00D0,
 # a rawXY-capable control (flags 0x0171). It supports click plus the four
@@ -409,6 +436,53 @@ LOGI_DEVICE_SPECS = (
         "dpi_min": 1000,
         "dpi_max": 1000,
     },
+    # -- Lift, ERGO M575 and MX Ergo ------------------------------------------
+    # From the device dumps in issues #34, #217 (Lift), #95, #197, #290, #306
+    # (M575) and #22, #200 (MX Ergo). Behind a Bolt or Unifying receiver only
+    # the name identifies them, so the shared receiver PIDs are not listed.
+    {
+        "key": "lift",
+        "display_name": "Logitech Lift",
+        "product_ids": (0xB031, 0xB033),
+        "aliases": (
+            "LIFT VERTICAL ERGONOMIC MOUSE",
+            "LIFT For Business",
+            "LIFT FOR MAC",
+            "Logitech Lift Vertical Ergonomic Mouse",
+        ),
+        "ui_layout": "lift",
+        "image_asset": "icons/mouse-simple.svg",
+        "supported_buttons": LIFT_BUTTONS,
+        "dpi_min": 400,
+        "dpi_max": 4000,
+    },
+    {
+        "key": "ergo_m575",
+        "display_name": "ERGO M575 Trackball",
+        "product_ids": (0xB027,),
+        "aliases": (
+            "ERGO M575",
+            "ERGO M575S Trackball",
+            "ERGO M575S",
+            "Logitech ERGO M575",
+        ),
+        "ui_layout": "ergo_m575",
+        "image_asset": "icons/mouse-simple.svg",
+        "supported_buttons": M575_BUTTONS,
+        "dpi_max": 2000,
+    },
+    {
+        "key": "mx_ergo",
+        "display_name": "MX Ergo",
+        "product_ids": (0xB01D,),
+        "aliases": (
+            "MX Ergo Multi-Device Trackball",
+            "Logitech MX Ergo",
+        ),
+        "ui_layout": "mx_ergo",
+        "image_asset": "icons/mouse-simple.svg",
+        "supported_buttons": MX_ERGO_BUTTONS,
+    },
     # -- G502 family ----------------------------------------------------------
     # Product IDs verified against Solaar's device descriptors. Wireless
     # variants list both the wired USB PID and the Lightspeed receiver WPID.
@@ -474,6 +548,21 @@ LOGI_DEVICE_SPECS = (
     },
 )
 
+
+
+def _button_list_layout(key: str, label: str, note: str) -> dict[str, object]:
+    """A device without a picture: the window shows a list of its buttons."""
+    return {
+        "key": key,
+        "label": label,
+        "image_asset": "icons/mouse-simple.svg",
+        "image_width": 220,
+        "image_height": 220,
+        "interactive": False,
+        "manual_selectable": True,
+        "note": note,
+        "hotspots": [],
+    }
 
 
 LOGI_DEVICE_LAYOUTS = {
@@ -569,6 +658,23 @@ LOGI_DEVICE_LAYOUTS = {
         ),
         "hotspots": [],
     },
+    # No artwork yet for these three either: the window lists their buttons.
+    "lift": _button_list_layout(
+        "lift",
+        "Logitech Lift",
+        "Middle click, back, forward and the DPI button can be remapped.",
+    ),
+    "ergo_m575": _button_list_layout(
+        "ergo_m575",
+        "ERGO M575 / M575S",
+        "Middle click, back and forward can be remapped.",
+    ),
+    "mx_ergo": _button_list_layout(
+        "mx_ergo",
+        "MX Ergo",
+        "Middle click, back, forward, the wheel tilt and the precision "
+        "button (listed as DPI switch) can be remapped.",
+    ),
     # M585/M590 Multi-Device Mouse: top-down render sourced from Logi Options+.
     # Middle click (wheel press), back and forward thumb buttons, and the scroll
     # wheel's left/right tilt are all configurable. The wheel has two distinct

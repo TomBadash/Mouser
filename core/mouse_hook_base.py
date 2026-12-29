@@ -12,6 +12,7 @@ except Exception:
     HidGestureListener = None
 
 from core.gesture_recognizer import GestureRecognizer
+from core.logi_devices import DPI_SWITCH_CIDS
 from core.mouse_hook_types import HidRuntimeState, MouseEvent, format_debug_details
 
 # Swipe direction -> event, per event family. The Gesture button (thumb)
@@ -585,10 +586,11 @@ class BaseMouseHook:
                 "on_up": self._on_hid_mode_shift_up,
             }
         if self.divert_dpi_switch:
-            extra[0x00FD] = {
-                "on_down": self._on_hid_dpi_switch_down,
-                "on_up": self._on_hid_dpi_switch_up,
-            }
+            for cid in DPI_SWITCH_CIDS:
+                extra[cid] = {
+                    "on_down": self._on_hid_dpi_switch_down,
+                    "on_up": self._on_hid_dpi_switch_up,
+                }
         return extra
 
     def apply_extra_diverts(self):

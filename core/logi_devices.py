@@ -77,12 +77,12 @@ _GESTURE_BUTTON_KEYS = (
 )
 _CID_GATED_BUTTONS = {
     "mode_shift": 0x00C4,
-    "dpi_switch": 0x00FD,
 }
+# The DPI button of the MX Vertical and Lift, and the precision button of the
+# MX Ergo. No known device has both.
+DPI_SWITCH_CIDS = (0x00FD, 0x00ED)
 _HSCROLL_CIDS = (0x005B, 0x005D)
-_KNOWN_UNSUPPORTED_CONTROLS = {
-    0x00ED: "precision_mode",
-}
+_KNOWN_UNSUPPORTED_CONTROLS: dict[int, str] = {}
 _KEY_FLAG_DIVERTABLE = 0x0020
 _KEY_FLAG_RAW_XY = 0x0100
 _KEY_FLAG_FORCE_RAW_XY = 0x0200
@@ -749,7 +749,6 @@ def build_device_capability_inventory(
     )
 
     mode_shift_control = controls_by_cid.get(_CID_GATED_BUTTONS["mode_shift"])
-    dpi_switch_control = controls_by_cid.get(_CID_GATED_BUTTONS["dpi_switch"])
     known_unsupported = tuple(
         (cid, _KNOWN_UNSUPPORTED_CONTROLS[cid])
         for cid in sorted(_KNOWN_UNSUPPORTED_CONTROLS)
@@ -775,8 +774,9 @@ def build_device_capability_inventory(
         mode_shift=bool(
             mode_shift_control and _control_is_divertable(mode_shift_control)
         ),
-        dpi_switch=bool(
-            dpi_switch_control and _control_is_divertable(dpi_switch_control)
+        dpi_switch=any(
+            cid in controls_by_cid and _control_is_divertable(controls_by_cid[cid])
+            for cid in DPI_SWITCH_CIDS
         ),
         hscroll_cids=tuple(
             cid

@@ -167,7 +167,7 @@ Reconnect the mouse, then start Mouser with `./Mouser`. You do not need to run i
 | Gesture button | Task View (Windows), Activities (Linux), App Exposé (Mac) |
 | Button behind the wheel | Switches between click-by-click and free-spinning scroll |
 | Actions Ring panel (MX Master 4) | Opens the Actions Ring |
-| DPI button (MX Vertical) | Unchanged |
+| DPI button (MX Vertical, Lift), precision button (MX Ergo) | Unchanged |
 
 </details>
 
@@ -193,6 +193,9 @@ Reconnect the mouse, then start Mouser with `./Mouser`. You do not need to run i
 | **MX Vertical** | ✅ Full, including the DPI button |
 | **M720 Triathlon** | ✅ Full (its DPI is fixed at 1000) |
 | **M585 / M590** | ✅ Full, including wheel tilt |
+| **Lift** | 🟡 Middle, back, forward and DPI buttons, and DPI. No mouse picture yet. |
+| **ERGO M575 / M575S** | 🟡 Middle, back and forward buttons, and DPI. No mouse picture yet. |
+| **MX Ergo** | 🟡 Middle, back, forward and precision buttons, and wheel tilt. No mouse picture yet. |
 | **Signature M650** | 🟡 Middle, back and forward buttons. No mouse picture yet. |
 | **G502 family** | 🟡 Middle, back, forward, wheel tilt and DPI. No mouse picture yet. |
 | **Other Logitech mice** | 🔎 Often detected, with the basic buttons |

@@ -14,7 +14,8 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from simulated_mouse import (  # noqa: E402
-    DIRECT, DPI_SWITCH, GESTURE, M720_GESTURE, MODE_SHIFT, MouserRig, SimulatedMouse,
+    BOLT, DIRECT, DPI_SWITCH, GESTURE, M720_GESTURE, MODE_SHIFT, PRECISION, MouserRig,
+    SimulatedMouse,
 )
 
 MODELS = {
@@ -145,6 +146,31 @@ class SimulatedMouseTests(unittest.TestCase):
         rig.map_button("dpi_switch", "none")
         self.expect(rig, lambda: not mouse.reporting.get(DPI_SWITCH, 0) & 1,
                     "button not given back")
+
+    def test_lift_m575_and_mx_ergo(self):
+        """Recognised on Bluetooth and behind a receiver, DPI button included."""
+        three = {"middle", "xbutton1", "xbutton2"}
+        for mouse, key, buttons, dpi_button in (
+            (SimulatedMouse.lift(), "lift", three | {"dpi_switch"}, DPI_SWITCH),
+            (SimulatedMouse.lift(pid=BOLT, slot=2), "lift",
+             three | {"dpi_switch"}, DPI_SWITCH),
+            (SimulatedMouse.ergo_m575(), "ergo_m575", three, None),
+            (SimulatedMouse.ergo_m575(name="ERGO M575S Trackball", pid=BOLT),
+             "ergo_m575", three, None),
+            (SimulatedMouse.mx_ergo(), "mx_ergo",
+             three | {"hscroll_left", "hscroll_right", "dpi_switch"}, PRECISION),
+        ):
+            with self.subTest(mouse.name, pid=hex(mouse.pid)):
+                rig = self.rig(mouse, mappings={"dpi_switch": "none"})
+                device = rig.engine.connected_device
+                self.assertEqual(device.key, key)
+                self.assertEqual(set(device.supported_buttons), buttons)
+                if dpi_button is None:
+                    continue
+                mouse.click(dpi_button)
+                self.assertEqual(mouse.native_presses, [dpi_button])
+                rig.map_button("dpi_switch", "copy")
+                self.expect_click(rig, dpi_button, "copy")
 
     def test_gesture_directions_on_the_mx_master_2s(self):
         """#271: only the click was left on the gesture button."""
