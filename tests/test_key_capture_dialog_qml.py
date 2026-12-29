@@ -52,6 +52,17 @@ class KeyCaptureDialogQmlTests(unittest.TestCase):
         self.assertIn("readonly property string customLabel", DIALOG_QML)
         self.assertIn('s["key_capture.custom_label"]', DIALOG_QML)
 
+    def test_fields_stay_left_aligned_with_a_right_to_left_keyboard(self):
+        # An empty field otherwise follows the keyboard language, which moves
+        # the gap in its border away from the floating placeholder.
+        fields = DIALOG_QML.split("TextField {")[1:]
+        self.assertEqual(len(fields), 2)
+        for field in fields:
+            self.assertIn(
+                "horizontalAlignment: TextInput.AlignLeft",
+                field.split("Material.accent:", 1)[0],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
