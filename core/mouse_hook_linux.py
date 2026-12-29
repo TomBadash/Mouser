@@ -21,6 +21,7 @@ except ImportError:
     _EVDEV_OK = False
     print("[MouseHook] python-evdev not installed — pip install evdev")
 
+from core.device_profiles import resolve_device_profile
 from core.logi_devices import (
     build_evdev_connected_device_info,
     resolve_device as _resolve_logi_device,
@@ -29,6 +30,26 @@ from core.mouse_hook_base import BaseMouseHook, HidGestureListener
 from core.mouse_hook_types import HidRuntimeState, MouseEvent, hscroll_event_type
 
 _LOGI_VENDOR = 0x046D
+
+
+def _is_supported_evdev_vendor(dev) -> bool:
+    """True when the evdev device is a mouse Mouser knows how to remap.
+
+    Logitech hardware is accepted here (HID++ or the evdev fallback); other
+    vendors are accepted only when a profile in core/device_profiles.py
+    claims them, so an unknown mouse or a trackpad stays untouched.
+    """
+    info = getattr(dev, "info", None)
+    vendor = getattr(info, "vendor", None) if info else None
+    if vendor == _LOGI_VENDOR:
+        return True
+    return resolve_device_profile(
+        vendor_id=vendor,
+        product_id=getattr(info, "product", None) if info else None,
+        product_name=getattr(dev, "name", None),
+    ) is not None
+
+
 _LOG_ONCE_KEYS = set()
 _REMAP_REASON_UINPUT_FAILED = "uinput_failed"
 _REMAP_REASON_GRAB_FAILED = "grab_failed"
@@ -499,7 +520,7 @@ class MouseHook(BaseMouseHook):
                 )
                 dev.close()
                 continue
-            if dev.info.vendor == _LOGI_VENDOR:
+            if _is_supported_evdev_vendor(dev):
                 logi_mice.append((dev, has_side))
             else:
                 info = getattr(dev, "info", None)

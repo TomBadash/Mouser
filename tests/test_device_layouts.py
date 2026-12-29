@@ -2,6 +2,7 @@ import unittest
 from pathlib import Path
 
 from core.device_layouts import _FAMILY_FALLBACKS, get_device_layout, get_manual_layout_choices
+from core.device_profiles import TECKNET_6BUTTON_PROFILE
 from core.logi_device_catalog import LOGI_DEVICE_LAYOUTS
 from core.logi_devices import KNOWN_LOGI_DEVICES
 
@@ -299,6 +300,36 @@ class DeviceLayoutTests(unittest.TestCase):
         )
         self.assertIn("hscroll_left", hotspot_keys)
         self.assertIn("mode_shift", hotspot_keys)
+
+    def test_generic_mouse_buttons_layout_is_interactive_and_selectable(self):
+        layout = get_device_layout("generic_mouse_buttons")
+
+        self.assertTrue(layout["interactive"])
+        self.assertTrue(layout["manual_selectable"])
+        self.assertEqual(layout["key"], "generic_mouse_buttons")
+        self.assertEqual(layout["image_asset"], "icons/mouse-simple.svg")
+        self.assertIn(
+            {"key": "generic_mouse_buttons", "label": layout["label"]},
+            get_manual_layout_choices(),
+        )
+
+    def test_generic_mouse_buttons_hotspots_are_plain_hid_buttons(self):
+        layout = get_device_layout("generic_mouse_buttons")
+        hotspot_keys = {hotspot["buttonKey"] for hotspot in layout["hotspots"]}
+
+        self.assertEqual(
+            hotspot_keys,
+            {"middle", "xbutton1", "xbutton2", "dpi_switch"},
+        )
+        # No HID++-only controls on a mouse that cannot report them.
+        self.assertNotIn("gesture", hotspot_keys)
+        self.assertNotIn("mode_shift", hotspot_keys)
+
+    def test_generic_mouse_buttons_layout_matches_profile_buttons(self):
+        layout = get_device_layout(TECKNET_6BUTTON_PROFILE.ui_layout)
+        hotspot_keys = {hotspot["buttonKey"] for hotspot in layout["hotspots"]}
+
+        self.assertEqual(hotspot_keys, set(TECKNET_6BUTTON_PROFILE.buttons))
 
 
 if __name__ == "__main__":

@@ -101,6 +101,67 @@ GENERIC_MOUSE_LAYOUT = {
     "hotspots": [],
 }
 
+# Interactive layout for plain HID mice (no HID++).  Only the buttons such a
+# mouse can actually send get hotspots: middle, back, forward, and an optional
+# extra top button reported by the OS as dpi_switch (Tecknet DPI button).
+# Positions follow images/icons/mouse-simple.svg: the body spans x 0.19-0.81
+# with the wheel at x 0.5, y 0.25-0.44.
+GENERIC_MOUSE_BUTTONS_LAYOUT = {
+    "key": "generic_mouse_buttons",
+    "label": "Generic 5-button mouse",
+    "image_asset": "icons/mouse-simple.svg",
+    "image_width": 260,
+    "image_height": 260,
+    "interactive": True,
+    "manual_selectable": True,
+    "note": (
+        "Plain HID mouse: buttons are remapped through the OS mouse hook. "
+        "No gesture button, no software DPI, no battery."
+    ),
+    "hotspots": [
+        {
+            "buttonKey": "middle",
+            "label": "Middle button",
+            "summaryType": "mapping",
+            "normX": 0.50,
+            "normY": 0.34,
+            "labelSide": "right",
+            "labelOffX": 140,
+            "labelOffY": -20,
+        },
+        {
+            "buttonKey": "dpi_switch",
+            "label": "DPI button",
+            "summaryType": "mapping",
+            "normX": 0.50,
+            "normY": 0.16,
+            "labelSide": "right",
+            "labelOffX": 140,
+            "labelOffY": -110,
+        },
+        {
+            "buttonKey": "xbutton1",
+            "label": "Back button",
+            "summaryType": "mapping",
+            "normX": 0.27,
+            "normY": 0.48,
+            "labelSide": "left",
+            "labelOffX": -180,
+            "labelOffY": -20,
+        },
+        {
+            "buttonKey": "xbutton2",
+            "label": "Forward button",
+            "summaryType": "mapping",
+            "normX": 0.27,
+            "normY": 0.62,
+            "labelSide": "left",
+            "labelOffX": -180,
+            "labelOffY": 30,
+        },
+    ],
+}
+
 MX_ANYWHERE_LAYOUT = {
     "key": "mx_anywhere",
     "label": "MX Anywhere family",
@@ -213,6 +274,7 @@ DEVICE_LAYOUTS = {
     "mx_anywhere": MX_ANYWHERE_LAYOUT,
     "mx_vertical": MX_VERTICAL_LAYOUT,
     "generic_mouse": GENERIC_MOUSE_LAYOUT,
+    "generic_mouse_buttons": GENERIC_MOUSE_BUTTONS_LAYOUT,
     **LOGI_DEVICE_LAYOUTS,
 }
 
