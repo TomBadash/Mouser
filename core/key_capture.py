@@ -7,8 +7,11 @@ key can be recorded.  While the recorder is armed we therefore install a
 low-level keyboard hook that swallows the Windows key and tracks its pressed
 state ourselves, so the UI can fold it into the recorded combo.
 
-Every other platform leaves its Super/Cmd key alone, so they get the no-op
-guard.  The event-classification helpers stay platform-independent to keep the
+macOS has the same problem with its own shortcuts: Cmd+Shift+4 starts a
+screenshot before the field sees the 4.  There the system can be asked to hold
+its shortcuts back while the recorder is armed.
+
+Linux leaves the recorder alone, so it gets the no-op guard.  The event-classification helpers stay platform-independent to keep the
 swallow rules testable from any OS.
 """
 
@@ -64,7 +67,7 @@ def classify_key_event(vk, flags, message) -> tuple[bool, bool | None]:
 
 
 class SuperKeyGuard:
-    """No-op guard for platforms whose Super/Cmd key does not hijack input."""
+    """No-op guard for platforms that leave the recorder's keys alone."""
 
     def start(self, on_super_changed=None) -> bool:
         return False
@@ -285,6 +288,47 @@ def _hook_types():
     return KBDLLHOOKSTRUCT, hook_proc
 
 
+# kHIHotKeyModeAllDisabled in Carbon's CarbonEvents.h
+_HOT_KEYS_DISABLED = 1
+
+
+class MacSystemShortcutGuard(SuperKeyGuard):
+    """Hold back the macOS system shortcuts while one is being recorded.
+
+    macOS applies the mode only while Mouser is the frontmost application and
+    drops it when the process exits, so it cannot outlive the recorder. Without
+    Accessibility access it has no effect and recording works as before.
+    """
+
+    def __init__(self):
+        self._token = None
+
+    def start(self, on_super_changed=None) -> bool:
+        if self._token is None:
+            self._token = _carbon().PushSymbolicHotKeyMode(_HOT_KEYS_DISABLED)
+        return self.active
+
+    def stop(self) -> None:
+        token, self._token = self._token, None
+        if token is not None:
+            _carbon().PopSymbolicHotKeyMode(token)
+
+    @property
+    def active(self) -> bool:
+        return self._token is not None
+
+
+def _carbon():
+    import ctypes
+
+    carbon = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
+    carbon.PushSymbolicHotKeyMode.argtypes = [ctypes.c_uint32]
+    carbon.PushSymbolicHotKeyMode.restype = ctypes.c_void_p
+    carbon.PopSymbolicHotKeyMode.argtypes = [ctypes.c_void_p]
+    carbon.PopSymbolicHotKeyMode.restype = None
+    return carbon
+
+
 def _user32():
     import ctypes
 
@@ -301,4 +345,6 @@ def create_super_key_guard(platform_name: str | None = None) -> SuperKeyGuard:
     platform_name = platform_name or sys.platform
     if platform_name == "win32":
         return WindowsSuperKeyGuard()
+    if platform_name == "darwin":
+        return MacSystemShortcutGuard()
     return SuperKeyGuard()
