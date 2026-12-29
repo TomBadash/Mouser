@@ -67,7 +67,7 @@
 | **Mac** | macOS 14 (Sonoma) 或更高版本 |
 | **Linux** | glibc 2.43 或更高版本的较新发行版，例如 Ubuntu 26.04。较旧的发行版请[从源码运行](#从源码运行)。 |
 
-更新说明和旧版本见 [Releases 页面](https://github.com/TomBadash/Mouser/releases)。
+更新说明和旧版本见 [Releases 页面](https://github.com/TomBadash/Mouser/releases)。发布版本的签名方式见[代码签名政策（英文）](CODE_SIGNING.md)。
 
 ## 开始使用
 
@@ -207,7 +207,7 @@
 
 ## 隐私
 
-Mouser 读取你的鼠标，并把设置保存在电脑上的一个文件里。没有账号，没有统计，没有广告。它只在向 GitHub 查询是否有新版本时联网，你可以在**通用 → 检查更新**中关闭。它不会自行安装更新。
+Mouser 读取你的鼠标，并把设置保存在电脑上的一个文件里。没有账号，没有统计，没有广告。它只在向 GitHub 查询是否有新版本时联网，你可以在**通用 → 检查更新**中关闭。它不会自行安装更新。完整的[隐私政策（英文）](CODE_SIGNING.md#privacy-policy)见代码签名政策。
 
 ## 帮助
 
@@ -282,6 +282,28 @@ X11 请安装 `xdotool`，KDE Wayland 请安装 `kdotool`。GNOME 和其他 Wayl
 - 日志：`~/.local/state/Mouser/logs`
 
 要把设置迁移到另一台电脑，复制 `config.json` 即可。
+
+</details>
+
+<a id="uninstall"></a>
+<details>
+<summary><b>如何卸载 Mouser？</b></summary>
+
+<br />
+
+1. 关闭**通用 → 启动 → 开机自启动**。
+2. 右键点击 Mouser 图标，选择**退出 Mouser**。
+3. 删除 Mouser 文件夹；在 Mac 上删除 `Mouser.app`。
+4. 如果也要删除设置和日志，请删除上面“设置和日志在哪里？”中列出的文件夹。
+
+在 Mac 上，还要在**系统设置 → 隐私与安全性 → 辅助功能**中移除 Mouser。
+
+在 Linux 上，还要删除权限规则和应用菜单项：
+
+```bash
+sudo rm /etc/udev/rules.d/69-mouser-logitech.rules
+rm -f ~/.local/share/applications/io.github.tombadash.mouser.desktop
+```
 
 </details>
 

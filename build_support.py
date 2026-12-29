@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 
 LINUX_QT_KEEP = {
@@ -114,3 +115,38 @@ def should_keep_linux_qt_asset(path: str) -> bool:
         return True
 
     return False
+
+
+def windows_version_resource(version: str) -> str:
+    """Return the version resource that PyInstaller embeds in Mouser.exe.
+
+    Windows shows these fields under Properties > Details. Code signing also
+    checks them: the product name must be the project's name, and the product
+    version must match the release.
+    """
+    match = re.match(r"(\d+)\.(\d+)\.(\d+)", version)
+    numbers = tuple(int(part) for part in match.groups()) if match else (0, 0, 0)
+    fields = {
+        "CompanyName": "Tom Badash",
+        "FileDescription": "Mouser",
+        "FileVersion": version,
+        "InternalName": "Mouser",
+        "LegalCopyright": "Copyright (c) 2026 Tom Badash. MIT License.",
+        "OriginalFilename": "Mouser.exe",
+        "ProductName": "Mouser",
+        "ProductVersion": version,
+    }
+    strings = ", ".join(
+        f"StringStruct({name!r}, {value!r})" for name, value in fields.items()
+    )
+    return (
+        "VSVersionInfo(\n"
+        f"  ffi=FixedFileInfo(filevers={numbers + (0,)}, prodvers={numbers + (0,)},\n"
+        "    mask=0x3F, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0,\n"
+        "    date=(0, 0)),\n"
+        "  kids=[\n"
+        f"    StringFileInfo([StringTable('040904B0', [{strings}])]),\n"
+        "    VarFileInfo([VarStruct('Translation', [1033, 1200])]),\n"
+        "  ],\n"
+        ")\n"
+    )

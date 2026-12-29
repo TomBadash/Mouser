@@ -3,7 +3,11 @@ import re
 import stat
 import unittest
 
-from build_support import normalized_qt_library_stem, should_keep_linux_qt_asset
+from build_support import (
+    normalized_qt_library_stem,
+    should_keep_linux_qt_asset,
+    windows_version_resource,
+)
 
 
 class LinuxQtAssetFilterTests(unittest.TestCase):
@@ -90,6 +94,38 @@ class LinuxPermissionPackagingTests(unittest.TestCase):
                     f'os.path.join("linux", "{asset_name}")',
                     spec_text,
                 )
+
+
+class WindowsVersionResourceTests(unittest.TestCase):
+    @staticmethod
+    def _parse(version):
+        """Evaluate the resource the way PyInstaller does, with plain stand-ins."""
+        names = {
+            "VSVersionInfo": lambda ffi, kids: (ffi, kids),
+            "FixedFileInfo": lambda **fields: fields,
+            "StringFileInfo": lambda tables: tables[0],
+            "StringTable": lambda _language, strings: dict(strings),
+            "StringStruct": lambda name, value: (name, value),
+            "VarFileInfo": lambda values: values,
+            "VarStruct": lambda name, values: (name, values),
+        }
+        ffi, kids = eval(windows_version_resource(version), names)
+        return ffi, kids[0]
+
+    def test_product_name_and_version_match_the_release(self):
+        ffi, strings = self._parse("3.7.5")
+
+        self.assertEqual(strings["ProductName"], "Mouser")
+        self.assertEqual(strings["ProductVersion"], "3.7.5")
+        self.assertEqual(strings["FileVersion"], "3.7.5")
+        self.assertEqual(ffi["prodvers"], (3, 7, 5, 0))
+        self.assertEqual(ffi["filevers"], (3, 7, 5, 0))
+
+    def test_unusual_version_still_builds(self):
+        ffi, strings = self._parse("dev")
+
+        self.assertEqual(ffi["prodvers"], (0, 0, 0, 0))
+        self.assertEqual(strings["ProductVersion"], "dev")
 
 
 if __name__ == "__main__":

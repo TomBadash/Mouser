@@ -14,8 +14,14 @@ import PySide6
 
 block_cipher = None
 ROOT = os.path.abspath(".")
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from build_support import windows_version_resource
+
 PYSIDE6_DIR = os.path.dirname(PySide6.__file__)
 BUILD_INFO_PATH = os.path.join(ROOT, "build", "mouser_build_info.json")
+VERSION_RESOURCE_PATH = os.path.join(ROOT, "build", "mouser_version_resource.txt")
 
 
 def _load_app_version() -> str:
@@ -78,6 +84,8 @@ def _write_build_info(version: str) -> str:
 
 APP_VERSION = _load_app_version()
 BUILD_INFO_DATA = _write_build_info(APP_VERSION)
+with open(VERSION_RESOURCE_PATH, "w", encoding="utf-8") as version_resource_file:
+    version_resource_file.write(windows_version_resource(APP_VERSION))
 
 a = Analysis(
     ["main_qml.py"],
@@ -240,6 +248,7 @@ exe = EXE(
     upx=False,              # UPX OFF — decompression at startup is very slow
     console=False,          # windowed app (no terminal)
     icon=os.path.join(ROOT, "images", "logo.ico"),
+    version=VERSION_RESOURCE_PATH,
     uac_admin=False,        # does NOT require admin
 )
 
