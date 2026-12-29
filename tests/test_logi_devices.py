@@ -123,7 +123,7 @@ class LogiDeviceRegistryTests(unittest.TestCase):
         self.assertEqual(info.key, "m650")
         self.assertEqual(info.display_name, "M650 Signature")
         self.assertEqual(info.ui_layout, "m650")
-        self.assertEqual(info.image_asset, "icons/mouse-simple.svg")
+        self.assertEqual(info.image_asset, "logitech-mice/m650/mouse.png")
         self.assertEqual(info.supported_buttons, ("middle", "xbutton1", "xbutton2"))
         self.assertEqual(info.dpi_min, 200)
         self.assertEqual(info.dpi_max, 4000)
@@ -434,12 +434,17 @@ class LogiDeviceRegistryTests(unittest.TestCase):
         self.assertNotIn("mode_shift", buttons)
         self.assertNotIn("dpi_switch", buttons)
 
-    def test_g502_layout_is_placeholder_not_generic(self):
-        layout = get_device_layout("g502")
+    def test_drawn_devices_show_a_dot_for_every_button(self):
+        for key in ("m650", "m750", "lift", "ergo_m575", "mx_ergo", "g502"):
+            with self.subTest(layout=key):
+                layout = get_device_layout(key)
 
-        self.assertEqual(layout["key"], "g502")
-        self.assertFalse(layout["interactive"])
-        self.assertEqual(layout["hotspots"], [])
+                self.assertEqual(layout["key"], key)
+                self.assertTrue(layout["interactive"])
+                self.assertEqual(
+                    {hotspot["buttonKey"] for hotspot in layout["hotspots"]},
+                    set(get_buttons_for_layout(key)),
+                )
 
     def test_build_g502_hero_connected_info(self):
         info = build_connected_device_info(

@@ -1,0 +1,12 @@
+Mouse drawings: Mouser contributors, 2026
+
+The pictures in these folders are original drawings made for Mouser:
+
+  ergo_m575, g502, lift, m650, m750, mx_ergo
+
+mouse.svg is the editable source and mouse.png is rendered from it. They are
+not Logitech pictures and are not traced from any photograph. They show where
+the buttons are and are not exact in every detail of the shape.
+
+Licensed under the repository MIT License:
+https://github.com/TomBadash/Mouser/blob/master/LICENSE
