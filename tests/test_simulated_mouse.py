@@ -172,6 +172,36 @@ class SimulatedMouseTests(unittest.TestCase):
                 rig.map_button("dpi_switch", "copy")
                 self.expect_click(rig, dpi_button, "copy")
 
+    def test_g502_connects_without_button_control(self):
+        """#231: found, but never connected."""
+        for mouse in (
+            SimulatedMouse.g502(),
+            SimulatedMouse.g502(name="G502 X LIGHTSPEED", pid=0xC547, slot=1),
+        ):
+            with self.subTest(mouse.name):
+                rig = self.rig(mouse, dpi=1600)
+                device = rig.engine.connected_device
+                self.assertEqual(device.ui_layout, "g502")
+                self.assertIn("hscroll_left", device.supported_buttons)
+                self.expect(rig, lambda: mouse.dpi == 1600, "DPI not applied")
+                mouse.sleep()
+                mouse.wake()
+                self.expect(rig, lambda: mouse.dpi == 1600, "DPI not restored")
+                self.assertTrue(rig.connected)
+
+    def test_g502_does_not_displace_a_mouse_with_button_control(self):
+        g502 = SimulatedMouse.g502()
+        master = SimulatedMouse.mx_master_3s()
+        rig = self.rig(g502, others=(master,))
+        self.assertEqual(rig.engine.connected_device.key, "mx_master_3s")
+        rig.engine.stop()
+        master.sleep()                      # the receiver is still plugged in
+        rig.start_mouser()
+        self.assertFalse(rig.wait_for(lambda: rig.connected, timeout=1.5))
+        master.wake()
+        self.expect(rig, lambda: rig.connected, "MX Master not picked up again")
+        self.assertEqual(rig.engine.connected_device.key, "mx_master_3s")
+
     def test_gesture_directions_on_the_mx_master_2s(self):
         """#271: only the click was left on the gesture button."""
         rig = self.rig(SimulatedMouse.mx_master_2s(), mappings={
