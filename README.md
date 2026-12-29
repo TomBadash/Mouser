@@ -193,11 +193,11 @@ Reconnect the mouse, then start Mouser with `./Mouser`. You do not need to run i
 | **MX Vertical** | ✅ Full, including the DPI button |
 | **M720 Triathlon** | ✅ Full (its DPI is fixed at 1000) |
 | **M585 / M590** | ✅ Full, including wheel tilt |
-| **Lift and Signature Plus M750** | 🟡 Middle, back, forward and DPI buttons, and DPI. No mouse picture yet. |
-| **ERGO M575 / M575S** | 🟡 Middle, back and forward buttons, and DPI. No mouse picture yet. |
-| **MX Ergo** | 🟡 Middle, back, forward and precision buttons, and wheel tilt. No mouse picture yet. |
-| **Signature M650** | 🟡 Middle, back and forward buttons. No mouse picture yet. |
-| **G502 family** | 🟡 Middle, back, forward, wheel tilt and DPI. No mouse picture yet. |
+| **Lift and Signature Plus M750** | ✅ Full: middle, back, forward and DPI buttons, and DPI |
+| **ERGO M575 / M575S** | ✅ Full: middle, back and forward buttons, and DPI |
+| **MX Ergo** | ✅ Full: middle, back, forward and precision buttons, and wheel tilt |
+| **Signature M650** | ✅ Full: middle, back and forward buttons |
+| **G502 family** | ✅ Full: middle, back, forward, wheel tilt and DPI |
 | **Other G series mice** (G203, G304, G603, G703 and similar) | 🔎 Middle, back and forward buttons, and DPI. Not tried on real mice yet. |
 | **Other Logitech mice** | 🔎 Often detected, with the basic buttons |
 
