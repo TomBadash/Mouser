@@ -434,6 +434,16 @@ class EngineGestureSwipeHapticTests(unittest.TestCase):
                 event_type="gesture_swipe_up", raw_data={}, timestamp=1.0))
         ph.assert_not_called()
 
+    def test_volume_swipe_does_not_buzz_at_every_step(self):
+        engine, _ = self._engine({"gesture": "gesture_swipe",
+                                  "gesture_up": "volume_up"})
+        engine._enabled = True
+        with (patch.object(engine, "_play_haptic_async") as pulse,
+              patch("core.engine.execute_action")):
+            engine.hook.registered["gesture_swipe_up"](SimpleNamespace(
+                event_type="gesture_swipe_up", raw_data={}, timestamp=1.0))
+        pulse.assert_not_called()
+
     def test_no_observer_when_gesture_not_in_swipe_mode(self):
         engine, _ = self._engine({"gesture": "middle_click"})
         for d in ("left", "right", "up", "down"):

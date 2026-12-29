@@ -252,16 +252,19 @@ class Engine:
         # as an extra, non-consuming observer alongside any action handler; the
         # toggle is read live in the handler so it applies without a rebind.
         # Skipped when the control drives the Actions Ring instead of swipes.
+        # A volume swipe fires over and over, so it gets no pulse either.
         swipe_haptic_events = set()
         if _swipe_enabled(primary_tap_key) and not primary_ring:
             prefix = "sense_swipe_" if via_sense else "gesture_swipe_"
             swipe_haptic_events.update(
-                prefix + d for d in BUTTON_GESTURE_DIRECTIONS)
+                prefix + d for d in BUTTON_GESTURE_DIRECTIONS
+                if d not in _repeating_directions(primary_tap_key))
         if (thumb_tap_key and _swipe_enabled(thumb_tap_key)
                 and mappings.get(thumb_tap_key) != "activate_actions_ring"):
             # The thumb Gesture button always emits the gesture_swipe_* family.
             swipe_haptic_events.update(
-                "gesture_swipe_" + d for d in BUTTON_GESTURE_DIRECTIONS)
+                "gesture_swipe_" + d for d in BUTTON_GESTURE_DIRECTIONS
+                if d not in _repeating_directions(thumb_tap_key))
         for evt_type in swipe_haptic_events:
             self.hook.register(evt_type, self._on_gesture_swipe_haptic)
 
