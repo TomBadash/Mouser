@@ -48,7 +48,7 @@ os.environ["QT_QUICK_CONTROLS_MATERIAL_ACCENT"] = "#00d4aa"
 _t1 = _time.perf_counter()
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QFileIconProvider, QMessageBox
 from PySide6.QtGui import QAction, QColor, QGuiApplication, QIcon, QPainter, QPixmap, QWindow
-from PySide6.QtCore import QObject, Property, QCoreApplication, QRectF, Qt, QUrl, Signal, QFileInfo, QEvent, QTimer
+from PySide6.QtCore import QObject, Property, QCoreApplication, QRectF, Qt, QUrl, Signal, QFileInfo, QEvent, QSocketNotifier, QTimer
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtSvg import QSvgRenderer
@@ -1068,6 +1068,57 @@ def _runtime_launch_path() -> str:
     return os.path.abspath(__file__)
 
 
+def _install_quit_signals(app):
+    """Close normally when the system or a terminal asks the process to end.
+
+    Python runs signal handlers only between bytecodes, so while Qt's loop
+    waits in C a SIGTERM would do nothing until the session manager gives up
+    and kills the process. The wakeup socket makes Qt return to Python.
+    A second signal ends the process at once, in case closing hangs.
+    """
+    import socket
+
+    reader, writer = socket.socketpair()
+    reader.setblocking(False)
+    writer.setblocking(False)
+
+    def _on_signal(signum, _frame):
+        signal.signal(signum, signal.SIG_DFL)
+        app.quit()
+
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(signum, _on_signal)
+    signal.set_wakeup_fd(writer.fileno(), warn_on_full_buffer=False)
+
+    def _drain(*_args):
+        try:
+            reader.recv(64)
+        except OSError:
+            pass
+
+    notifier = QSocketNotifier(reader.fileno(), QSocketNotifier.Read, app)
+    notifier.activated.connect(_drain)
+    # The sockets must live as long as the app.
+    return notifier, reader, writer
+
+
+def _tray_tooltip(backend, tr) -> str:
+    """Name of the connected mouse and its battery, shown on the tray icon."""
+    if not backend.mouseConnected:
+        return "Mouser"
+    device = backend.deviceDisplayName
+    level = backend.batteryLevel
+    if backend.batteryCharging:
+        battery = tr("mouse.battery_charging")
+        if level >= 0:
+            battery = f"{battery} {level}%"
+    elif level >= 0:
+        battery = f"{level}%"
+    else:
+        return f"Mouser\n{device}"
+    return f"Mouser\n{device}: {battery}"
+
+
 def _schedule_engine_start(engine, *, accessibility_granted: bool) -> bool:
     if accessibility_granted:
         QTimer.singleShot(0, lambda: (
@@ -1168,6 +1219,9 @@ def main():
 
     # macOS: allow Ctrl+C in terminal to quit the app
     signal.signal(signal.SIGINT, signal.SIG_DFL)
+    if sys.platform.startswith("linux"):
+        # Before the engine: the evdev crash guard calls the handler it replaces.
+        _quit_signals = _install_quit_signals(app)  # noqa: F841 (keeps it alive)
 
     if sys.platform == "darwin":
         # SIGUSR1 thread dump (useful for debugging on macOS)
@@ -1338,7 +1392,22 @@ def main():
 
     # ── System Tray ────────────────────────────────────────────
     tray = QSystemTrayIcon(_tray_icon(), app)
-    tray.setToolTip("Mouser")
+
+    def sync_tray_tooltip():
+        text = _tray_tooltip(backend, locale_mgr.tr)
+        tray.setToolTip(text)
+        if _MACOS_NATIVE_STATUS_ITEM is not None:
+            _MACOS_NATIVE_STATUS_ITEM.button().setToolTip_(text)
+
+    for changed in (
+        backend.mouseConnectedChanged,
+        backend.deviceInfoChanged,
+        backend.batteryLevelChanged,
+        backend.batteryChargingChanged,
+        locale_mgr.languageChanged,
+    ):
+        changed.connect(sync_tray_tooltip)
+    sync_tray_tooltip()
 
     tray_menu = QMenu()
 
@@ -1462,6 +1531,7 @@ def main():
         )
         if native_tray is not None:
             tray.setVisible(False)
+            sync_tray_tooltip()
 
     if launch_hidden and QSystemTrayIcon.isSystemTrayAvailable():
         _schedule_tray_minimized_notice(tray, locale_mgr)

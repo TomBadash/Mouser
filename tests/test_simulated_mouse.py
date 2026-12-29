@@ -8,6 +8,7 @@ import contextlib
 import io
 import os
 import sys
+import time
 import unittest
 from unittest.mock import patch
 
@@ -17,6 +18,9 @@ from simulated_mouse import (  # noqa: E402
     BATTERY, BOLT, DIRECT, DPI_SWITCH, GESTURE, M720_GESTURE, MODE_SHIFT, NAME,
     PRECISION, UNIFYING, MouserRig, SimulatedMouse,
 )
+
+# Movement right after a press is ignored for 80 ms (gesture_press_window_ms).
+PRESS_SETTLE = 0.12
 
 MODELS = {
     "MX Master 3S on Bolt": SimulatedMouse.mx_master_3s,
@@ -234,10 +238,30 @@ class SimulatedMouseTests(unittest.TestCase):
             with self.subTest(action):
                 rig.actions.clear()
                 rig.mouse.press(GESTURE)
+                time.sleep(PRESS_SETTLE)
                 for _ in range(5):
                     rig.mouse.move(dx, dy)
                 self.expect(rig, lambda: action in rig.actions, "no swipe")
                 rig.mouse.release(GESTURE)
+
+    def test_the_jolt_of_pressing_the_button_is_not_a_swipe(self):
+        """PR #297: pressing the button nudges the mouse before it settles."""
+        rig = self.rig(SimulatedMouse.mx_master_3s(), mappings={
+            "gesture": "gesture_swipe", "gesture_left": "copy"})
+        rig.mouse.press(GESTURE)
+        for _ in range(4):
+            rig.mouse.move(-20, 0)
+            time.sleep(0.012)
+        time.sleep(PRESS_SETTLE)
+        rig.mouse.release(GESTURE)
+        rig.mouse.press(GESTURE)
+        time.sleep(PRESS_SETTLE)
+        for _ in range(4):
+            rig.mouse.move(-20, 0)
+            time.sleep(0.012)
+        self.expect(rig, lambda: "copy" in rig.actions, "no swipe")
+        rig.mouse.release(GESTURE)
+        self.assertEqual(rig.actions, ["copy"])
 
     def test_volume_swipe_follows_the_distance(self):
         """#327: holding the gesture button and moving gave one step only."""
@@ -245,6 +269,7 @@ class SimulatedMouseTests(unittest.TestCase):
             "gesture": "gesture_swipe", "gesture_up": "volume_up",
             "gesture_down": "volume_down"})
         rig.mouse.press(GESTURE)
+        time.sleep(PRESS_SETTLE)
         for _ in range(40):
             rig.mouse.move(0, -20)
         self.expect(rig, lambda: rig.actions.count("volume_up") >= 5,
