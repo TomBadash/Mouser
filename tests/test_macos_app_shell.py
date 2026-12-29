@@ -338,6 +338,50 @@ class MacOSStatusItemReinstallTests(unittest.TestCase):
 
 
 @unittest.skipIf(main_qml is None, "main_qml / PySide6 not available")
+class MacOSHiddenStatusItemTests(unittest.TestCase):
+    def setUp(self):
+        for name, value in (
+            ("_MACOS_STATUS_ITEM_HIDDEN", False),
+            ("_MACOS_REOPEN_TARGET", None),
+            ("_MACOS_NATIVE_STATUS_ITEM", MagicMock()),
+        ):
+            patcher = patch.object(main_qml, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.item = main_qml._MACOS_NATIVE_STATUS_ITEM
+
+    def test_icon_hides_and_comes_back(self):
+        main_qml._MACOS_REOPEN_TARGET = object()
+        main_qml._set_macos_status_item_hidden(True)
+        self.item.setVisible_.assert_called_with(False)
+        main_qml._set_macos_status_item_hidden(False)
+        self.item.setVisible_.assert_called_with(True)
+
+    def test_icon_stays_when_there_is_no_other_way_to_the_window(self):
+        main_qml._set_macos_status_item_hidden(True)
+        self.item.setVisible_.assert_called_with(True)
+        self.assertFalse(main_qml._MACOS_STATUS_ITEM_HIDDEN)
+
+    @unittest.skipUnless(sys.platform == "darwin", "needs AppKit")
+    def test_opening_mouser_again_shows_the_window(self):
+        from AppKit import NSAppleEventDescriptor, NSAppleEventManager
+
+        shown = MagicMock()
+        self.assertTrue(main_qml._install_macos_reopen_handler(shown))
+        code = main_qml._four_char_code
+        make = (
+            NSAppleEventDescriptor
+            .appleEventWithEventClass_eventID_targetDescriptor_returnID_transactionID_
+        )
+        event = make(code("aevt"), code("rapp"), None, -1, 0)
+        reply = NSAppleEventDescriptor.nullDescriptor()
+        main_qml._MACOS_REOPEN_TARGET.reopen_withReply_(event, reply)
+        shown.assert_called_once_with()
+        NSAppleEventManager.sharedAppleEventManager(
+        ).removeEventHandlerForEventClass_andEventID_(code("aevt"), code("rapp"))
+
+
+@unittest.skipIf(main_qml is None, "main_qml / PySide6 not available")
 class MacOSStatusItemEventTests(unittest.TestCase):
     def _appkit(self, event=None):
         return SimpleNamespace(

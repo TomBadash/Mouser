@@ -250,6 +250,7 @@ class Backend(QObject):
     batteryChargingChanged = Signal()
     batteryLastKnownLevelChanged = Signal()
     batteryLow = Signal(str, int)
+    quitRequested = Signal()
     debugLogChanged = Signal()
     debugEventsEnabledChanged = Signal()
     gestureStateChanged = Signal()
@@ -965,6 +966,15 @@ class Backend(QObject):
     @Property(bool, notify=settingsChanged)
     def startMinimized(self):
         return bool(self._cfg.get("settings", {}).get("start_minimized", True))
+
+    @Property(bool, constant=True)
+    def supportsHideMenuBarIcon(self):
+        return sys.platform == "darwin"
+
+    @Property(bool, notify=settingsChanged)
+    def hideMenuBarIcon(self):
+        return self.supportsHideMenuBarIcon and bool(
+            self._cfg.get("settings", {}).get("hide_menu_bar_icon", False))
 
     @Property(bool, notify=settingsChanged)
     def startAtLogin(self):
@@ -1714,6 +1724,20 @@ class Backend(QObject):
         save_config(self._cfg)
         self.settingsChanged.emit()
         self.statusMessage.emit("Saved")
+
+    @Slot(bool)
+    def setHideMenuBarIcon(self, value):
+        hidden = bool(value)
+        if self.hideMenuBarIcon == hidden:
+            return
+        self._cfg.setdefault("settings", {})["hide_menu_bar_icon"] = hidden
+        save_config(self._cfg)
+        self.settingsChanged.emit()
+        self.statusMessage.emit("Saved")
+
+    @Slot()
+    def requestQuit(self):
+        self.quitRequested.emit()
 
     @Slot(bool)
     def setCheckForUpdates(self, value):

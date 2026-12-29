@@ -1021,6 +1021,68 @@ Item {
                     }
 
                     Rectangle {
+                        visible: backend.supportsHideMenuBarIcon
+                        width: parent.width
+                        height: menuBarIconRow.implicitHeight + 20
+                        radius: 10
+                        color: scrollPage.theme.bgSubtle
+
+                        RowLayout {
+                            id: menuBarIconRow
+                            anchors {
+                                left: parent.left
+                                right: parent.right
+                                verticalCenter: parent.verticalCenter
+                                leftMargin: 16
+                                rightMargin: 16
+                            }
+                            spacing: 12
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: s["scroll.hide_menu_bar_icon"]
+                                    font {
+                                        family: uiState.fontFamily
+                                        pixelSize: 13
+                                    }
+                                    color: scrollPage.theme.textPrimary
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: s["scroll.hide_menu_bar_icon_desc"]
+                                    wrapMode: Text.WordWrap
+                                    font {
+                                        family: uiState.fontFamily
+                                        pixelSize: 11
+                                    }
+                                    color: scrollPage.theme.textSecondary
+                                }
+                            }
+
+                            // The menu with "Quit" goes away with the icon.
+                            Button {
+                                visible: backend.hideMenuBarIcon
+                                text: s["tray.quit"]
+                                flat: true
+                                onClicked: backend.requestQuit()
+                            }
+
+                            Switch {
+                                checked: backend.hideMenuBarIcon
+                                focusPolicy: Qt.StrongFocus
+                                Material.accent: scrollPage.theme.accent
+                                Accessible.name: s["scroll.hide_menu_bar_icon"]
+                                onClicked: backend.setHideMenuBarIcon(checked)
+                            }
+                        }
+                    }
+
+                    Rectangle {
                         width: parent.width
                         height: 118
                         radius: 10

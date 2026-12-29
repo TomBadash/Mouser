@@ -410,6 +410,9 @@ _MACOS_STATUS_ITEM_PARAMS = None
 # tear down a newer, working status item.
 _MACOS_STATUS_ITEM_REINSTALL_GENERATION = 0
 _MACOS_QUIT_FILTER = None
+# User setting: keep Mouser out of the menu bar.
+_MACOS_STATUS_ITEM_HIDDEN = False
+_MACOS_REOPEN_TARGET = None
 _MACOS_SYSTEM_QUIT_REASONS = {
     "quia",  # kAEQuitAll
     "shut",  # kAEShutDown
@@ -549,6 +552,12 @@ if _MacOSNSObject is not None:
                 _dispatch_macos_status_item_click(getattr(self, "_py_handlers", {}))
             except Exception as exc:  # noqa: BLE001
                 print(f"[Mouser] status-item click handler raised: {exc}")
+
+        def reopen_withReply_(self, event, reply):  # type: ignore[override]
+            try:
+                self._py_handlers["reopen"]()
+            except Exception as exc:  # noqa: BLE001
+                print(f"[Mouser] reopen handler raised: {exc}")
 else:
     _MacOSStatusItemTarget = None
 
@@ -580,6 +589,41 @@ class _MacOSQuitToTrayFilter(QObject):
         except Exception as exc:  # noqa: BLE001
             print(f"[Mouser] Failed to hide on macOS quit event: {exc}")
             return False
+
+
+def _install_macos_reopen_handler(show_window) -> bool:
+    """Show the window when Mouser is opened again while it already runs.
+
+    Finder, Spotlight and the Dock do not start a second process then. They
+    send the running one a "reopen" event, which is the only way back to the
+    settings while the menu-bar icon is hidden.
+    """
+    global _MACOS_REOPEN_TARGET
+    appkit = _macos_appkit()
+    if appkit is None or _MacOSStatusItemTarget is None:
+        return False
+    try:
+        target = _MacOSStatusItemTarget.alloc().init()
+        target.setPyHandlers_({"reopen": show_window})
+        manager = appkit.NSAppleEventManager.sharedAppleEventManager()
+        manager.setEventHandler_andSelector_forEventClass_andEventID_(
+            target, b"reopen:withReply:",
+            _four_char_code("aevt"), _four_char_code("rapp"),
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"[Mouser] Could not install the reopen handler: {exc}")
+        return False
+    _MACOS_REOPEN_TARGET = target
+    return True
+
+
+def _set_macos_status_item_hidden(hidden: bool) -> None:
+    """Hide or show the menu-bar icon. Kept for items created later, too."""
+    global _MACOS_STATUS_ITEM_HIDDEN
+    # Without a way back to the window the icon has to stay.
+    _MACOS_STATUS_ITEM_HIDDEN = bool(hidden) and _MACOS_REOPEN_TARGET is not None
+    if _MACOS_NATIVE_STATUS_ITEM is not None:
+        _MACOS_NATIVE_STATUS_ITEM.setVisible_(not _MACOS_STATUS_ITEM_HIDDEN)
 
 
 def _allow_macos_session_quit_if_requested(quit_filter) -> bool:
@@ -891,6 +935,8 @@ def _install_native_macos_status_item(qmenu, on_left_click):
 
     # Cache the item + target globally so PyObjC doesn't release them
     # while the app keeps running.
+    if _MACOS_STATUS_ITEM_HIDDEN:
+        status_item.setVisible_(False)
     _MACOS_NATIVE_STATUS_ITEM = status_item
     _MACOS_NATIVE_STATUS_TARGET = target
     # Publish retry parameters only once this native item is fully installed.
@@ -1185,6 +1231,15 @@ def main():
         not force_show
         and (start_hidden or bool(cfg_settings.get("start_minimized", False)))
     )
+    if (
+        sys.platform == "darwin"
+        and not start_hidden
+        and not running_as_macos_launch_agent()
+        and cfg_settings.get("hide_menu_bar_icon", False)
+    ):
+        # Opened by hand with no icon to click: a hidden window would look as
+        # if nothing happened.
+        launch_hidden = False
     if hid_backend:
         try:
             set_hid_backend_preference(hid_backend)
@@ -1474,6 +1529,7 @@ def main():
         app.quit()
 
     quit_action.triggered.connect(quit_app)
+    backend.quitRequested.connect(quit_app)
     tray_menu.addAction(quit_action)
 
     def _update_tray_texts():
@@ -1540,7 +1596,20 @@ def main():
             tray.setVisible(False)
             sync_tray_tooltip()
 
-    if launch_hidden and QSystemTrayIcon.isSystemTrayAvailable():
+        def sync_menu_bar_icon():
+            _set_macos_status_item_hidden(backend.hideMenuBarIcon)
+            if native_tray is None:
+                tray.setVisible(not _MACOS_STATUS_ITEM_HIDDEN)
+
+        def finish_menu_bar_setup():
+            # AppKit installs its own reopen handler when the loop starts.
+            _install_macos_reopen_handler(show_main_window)
+            sync_menu_bar_icon()
+
+        backend.settingsChanged.connect(sync_menu_bar_icon)
+        QTimer.singleShot(0, finish_menu_bar_setup)
+
+    if launch_hidden and not backend.hideMenuBarIcon and QSystemTrayIcon.isSystemTrayAvailable():
         _schedule_tray_minimized_notice(tray, locale_mgr)
 
     # ── Run ────────────────────────────────────────────────────
