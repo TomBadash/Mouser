@@ -365,7 +365,7 @@ class AppDetectorEventModeTests(unittest.TestCase):
         # dbus-fast is only installed on Linux.
         with patch.object(
             module._gnome_focus, "gnome_focus_watcher_supported", return_value=True
-        ), patch.dict(sys.modules, {"dbus_fast": SimpleNamespace()}):
+        ), patch.object(sys, "platform", "linux"), patch.dict(sys.modules, {"dbus_fast": SimpleNamespace()}):
             self.assertTrue(module._use_gnome_event_mode())
 
     def test_event_mode_not_eligible_on_gnome_x11(self):

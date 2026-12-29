@@ -102,6 +102,7 @@ class SupportedTests(unittest.TestCase):
             )
 
 
+@unittest.skipUnless(sys.platform == "linux", "Linux-only tests")
 class InstallDirTests(unittest.TestCase):
     def test_uses_xdg_data_home(self):
         with patch.dict(
@@ -250,6 +251,7 @@ class GetFocusAppTests(unittest.TestCase):
             self.assertIsNone(gnome_focus.focus_app_executable(_gnome_env()))
 
 
+@unittest.skipUnless(sys.platform == "linux", "Linux-only tests")
 class _GetFocusAppPayloadFromBusTests(unittest.IsolatedAsyncioTestCase):
     """Tests for the low-level ``_get_focus_app_payload_from_bus`` helper."""
 

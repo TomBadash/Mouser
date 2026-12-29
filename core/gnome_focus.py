@@ -328,12 +328,7 @@ def install_extension() -> bool:
             else:
                 os.remove(path)
         for name, src_file in install_files.items():
-            dest_file = os.path.join(install_dir, name)
-            shutil.copyfile(src_file, dest_file)
-            try:
-                os.chmod(dest_file, 0o644)
-            except OSError:
-                pass
+            shutil.copyfile(src_file, os.path.join(install_dir, name))
         return True
     except OSError:
         return False
