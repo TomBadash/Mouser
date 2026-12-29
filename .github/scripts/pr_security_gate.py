@@ -9,6 +9,10 @@ The result is a ``security-gate`` commit status on the exact head commit. The
 owner approves that commit by adding the ``security-approved`` label. Every new
 push removes the label, so code cannot be swapped in after the approval.
 
+Links to private Claude conversations are blocked too, in the title,
+description, branch name, commit messages and diff. The label does not override
+that: the link has to go, and the owner then approves again if needed.
+
 This is a tripwire for the reviewer, not a proof of safety: code can be written
 to avoid these patterns, so a green gate does not replace reading the diff.
 """
@@ -27,6 +31,9 @@ import urllib.request
 STATUS_CONTEXT = "security-gate"
 APPROVAL_LABEL = "security-approved"
 MAX_API_FILES = 3000
+MAX_API_COMMITS = 250
+APPROVED_PREFIX = "Owner approved this commit"
+PRIVATE_LINK_REASON = "link to a private Claude conversation"
 
 SENSITIVE_PATHS = (
     (r"\.github/", "GitHub workflows, rules or review ownership"),
@@ -87,6 +94,14 @@ KNOWN_URL = re.compile(r"https://github\.com/TomBadash/Mouser(?=[/#?\"'\s)>.,]|$
 URL = re.compile(r"\b(?:https?|ftp|wss?)://([^\s/\"'<>)\]]+)", re.I)
 HIDDEN_CHARS = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
 
+# The bare product page (claude.ai/code) names no conversation and is allowed.
+PRIVATE_LINK = re.compile(
+    r"\bclaude\.ai/(?:code|chat|share|projects?|cowork)/+\w"
+    r"|\b(?:session|cse|chan|cmsg)_[0-9][0-9A-Za-z]{19,}"
+    r"|\bClaude[-]Session\s*:",
+    re.I,
+)
+
 TEXT_DOCS = re.compile(r".*\.(md|txt)$", re.I)
 IMAGES = re.compile(r".*\.(png|jpe?g|webp|gif|ico|icns)$", re.I)
 
@@ -97,6 +112,7 @@ class Finding:
     line: int
     reason: str
     blocking: bool = True
+    approvable: bool = True
 
 
 def added_lines(patch: str):
@@ -113,9 +129,37 @@ def added_lines(patch: str):
             number += 1
 
 
+def private_link(where: str, line: int = 0) -> Finding:
+    # Never include the matched text: this report is public.
+    return Finding(where, line, PRIVATE_LINK_REASON, approvable=False)
+
+
+def scan_text(pull: dict, commits: list[dict]) -> list[Finding]:
+    """Look for private links in everything around the diff."""
+    findings = [
+        private_link(f"({where})")
+        for where, text in (
+            ("title", pull.get("title")),
+            ("description", pull.get("body")),
+            ("branch name", pull["head"].get("ref")),
+        )
+        if PRIVATE_LINK.search(text or "")
+    ]
+    findings += [
+        private_link(f"(commit {commit['sha'][:7]})")
+        for commit in commits
+        if PRIVATE_LINK.search(commit["commit"]["message"])
+    ]
+    if len(commits) != pull["commits"] or len(commits) >= MAX_API_COMMITS:
+        findings.append(Finding("(pull request)", 0, "too many commits to list completely"))
+    return findings
+
+
 def scan_file(entry: dict) -> list[Finding]:
     path = entry["filename"]
     findings = []
+    if PRIVATE_LINK.search(path):
+        findings.append(private_link("(file name)"))
     for name in {path, entry.get("previous_filename") or path}:
         for pattern, reason in SENSITIVE_PATHS:
             if re.match(pattern, name, re.I):
@@ -135,6 +179,8 @@ def scan_file(entry: dict) -> list[Finding]:
     in_tests = path.startswith("tests/")
     is_doc = bool(TEXT_DOCS.match(path))
     for number, text in added_lines(patch):
+        if PRIVATE_LINK.search(text):
+            findings.append(private_link(path, number))
         if HIDDEN_CHARS.search(text):
             findings.append(Finding(path, number, "invisible or direction-changing characters"))
         for pattern, reason in () if is_doc else CODE_PATTERNS:
@@ -156,13 +202,19 @@ def scan(files: list[dict], expected_count: int) -> list[Finding]:
     return findings
 
 
+def has_private_link(findings: list[Finding]) -> bool:
+    return any(not finding.approvable for finding in findings)
+
+
 def decide(findings: list[Finding], approved: bool) -> tuple[str, str]:
     blocking = [finding for finding in findings if finding.blocking]
     if not blocking:
         return "success", "No sensitive changes detected. Still read the diff."
+    if has_private_link(findings):
+        return "failure", "Remove the private Claude link. A label cannot approve this."
     paths = len({finding.path for finding in blocking})
     if approved:
-        return "success", f"Owner approved this commit ({paths} sensitive file(s))."
+        return "success", f"{APPROVED_PREFIX} ({paths} sensitive file(s))."
     return "failure", f"{paths} sensitive file(s). Owner must add '{APPROVAL_LABEL}'."
 
 
@@ -226,6 +278,27 @@ class GitHub:
                 break
         return result
 
+    def commits(self, number: int) -> list[dict]:
+        result: list[dict] = []
+        for page in range(1, 4):
+            batch = self.call("GET", f"/pulls/{number}/commits?per_page=100&page={page}")
+            result += batch
+            if len(batch) < 100:
+                break
+        return result
+
+    def already_approved(self, pull: dict) -> bool:
+        """The owner approved this exact commit and the label is still there."""
+        if not any(label["name"] == APPROVAL_LABEL for label in pull["labels"]):
+            return False
+        combined = self.call("GET", f"/commits/{pull['head']['sha']}/status?per_page=100")
+        return any(
+            status["context"] == STATUS_CONTEXT
+            and status["state"] == "success"
+            and (status["description"] or "").startswith(APPROVED_PREFIX)
+            for status in combined["statuses"]
+        )
+
     def remove_label(self, number: int) -> None:
         try:
             self.call("DELETE",
@@ -239,13 +312,16 @@ def publish(github: GitHub, number: int, head: str, approved: bool, run_url: str
     # The file list describes the current head. If a push landed after this
     # event, leave the verdict to that push's own run.
     files = github.files(number)
+    commits = github.commits(number)
     current = github.call("GET", f"/pulls/{number}")
     if current["head"]["sha"] != head:
         github.remove_label(number)
         print(f"#{number} moved on; a newer run will report.")
         return
 
-    findings = scan(files, current["changed_files"])
+    findings = scan(files, current["changed_files"]) + scan_text(current, commits)
+    if has_private_link(findings):
+        github.remove_label(number)
     state, description = decide(findings, approved)
     report = summary(findings, f"{state} (#{number})", description)
     print(report)
@@ -289,7 +365,12 @@ def main() -> int:
         return 0
 
     number = event["pull_request"]["number"]
-    approved = is_approval(event)
+    changes = event.get("changes") or {}
+    if event.get("action") == "edited" and "base" not in changes:
+        # Only the title or description changed: an approval of the code stands.
+        approved = github.already_approved(event["pull_request"])
+    else:
+        approved = is_approval(event)
     if not approved:
         github.remove_label(number)
     publish(github, number, event["pull_request"]["head"]["sha"], approved, run_url)
