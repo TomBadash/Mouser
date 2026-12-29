@@ -264,6 +264,33 @@ class MacOSZoomActionTests(unittest.TestCase):
         self.assertCountEqual(pressed, released)
         self.assertEqual(posted[-1][2], 0)
 
+    def test_released_modifiers_are_not_pressed_again(self):
+        """A new event still carries a modifier released just before it."""
+        module = self._reload_for_macos()
+        stale, posted = 0x40000 | 0x20000, []
+        quartz = MagicMock()
+        quartz.CGEventCreateKeyboardEvent.side_effect = (
+            lambda _source, vk, down: {"down": down, "flags": stale})
+        quartz.CGEventGetFlags.side_effect = lambda ev: ev["flags"]
+        quartz.CGEventSetFlags.side_effect = (
+            lambda ev, flags: ev.update(flags=flags))
+        quartz.CGEventPost.side_effect = lambda _tap, ev: posted.append(ev)
+        masks = {module.kVK_Shift: 0x20000, module.kVK_Control: 0x40000}
+        with (
+            patch.object(module, "Quartz", quartz, create=True),
+            patch.object(module, "_QUARTZ_OK", True),
+            patch.object(module, "_MOD_FLAGS", masks),
+        ):
+            for release in (
+                lambda: module.hold_modifiers("custom:ctrl+shift", False),
+                lambda: module.send_key_combo(
+                    [module.kVK_Control, module.kVK_Shift, 0x00], hold_ms=0),
+            ):
+                posted.clear()
+                release()
+                self.assertFalse(posted[-1]["down"])
+                self.assertEqual(posted[-1]["flags"], 0)
+
     def test_hotkey_that_cannot_be_built_presses_nothing(self):
         _, ok, posted = self._hotkey_events(0x40000, failing_vk=0x7B)
         self.assertFalse(ok)
@@ -458,6 +485,22 @@ class MouseButtonActionTests(unittest.TestCase):
                 key_simulator.is_mouse_button_action(action_id),
                 f"is_mouse_button_action({action_id!r}) should be True",
             )
+
+    def test_modifier_hold_presses_and_releases_in_reverse(self):
+        for action, expected in (
+                ("custom:ctrl", True), ("custom:super+ctrl", True),
+                ("custom:ctrl+c", False), ("custom:", False),
+                ("alt_tab", False), (None, False)):
+            with self.subTest(action):
+                self.assertEqual(key_simulator.is_modifier_hold(action), expected)
+        sent = []
+        with patch.object(key_simulator, "send_key_state",
+                          lambda keys, down: sent.append((list(keys), down))):
+            key_simulator.hold_modifiers("custom:ctrl+shift", True)
+            key_simulator.hold_modifiers("custom:ctrl+shift", False)
+        self.assertEqual([down for _, down in sent], [True, False])
+        self.assertEqual(sent[0][0], sent[1][0][::-1])
+        self.assertEqual(len(sent[0][0]), 2)
 
     def test_is_mouse_button_action_returns_false_for_non_mouse_actions(self):
         self.assertFalse(key_simulator.is_mouse_button_action("alt_tab"))

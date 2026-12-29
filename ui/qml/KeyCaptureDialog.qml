@@ -26,6 +26,8 @@ Rectangle {
     property string _warning: ""
     property string _pending: ""
     property int _lastModifiers: 0
+    // Most modifiers held together since the last time none were.
+    property string _heldModifiers: ""
     // False between a finished capture and the release of every held key, so
     // the "Ctrl + …" hint does not cover the shortcut just recorded.
     property bool _hintArmed: true
@@ -63,6 +65,7 @@ Rectangle {
         recording = true
         _pending = ""
         _lastModifiers = 0
+        _heldModifiers = ""
         _hintArmed = true
         backend.beginShortcutCapture()
         shortcutField.forceActiveFocus()
@@ -74,6 +77,7 @@ Rectangle {
     function stopRecording() {
         _pending = ""
         _lastModifiers = 0
+        _heldModifiers = ""
         backend.endShortcutCapture()
     }
 
@@ -116,9 +120,11 @@ Rectangle {
         _valid = true
         _canonical = canonical
         _preview = "\u2714 " + labels.join(" + ")
-        _warning = backend.isReservedCustomShortcut(canonical)
-                   ? s["key_capture.reserved_warning"]
-                   : ""
+        _warning = backend.isModifierOnlyShortcut(canonical)
+                   ? s["key_capture.hold_hint"]
+                   : backend.isReservedCustomShortcut(canonical)
+                     ? s["key_capture.reserved_warning"]
+                     : ""
     }
 
     function _canonicalKeyName(name) {
@@ -174,8 +180,14 @@ Rectangle {
         _lastModifiers = modifiers
         var held = backend.shortcutComboFromCaptureEvent(0, modifiers, "")
         if (!held) {
+            var modifiersOnly = _hintArmed ? _heldModifiers : ""
             _hintArmed = true
             _pending = ""
+            _heldModifiers = ""
+            if (modifiersOnly) {
+                shortcutField.text = modifiersOnly
+                _validate(modifiersOnly)
+            }
             return
         }
         if (!_hintArmed) {
@@ -183,6 +195,8 @@ Rectangle {
             return
         }
         var parts = held.split("+")
+        if (parts.length >= _heldModifiers.split("+").length)
+            _heldModifiers = held
         var labels = []
         for (var i = 0; i < parts.length; i++)
             labels.push(dialog._displayKeyName(parts[i]))
@@ -207,6 +221,7 @@ Rectangle {
             return
         }
         dialog._hintArmed = false
+        dialog._heldModifiers = ""
         dialog._pending = ""
         shortcutField.text = combo
         dialog._validate(combo)
@@ -337,6 +352,8 @@ Rectangle {
 
             Text {
                 text: s["key_capture.valid_keys"]
+                width: parent.width
+                wrapMode: Text.WordWrap
                 font { family: uiState.fontFamily; pixelSize: 10 }
                 color: dialog.theme.textDim
                 lineHeight: 1.4

@@ -15,6 +15,8 @@ class MouseHookLike(Protocol):
     shift_wheel_hscroll: bool
     divert_mode_shift: bool
     divert_dpi_switch: bool
+    # A HID++ button is mapped to an action that lasts as long as it is held.
+    long_holds: bool
     # When True, the connected Logitech device is performing scroll
     # inversion at the firmware level (HID++ 0x2121 / 0x2150). The OS-layer
     # inversion path must be skipped to avoid double flipping.

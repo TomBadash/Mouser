@@ -43,6 +43,7 @@ from core.logi_devices import (
 from core.key_simulator import (
     ACTIONS,
     custom_action_label,
+    is_modifier_hold,
     normalize_captured_shortcut_parts,
     valid_custom_key_names,
 )
@@ -2129,7 +2130,7 @@ class Backend(QObject):
         try:
             return canonical_shortcut_text(
                 text,
-                allow_modifier_only=False,
+                allow_modifier_only=True,
                 platform_name=sys.platform,
             )
         except ShortcutParseError:
@@ -2140,7 +2141,7 @@ class Backend(QObject):
         try:
             canonical_shortcut_text(
                 text,
-                allow_modifier_only=False,
+                allow_modifier_only=True,
                 platform_name=sys.platform,
             )
         except ShortcutParseError as exc:
@@ -2153,9 +2154,13 @@ class Backend(QObject):
     @Slot(str, result=bool)
     def isReservedCustomShortcut(self, text):
         try:
-            return is_reserved_risky_shortcut(text, allow_modifier_only=False)
+            return is_reserved_risky_shortcut(text, allow_modifier_only=True)
         except ShortcutParseError:
             return False
+
+    @Slot(str, result=bool)
+    def isModifierOnlyShortcut(self, text):
+        return is_modifier_hold("custom:" + (text or ""))
 
     @Slot(str, result=str)
     def displayShortcutKeyName(self, name):

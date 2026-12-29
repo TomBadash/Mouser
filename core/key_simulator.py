@@ -148,6 +148,29 @@ def _parse_custom_combo(action_id, key_name_to_code):
     return codes
 
 
+def is_modifier_hold(action_id):
+    """True for a shortcut of modifiers alone, such as 'custom:ctrl+shift'.
+
+    Pressing one and letting go at once does nothing useful, so it stays down
+    for as long as the button does.
+    """
+    if not isinstance(action_id, str) or not action_id.startswith("custom:"):
+        return False
+    try:
+        parts = key_registry.parse_shortcut_text(
+            action_id[7:], allow_modifier_only=True)
+    except key_registry.ShortcutParseError:
+        return False
+    return bool(parts) and all(part in key_registry.MODIFIER_ORDER for part in parts)
+
+
+def hold_modifiers(action_id, down):
+    """Press or release the modifiers of an is_modifier_hold() action."""
+    keys = _parse_custom_combo(action_id, _KEY_NAME_TO_CODE)
+    if keys:
+        send_key_state(keys if down else keys[::-1], down)
+
+
 # ==================================================================
 # Windows implementation
 # ==================================================================
@@ -396,6 +419,13 @@ if sys.platform == "win32":
             inputs.append(_make_key_input(vk, flags))
         arr = (INPUT * len(inputs))(*inputs)
         SendInput(len(inputs), arr, sizeof(INPUT))
+
+    def send_key_state(keys, down):
+        for vk in keys:
+            flags = KEYEVENTF_EXTENDEDKEY if _is_extended(vk) else 0
+            if not down:
+                flags |= KEYEVENTF_KEYUP
+            SendInput(1, (INPUT * 1)(_make_key_input(vk, flags)), sizeof(INPUT))
 
     def send_key_press(vk):
         send_key_combo([vk])
@@ -906,6 +936,18 @@ elif sys.platform == "darwin":
         kVK_Control: Quartz.kCGEventFlagMaskControl if _QUARTZ_OK else 0,
     }
 
+    def _post_key_releases(keys):
+        """Release keys in order. An event starts out with the modifiers that
+        are down right now, which can still include one released a moment ago
+        and would press it again, so take those out."""
+        released = 0
+        for k in keys:
+            ev = Quartz.CGEventCreateKeyboardEvent(None, k, False)
+            released |= _MOD_FLAGS.get(k, 0)
+            if released:
+                Quartz.CGEventSetFlags(ev, Quartz.CGEventGetFlags(ev) & ~released)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+
     @_autoreleased
     def send_key_combo(keys, hold_ms=50):
         """Press and release a combination of CGKeyCodes."""
@@ -927,8 +969,20 @@ elif sys.platform == "darwin":
             time.sleep(hold_ms / 1000.0)
 
         # Release in reverse
-        for k in reversed(keys):
-            ev = Quartz.CGEventCreateKeyboardEvent(None, k, False)
+        _post_key_releases(reversed(keys))
+
+    @_autoreleased
+    def send_key_state(keys, down):
+        if not _QUARTZ_OK:
+            return
+        if not down:
+            _post_key_releases(keys)
+            return
+        flags = 0
+        for k in keys:
+            ev = Quartz.CGEventCreateKeyboardEvent(None, k, True)
+            flags |= _MOD_FLAGS.get(k, 0)
+            Quartz.CGEventSetFlags(ev, Quartz.CGEventGetFlags(ev) | flags)
             Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
 
     def send_key_press(vk):
@@ -1550,6 +1604,14 @@ elif sys.platform == "linux":
             kbd.write(EV_KEY, key, 0)
             kbd.syn()
 
+    def send_key_state(keys, down):
+        kbd = _get_virtual_kbd()
+        if not kbd:
+            return
+        for key in keys:
+            kbd.write(EV_KEY, key, 1 if down else 0)
+            kbd.syn()
+
     def send_key_press(vk):
         send_key_combo([vk])
 
@@ -1873,6 +1935,7 @@ else:
 
     def inject_scroll(flags, delta): pass
     def send_key_combo(keys, hold_ms=50): pass
+    def send_key_state(keys, down): pass
     def send_key_press(vk): pass
     def execute_action(action_id): pass
     def inject_mouse_down(action_id): pass
