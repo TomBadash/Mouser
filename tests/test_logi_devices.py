@@ -344,7 +344,7 @@ class LogiDeviceRegistryTests(unittest.TestCase):
                 self.assertEqual(info.display_name, "M720 Triathlon Multi-Device Mouse")
                 self.assertEqual(info.ui_layout, "m720_triathlon")
                 self.assertEqual(
-                    info.image_asset, "logitech-mice/m720_triathlon/mouse.svg"
+                    info.image_asset, "logitech-mice/m720_triathlon/mouse.png"
                 )
                 self.assertEqual(info.supported_buttons, M720_BUTTONS)
 

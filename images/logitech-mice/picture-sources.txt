@@ -1,9 +1,5 @@
 Picture sources
 
-m750/mouse.png
-  Original drawing by Mouser contributors, 2026, rendered from m750/mouse.svg.
-  Licensed under the repository MIT License.
-
-ergo_m575, g502, lift, m650, mx_ergo
+ergo_m575, g502, lift, m650, m720_triathlon, m750, mx_ergo
   Logitech product pictures with the background removed. Copyright Logitech.
   They are not covered by the repository MIT License.
