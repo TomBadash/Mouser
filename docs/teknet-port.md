@@ -44,12 +44,12 @@ Logitech-only.
 ```python
 @dataclass(frozen=True)
 class DeviceProfile:
-    key: str                      # "tecknet_6button"
-    display_name: str             # "Tecknet 6-Button Mouse"
+    key: str                      # "tecknet_ms029"
+    display_name: str             # "Tecknet MS029 Mouse"
     vendor_ids: tuple[int, ...]   # (0x25A7,)
     product_ids: tuple[int, ...]  # (0xFAA0, 0x2510 .. 0x2580)
     name_patterns: tuple[str, ...]  # ("tecknet", "tk-ms0") — matched against product string
-    buttons: tuple[str, ...]      # ("middle", "xbutton1", "xbutton2", "dpi_switch")
+    buttons: tuple[str, ...]      # ("middle", "xbutton1", "xbutton2")
     ui_layout: str                # layout key in core/device_layouts.py
     hidpp: bool = False           # speaks HID++ (Logitech vendor page)
     supports_gesture: bool = False
@@ -59,11 +59,26 @@ class DeviceProfile:
     dpi_max: int = 8000
 ```
 
-* `DEVICE_PROFILES`: starts with `tecknet_6button`
+* `DEVICE_PROFILES`: starts with `tecknet_ms029`
   (VID `0x25A7` BEKEN, PIDs `0xFAA0`, `0x2510`–`0x2580`, name patterns
   `tecknet`, `tk-ms0`), `hidpp=False`, `supports_dpi=False`,
   `supports_gesture=False`, `supports_battery=False`,
-  buttons `middle`/`xbutton1`/`xbutton2`/`dpi_switch`.
+  buttons `middle`/`xbutton1`/`xbutton2`, `dpi_max=4800`.
+
+  Verified on a real TK-MS029 (HID report descriptor + live input reports):
+  the mouse exposes **five** button bits and one AC Pan usage.
+
+  | control | HID |
+  |---|---|
+  | left / right | buttons 1 / 2 |
+  | wheel click | button 3 |
+  | rocker under the wheel, lower half | button 4 (`xbutton1`) |
+  | rocker under the wheel, upper half | button 5 (`xbutton2`) |
+  | side scroll wheel | AC Pan (horizontal scroll, not a button) |
+
+  So there is no sixth button event: the mouse's six DPI levels are changed on
+  the device and never reported to the host, which is why `dpi_switch` is **not**
+  part of the profile.
 * `GENERIC_MOUSE_PROFILE`: fallback for "any other mouse the user explicitly
   assigned a layout to" — vendor agnostic, `buttons = GENERIC_BUTTONS`
   (`middle`, `xbutton1`, `xbutton2`), `ui_layout = "generic_mouse_buttons"`.
@@ -120,18 +135,26 @@ rewritten. `device_profiles` only answers "do we know this non-HID++ mouse?".
 * `_setup_hooks()` is mapping-driven, not device-driven, so it needs no
   behavioural change; `device_buttons` already gates gesture owners.
 
-### 5. `core/device_layouts.py` — generic interactive layout
+### 5. `core/device_layouts.py` — interactive layouts
 
-Add `generic_mouse_buttons` (interactive, `manual_selectable: True`) with
-hotspots for `middle`, `xbutton1`, `xbutton2`, `dpi_switch` on
-`icons/mouse-simple.svg`. This is the generic win: any unknown mouse whose user
-picks this layout (or a profiled mouse with no dedicated drawing) gets a
-clickable diagram. Existing `generic_mouse` stays as the non-interactive
-fallback.
+* `tecknet_ms029` — the Tecknet's own layout: the top-down photo of the mouse
+  (`images/tecknet-mice/ms029/mouse.png`, cropped to the body) with hotspots for
+  the wheel click and the two halves of the rocker under the wheel, measured on
+  that photo. The rocker halves are only ~18 px apart, so those hotspots carry a
+  `dotScale < 1`; `ui/qml/HotspotDot.qml` honours the optional `dotScale`
+  (default `1.0`, so existing layouts render exactly as before). The side scroll
+  wheel is horizontal scroll, so it gets no hotspot.
+* `generic_mouse_buttons` — the generic fallback (interactive,
+  `manual_selectable: True`) with hotspots for `middle`, `xbutton1`, `xbutton2`
+  and an optional `dpi_switch` on `icons/mouse-simple.svg`, for any mouse the
+  user assigns it to by hand. Existing `generic_mouse` stays as the
+  non-interactive fallback.
 
 ### 6. Extra OS buttons (`dpi_switch`) — platform hooks
 
 The DPI button of a non-HID++ mouse arrives as a plain OS button number.
+(No shipped profile needs this today -- the TK-MS029 rocker is buttons 4/5 --
+but the machinery stays available for mice that do report a sixth button.)
 
 * `core/mouse_hook_macos.py`: extend the `OtherMouseDown/Up` dispatch with a
   table `_EXTRA_BTN_EVENTS` for buttons ≥ 5 → `dpi_switch_down/up` when the

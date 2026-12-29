@@ -19,7 +19,8 @@ Design rules (see docs/teknet-port.md):
   answers questions about non-HID++ mice.
 * Profiles never claim a button the mouse cannot send.  A profile with
   ``supports_dpi=False`` gets no software DPI control even if it has a DPI
-  button (its DPI button is a plain OS button -> ``dpi_switch`` key).
+  rocker (the rocker halves are then plain OS buttons, so they are listed as
+  ``xbutton1``/``xbutton2`` and reported through the ordinary mouse hook).
 * Matching is conservative: exact vendor + product id first, then vendor +
   name pattern.  Name alone never matches across vendors, so an unrelated
   device that happens to share a word is never hijacked.
@@ -93,17 +94,33 @@ def _normalize_name(value) -> str:
     return " ".join(str(value).strip().lower().replace("_", " ").split())
 
 
-TECKNET_BUTTONS = ("middle", "xbutton1", "xbutton2", "dpi_switch")
+TECKNET_BUTTONS = ("middle", "xbutton1", "xbutton2")
 
-TECKNET_6BUTTON_PROFILE = DeviceProfile(
-    key="tecknet_6button",
-    display_name="Tecknet 6-Button Mouse",
-    # 0x25A7 is BEKEN, the OEM behind Tecknet TK-MS029 and similar mice.
+# Tecknet TK-MS029 (BEKEN radio, verified on hardware).  Its HID report
+# descriptor exposes exactly five button bits and one AC Pan usage:
+#
+#   button 1 = left, 2 = right, 3 = wheel click,
+#   button 4 = lower half of the rocker under the wheel,
+#   button 5 = upper half of the same rocker,
+#   AC Pan   = the side scroll wheel (horizontal scroll, no button).
+#
+# So the rocker is two ordinary OS buttons (xbutton1/xbutton2) and there is
+# no sixth button event: the mouse's DPI levels are changed on the device, not
+# reported to the host.  The profile claims just the three buttons every plain
+# HID mouse has, which keeps it honest for the whole Tecknet family matched by
+# vendor + product id or vendor + name pattern.
+TECKNET_MS029_PROFILE = DeviceProfile(
+    key="tecknet_ms029",
+    display_name="Tecknet MS029 Mouse",
+    # 0x25A7 is BEKEN, the OEM radio behind Tecknet TK-MS029 and similar mice.
     vendor_ids=(0x25A7,),
     product_ids=(0xFAA0, 0x2510, 0x2520, 0x2530, 0x2540, 0x2550, 0x2560, 0x2570, 0x2580),
     name_patterns=("tecknet", "tk-ms0"),
     buttons=TECKNET_BUTTONS,
-    ui_layout="generic_mouse_buttons",
+    ui_layout="tecknet_ms029",
+    # Six on-device DPI levels up to 4800; the sensor is set on the mouse, so
+    # these values are metadata only (supports_dpi stays False).
+    dpi_max=4800,
 )
 
 # Fallback profile: any mouse the user explicitly assigns a layout to.  It
@@ -119,7 +136,7 @@ GENERIC_MOUSE_PROFILE = DeviceProfile(
     ui_layout="generic_mouse_buttons",
 )
 
-DEVICE_PROFILES: tuple[DeviceProfile, ...] = (TECKNET_6BUTTON_PROFILE,)
+DEVICE_PROFILES: tuple[DeviceProfile, ...] = (TECKNET_MS029_PROFILE,)
 
 
 def iter_device_profiles():

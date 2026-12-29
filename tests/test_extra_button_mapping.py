@@ -1,10 +1,14 @@
 """Extra OS buttons reused as config buttons (docs/teknet-port.md §6).
 
-A mouse whose DPI button shows up as a plain OS button has no HID++ control
-to remap, so its button number/code is mapped onto an existing config button
-key (``dpi_switch``). The mapping only applies while the connected device
-advertises that button, so the same number on any other mouse stays a
-pass-through.
+A mouse that reports more than the three standard buttons as plain OS buttons
+has no HID++ control to remap, so its button number/code is mapped onto an
+existing config button key (``dpi_switch``). The mapping only applies while the
+connected device advertises that button, so the same number on any other mouse
+stays a pass-through.
+
+No shipped profile claims ``dpi_switch`` today (the Tecknet TK-MS029 rocker is
+buttons 4/5, verified on hardware), so the tests build a synthetic profile to
+exercise the machinery.
 """
 
 import importlib
@@ -18,19 +22,40 @@ from unittest.mock import MagicMock, patch
 import core
 from core.device_profiles import (
     GENERIC_MOUSE_PROFILE,
-    TECKNET_6BUTTON_PROFILE,
+    TECKNET_MS029_PROFILE,
+    DeviceProfile,
     profile_to_device_info,
 )
 from core.mouse_hook_base import BaseMouseHook, extra_button_event
 from core.mouse_hook_types import MouseEvent
 
+# Synthetic six-button profile: stands in for hardware that really does report
+# a sixth OS button (no Tecknet model is known to).
+EXTRA_BUTTON_PROFILE = DeviceProfile(
+    key="test_extra_button_mouse",
+    display_name="Test 6-button mouse",
+    vendor_ids=(0x25A7,),
+    product_ids=(0xBEEF,),
+    buttons=("middle", "xbutton1", "xbutton2", "dpi_switch"),
+    ui_layout="generic_mouse_buttons",
+)
+
 
 def _tecknet_device():
     return profile_to_device_info(
-        TECKNET_6BUTTON_PROFILE,
+        TECKNET_MS029_PROFILE,
         vendor_id=0x25A7,
         product_id=0xFAA0,
         product_name="Tecknet TK-MS029",
+    )
+
+
+def _extra_button_device():
+    return profile_to_device_info(
+        EXTRA_BUTTON_PROFILE,
+        vendor_id=0x25A7,
+        product_id=0xBEEF,
+        product_name="Test 6-button mouse",
     )
 
 
@@ -64,8 +89,16 @@ class HookDeviceButtonTests(unittest.TestCase):
 
         self.assertFalse(hook.device_supports_button("dpi_switch"))
 
-        hook._connected_device = _tecknet_device()
+        hook._connected_device = _extra_button_device()
         self.assertTrue(hook.device_supports_button("dpi_switch"))
+
+    def test_tecknet_does_not_claim_a_sixth_button(self):
+        # The TK-MS029 report descriptor has five button bits only.
+        hook = BaseMouseHook()
+        hook._connected_device = _tecknet_device()
+
+        self.assertFalse(hook.device_supports_button("dpi_switch"))
+        self.assertTrue(hook.device_supports_button("xbutton1"))
 
     def test_generic_device_does_not_claim_a_dpi_button(self):
         # The generic fallback only claims the three buttons every mouse has.
@@ -149,8 +182,8 @@ class MacOSOtherButtonEventTests(_MacOSModuleMixin, unittest.TestCase):
         self.quartz.CGEventGetIntegerValueField.return_value = 5
         return hook
 
-    def test_tap_dispatches_button_5_as_dpi_switch_for_a_tecknet(self):
-        hook = self._hooked(_tecknet_device())
+    def test_tap_dispatches_button_5_as_dpi_switch_for_a_sixth_button_mouse(self):
+        hook = self._hooked(_extra_button_device())
         cg_event = MagicMock(name="cg_event")
 
         result = hook._event_tap_callback(
@@ -164,7 +197,7 @@ class MacOSOtherButtonEventTests(_MacOSModuleMixin, unittest.TestCase):
         self.assertEqual(event.event_type, MouseEvent.DPI_SWITCH_DOWN)
 
     def test_tap_swallows_button_5_when_dpi_switch_is_mapped(self):
-        hook = self._hooked(_tecknet_device(), block_dpi=True)
+        hook = self._hooked(_extra_button_device(), block_dpi=True)
         cg_event = MagicMock(name="cg_event")
 
         result = hook._event_tap_callback(
@@ -203,8 +236,8 @@ class LinuxExtraButtonTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.hook = mouse_hook_linux.MouseHook()
 
-    def test_extra_button_maps_to_dpi_switch_for_a_tecknet(self):
-        self.hook._connected_device = _tecknet_device()
+    def test_extra_button_maps_to_dpi_switch_for_a_sixth_button_mouse(self):
+        self.hook._connected_device = _extra_button_device()
 
         down = self.hook._extra_button_event(self._BTN_TASK, 1)
         up = self.hook._extra_button_event(self._BTN_TASK, 0)
@@ -218,7 +251,7 @@ class LinuxExtraButtonTests(unittest.TestCase):
         self.assertIsNone(self.hook._extra_button_event(self._BTN_TASK, 1))
 
     def test_key_repeat_and_unmapped_codes_produce_no_event(self):
-        self.hook._connected_device = _tecknet_device()
+        self.hook._connected_device = _extra_button_device()
 
         self.assertIsNone(self.hook._extra_button_event(self._BTN_TASK, 2))
         self.assertIsNone(self.hook._extra_button_event(0x999, 1))
@@ -233,8 +266,10 @@ class LinuxExtraButtonTests(unittest.TestCase):
 
         device = self.hook._build_evdev_connected_device(dev)
 
-        self.assertEqual(device.key, "tecknet_6button")
-        self.assertIn("dpi_switch", device.supported_buttons)
+        self.assertEqual(device.key, "tecknet_ms029")
+        self.assertEqual(
+            device.supported_buttons, ("middle", "xbutton1", "xbutton2")
+        )
         self.assertEqual(device.source, "evdev")
 
     def test_logitech_evdev_device_still_uses_the_logitech_catalog(self):
@@ -245,7 +280,7 @@ class LinuxExtraButtonTests(unittest.TestCase):
 
         device = self.hook._build_evdev_connected_device(dev)
 
-        self.assertNotEqual(device.key, "tecknet_6button")
+        self.assertNotEqual(device.key, "tecknet_ms029")
 
 
 if __name__ == "__main__":

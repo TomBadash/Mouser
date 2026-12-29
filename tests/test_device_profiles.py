@@ -6,7 +6,7 @@ from core.config import BUTTON_NAMES, BUTTON_TO_EVENTS
 from core.device_profiles import (
     DEVICE_PROFILES,
     GENERIC_MOUSE_PROFILE,
-    TECKNET_6BUTTON_PROFILE,
+    TECKNET_MS029_PROFILE,
     iter_device_profiles,
     profile_to_device_info,
     resolve_device_profile,
@@ -20,8 +20,8 @@ class DeviceProfileRegistryTests(unittest.TestCase):
                 profile = resolve_device_profile(
                     vendor_id=0x25A7, product_id=pid, product_name="USB Gaming Mouse"
                 )
-                self.assertIs(profile, TECKNET_6BUTTON_PROFILE)
-                self.assertEqual(profile.key, "tecknet_6button")
+                self.assertIs(profile, TECKNET_MS029_PROFILE)
+                self.assertEqual(profile.key, "tecknet_ms029")
 
     def test_tecknet_is_profiled_by_vendor_and_name_when_pid_unknown(self):
         for name in ("Tecknet TK-MS029", "tecknet optical mouse", "TK-MS029"):
@@ -29,7 +29,7 @@ class DeviceProfileRegistryTests(unittest.TestCase):
                 profile = resolve_device_profile(
                     vendor_id=0x25A7, product_id=0x9999, product_name=name
                 )
-                self.assertIs(profile, TECKNET_6BUTTON_PROFILE)
+                self.assertIs(profile, TECKNET_MS029_PROFILE)
 
     def test_name_alone_never_matches_across_vendors(self):
         # Same product string, different vendor -> not our device.
@@ -65,11 +65,23 @@ class DeviceProfileRegistryTests(unittest.TestCase):
                     self.assertIn(button, BUTTON_TO_EVENTS)
 
     def test_tecknet_claims_no_hidpp_only_capability(self):
-        self.assertFalse(TECKNET_6BUTTON_PROFILE.hidpp)
-        self.assertFalse(TECKNET_6BUTTON_PROFILE.supports_gesture)
-        self.assertFalse(TECKNET_6BUTTON_PROFILE.supports_dpi)
-        self.assertFalse(TECKNET_6BUTTON_PROFILE.supports_battery)
-        self.assertNotIn("gesture", TECKNET_6BUTTON_PROFILE.buttons)
+        self.assertFalse(TECKNET_MS029_PROFILE.hidpp)
+        self.assertFalse(TECKNET_MS029_PROFILE.supports_gesture)
+        self.assertFalse(TECKNET_MS029_PROFILE.supports_dpi)
+        self.assertFalse(TECKNET_MS029_PROFILE.supports_battery)
+        self.assertNotIn("gesture", TECKNET_MS029_PROFILE.buttons)
+
+    def test_tecknet_profile_advertises_only_buttons_the_mouse_sends(self):
+        # Verified against the TK-MS029 report descriptor: 5 button bits, where
+        # the two halves of the DPI rocker are buttons 4 and 5 (xbutton1/2).
+        # There is no sixth button event, so dpi_switch must not be claimed.
+        self.assertEqual(
+            TECKNET_MS029_PROFILE.buttons,
+            ("middle", "xbutton1", "xbutton2"),
+        )
+        self.assertNotIn("dpi_switch", TECKNET_MS029_PROFILE.buttons)
+        self.assertEqual(TECKNET_MS029_PROFILE.dpi_max, 4800)
+        self.assertEqual(TECKNET_MS029_PROFILE.ui_layout, "tecknet_ms029")
 
     def test_generic_profile_claims_only_universal_buttons(self):
         self.assertEqual(
@@ -82,24 +94,24 @@ class DeviceProfileRegistryTests(unittest.TestCase):
 class ProfileToDeviceInfoTests(unittest.TestCase):
     def test_device_info_shape_matches_engine_expectations(self):
         info = profile_to_device_info(
-            TECKNET_6BUTTON_PROFILE,
+            TECKNET_MS029_PROFILE,
             vendor_id=0x25A7,
             product_id=0xFAA0,
             product_name="Tecknet TK-MS029",
             transport="USB",
         )
-        self.assertEqual(info.key, "tecknet_6button")
-        self.assertEqual(info.display_name, "Tecknet 6-Button Mouse")
+        self.assertEqual(info.key, "tecknet_ms029")
+        self.assertEqual(info.display_name, "Tecknet MS029 Mouse")
         self.assertEqual(info.product_id, 0xFAA0)
         self.assertEqual(info.transport, "USB")
-        self.assertEqual(info.ui_layout, "generic_mouse_buttons")
+        self.assertEqual(info.ui_layout, "tecknet_ms029")
         self.assertEqual(
             info.supported_buttons,
-            ("middle", "xbutton1", "xbutton2", "dpi_switch"),
+            ("middle", "xbutton1", "xbutton2"),
         )
 
     def test_device_info_has_no_hidpp_capabilities(self):
-        info = profile_to_device_info(TECKNET_6BUTTON_PROFILE, product_id=0xFAA0)
+        info = profile_to_device_info(TECKNET_MS029_PROFILE, product_id=0xFAA0)
         self.assertEqual(info.gesture_cids, ())
         self.assertFalse(info.has_hires_wheel)
         self.assertFalse(info.has_thumbwheel)
@@ -108,8 +120,8 @@ class ProfileToDeviceInfoTests(unittest.TestCase):
         self.assertFalse(info.capability_inventory.has_reprog_controls)
 
     def test_device_info_falls_back_to_profile_name_when_product_string_missing(self):
-        info = profile_to_device_info(TECKNET_6BUTTON_PROFILE, product_id=0xFAA0)
-        self.assertEqual(info.product_name, TECKNET_6BUTTON_PROFILE.display_name)
+        info = profile_to_device_info(TECKNET_MS029_PROFILE, product_id=0xFAA0)
+        self.assertEqual(info.product_name, TECKNET_MS029_PROFILE.display_name)
 
 
 class LinuxEvdevVendorGateTests(unittest.TestCase):

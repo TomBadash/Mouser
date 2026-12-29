@@ -16,7 +16,7 @@ from core.config import DEFAULT_CONFIG
 from core.device_presence import HidDeviceRef
 from core.device_profiles import (
     GENERIC_MOUSE_PROFILE,
-    TECKNET_6BUTTON_PROFILE,
+    TECKNET_MS029_PROFILE,
     profile_to_device_info,
 )
 from core.mouse_hook_base import BaseMouseHook
@@ -53,7 +53,7 @@ class HookPresenceTests(unittest.TestCase):
         hook = BaseMouseHook()
         events = []
         hook.set_connection_change_callback(events.append)
-        hook._on_profile_device_present(TECKNET_6BUTTON_PROFILE, _tecknet_ref())
+        hook._on_profile_device_present(TECKNET_MS029_PROFILE, _tecknet_ref())
         return hook, events
 
     def test_profile_device_becomes_the_connected_device(self):
@@ -61,11 +61,11 @@ class HookPresenceTests(unittest.TestCase):
 
         self.assertEqual(events, [True])
         self.assertIsNotNone(hook.connected_device)
-        self.assertEqual(hook.connected_device.key, "tecknet_6button")
-        self.assertEqual(hook.connected_device.display_name, "Tecknet 6-Button Mouse")
+        self.assertEqual(hook.connected_device.key, "tecknet_ms029")
+        self.assertEqual(hook.connected_device.display_name, "Tecknet MS029 Mouse")
         self.assertEqual(
             hook.connected_device.supported_buttons,
-            ("middle", "xbutton1", "xbutton2", "dpi_switch"),
+            ("middle", "xbutton1", "xbutton2"),
         )
 
     def test_profile_device_makes_the_hook_intercept_events(self):
@@ -105,12 +105,12 @@ class HookPresenceTests(unittest.TestCase):
 
         # Still attached: a plain HID mouse keeps the app connected.
         self.assertTrue(hook.device_connected)
-        self.assertEqual(hook.connected_device.key, "tecknet_6button")
+        self.assertEqual(hook.connected_device.key, "tecknet_ms029")
 
     def test_profile_device_gone_disconnects_when_no_hidpp_device(self):
         hook, events = self._hook_with_tecknet_present()
 
-        hook._on_profile_device_gone(TECKNET_6BUTTON_PROFILE, _tecknet_ref())
+        hook._on_profile_device_gone(TECKNET_MS029_PROFILE, _tecknet_ref())
 
         self.assertEqual(events, [True, False])
         self.assertIsNone(hook.connected_device)
@@ -122,7 +122,7 @@ class HookPresenceTests(unittest.TestCase):
         hook._hid_gesture = SimpleNamespace(connected_device=hid_device)
         hook._on_hid_connect()
 
-        hook._on_profile_device_gone(TECKNET_6BUTTON_PROFILE, _tecknet_ref())
+        hook._on_profile_device_gone(TECKNET_MS029_PROFILE, _tecknet_ref())
 
         self.assertTrue(hook.device_connected)
         self.assertIs(hook.connected_device, hid_device)
@@ -245,7 +245,7 @@ class EnginePlainHidDeviceTests(unittest.TestCase):
 
     def _connect_plain_hid(self, engine):
         device = profile_to_device_info(
-            TECKNET_6BUTTON_PROFILE,
+            TECKNET_MS029_PROFILE,
             vendor_id=0x25A7,
             product_id=0xFAA0,
             product_name="Tecknet TK-MS029",
@@ -268,7 +268,7 @@ class EnginePlainHidDeviceTests(unittest.TestCase):
         self.assertEqual(seen[-1], True)
         self.assertTrue(engine.device_connected)
         self.assertFalse(engine.hid_features_ready)
-        self.assertEqual(engine.connected_device.key, "tecknet_6button")
+        self.assertEqual(engine.connected_device.key, "tecknet_ms029")
 
     def test_set_dpi_stores_setting_without_waiting_on_hidpp(self):
         engine = self._make_engine()
@@ -355,7 +355,7 @@ class BackendPlainHidDeviceTests(unittest.TestCase):
 
     def test_plain_hid_device_shows_as_connected_with_its_layout(self):
         device = profile_to_device_info(
-            TECKNET_6BUTTON_PROFILE,
+            TECKNET_MS029_PROFILE,
             vendor_id=0x25A7,
             product_id=0xFAA0,
             product_name="Tecknet TK-MS029",
@@ -365,20 +365,43 @@ class BackendPlainHidDeviceTests(unittest.TestCase):
         backend._handleConnectionChange(True)
 
         self.assertTrue(backend.mouseConnected)
-        self.assertEqual(backend.deviceDisplayName, "Tecknet 6-Button Mouse")
-        self.assertEqual(backend.connectedDeviceKey, "tecknet_6button")
-        self.assertEqual(backend.effectiveDeviceLayoutKey, "generic_mouse_buttons")
+        self.assertEqual(backend.deviceDisplayName, "Tecknet MS029 Mouse")
+        self.assertEqual(backend.connectedDeviceKey, "tecknet_ms029")
+        self.assertEqual(backend.effectiveDeviceLayoutKey, "tecknet_ms029")
         buttons = set(backend._effective_supported_buttons or ())
         # The physical buttons the device advertises drive the UI button list.
-        for expected in ("middle", "xbutton1", "xbutton2", "dpi_switch"):
+        for expected in ("middle", "xbutton1", "xbutton2"):
             self.assertIn(expected, buttons)
+        # No sixth button event on this hardware: dpi_switch must stay unmapped.
+        self.assertNotIn("dpi_switch", buttons)
         # Logitech-only HID++ controls stay absent.
         for absent in ("gesture", "smart_shift", "thumb_wheel", "mode_shift"):
             self.assertNotIn(absent, buttons)
 
+    def test_tecknet_layout_exposes_photo_and_three_hotspots(self):
+        device = profile_to_device_info(
+            TECKNET_MS029_PROFILE,
+            vendor_id=0x25A7,
+            product_id=0xFAA0,
+            product_name="Tecknet TK-MS029 BT1",
+        )
+        backend = self._make_backend(device)
+
+        backend._handleConnectionChange(True)
+
+        self.assertEqual(
+            [h["buttonKey"] for h in backend.deviceHotspots],
+            ["middle", "xbutton2", "xbutton1"],
+        )
+        self.assertTrue(
+            backend.deviceImageSource.endswith("tecknet-mice/ms029/mouse.png")
+        )
+        self.assertEqual(backend.deviceImageWidth, 270)
+        self.assertEqual(backend.deviceImageHeight, 420)
+
     def test_hidpp_only_surfaces_stay_hidden_for_plain_hid_device(self):
         device = profile_to_device_info(
-            TECKNET_6BUTTON_PROFILE,
+            TECKNET_MS029_PROFILE,
             vendor_id=0x25A7,
             product_id=0xFAA0,
             product_name="Tecknet TK-MS029",

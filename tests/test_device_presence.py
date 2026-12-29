@@ -8,7 +8,7 @@ from core.device_presence import (
     enumerate_mouse_devices,
     match_present_profile,
 )
-from core.device_profiles import TECKNET_6BUTTON_PROFILE
+from core.device_profiles import TECKNET_MS029_PROFILE
 
 
 def _tecknet_info(vendor=0x25A7, product=0xFAA0, product_string="Tecknet TK-MS029",
@@ -78,7 +78,7 @@ class MatchPresentProfileTests(unittest.TestCase):
 
         self.assertIsNotNone(matched)
         profile, ref = matched
-        self.assertIs(profile, TECKNET_6BUTTON_PROFILE)
+        self.assertIs(profile, TECKNET_MS029_PROFILE)
         self.assertEqual(ref.product_id, 0xFAA0)
 
     def test_unknown_mouse_is_never_reported(self):
@@ -113,17 +113,17 @@ class DevicePresenceWatcherTests(unittest.TestCase):
         watcher = self._watcher(infos, events)
 
         watcher.poll_once()
-        self.assertEqual(events, [("present", "tecknet_6button")])
-        self.assertIs(watcher.present_profile, TECKNET_6BUTTON_PROFILE)
+        self.assertEqual(events, [("present", "tecknet_ms029")])
+        self.assertIs(watcher.present_profile, TECKNET_MS029_PROFILE)
 
         # Still present -> no duplicate callback.
         watcher.poll_once()
-        self.assertEqual(events, [("present", "tecknet_6button")])
+        self.assertEqual(events, [("present", "tecknet_ms029")])
 
         infos.clear()
         watcher.poll_once()
         self.assertEqual(
-            events, [("present", "tecknet_6button"), ("gone", "tecknet_6button")]
+            events, [("present", "tecknet_ms029"), ("gone", "tecknet_ms029")]
         )
         self.assertIsNone(watcher.present_profile)
 
@@ -151,9 +151,9 @@ class DevicePresenceWatcherTests(unittest.TestCase):
             time.sleep(0.02)
         watcher.stop()
 
-        self.assertEqual(events, [("present", "tecknet_6button")])
+        self.assertEqual(events, [("present", "tecknet_ms029")])
         self.assertTrue(watcher._stop_event.is_set())
-        self.assertIs(watcher.present_profile, TECKNET_6BUTTON_PROFILE)
+        self.assertIs(watcher.present_profile, TECKNET_MS029_PROFILE)
 
     def test_stop_is_idempotent(self):
         watcher = self._watcher([], [])
@@ -173,7 +173,7 @@ class DevicePresenceWatcherTests(unittest.TestCase):
 
         # Must not raise.
         watcher.poll_once()
-        self.assertIs(watcher.present_profile, TECKNET_6BUTTON_PROFILE)
+        self.assertIs(watcher.present_profile, TECKNET_MS029_PROFILE)
 
 
 if __name__ == "__main__":

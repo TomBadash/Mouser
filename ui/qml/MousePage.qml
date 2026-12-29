@@ -1171,6 +1171,7 @@ Item {
                                 labelSide: String(hotspot["labelSide"] || "right")
                                 labelOffX: hotspot["labelOffX"] === undefined ? 120 : Number(hotspot["labelOffX"])
                                 labelOffY: hotspot["labelOffY"] === undefined ? -30 : Number(hotspot["labelOffY"])
+                                dotScale: hotspot["dotScale"] === undefined ? 1.0 : Number(hotspot["dotScale"])
                             }
                         }
 

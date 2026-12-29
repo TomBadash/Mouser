@@ -24,6 +24,9 @@ Item {
     property string labelSide: "right"    // "left" or "right"
     property real labelOffX: 120          // x offset for annotation
     property real labelOffY: -30          // y offset for annotation
+    // Per-hotspot dot size.  Controls that sit a few pixels apart (a rocker
+    // under the wheel, for instance) get < 1 so their dots stay distinguishable.
+    property real dotScale: 1.0
 
     // ── Computed centre ───────────────────────────────────────
     property real cx: imgItem.x + imgItem.offX + normX * imgItem.paintedWidth
@@ -75,7 +78,9 @@ Item {
         id: glow
         x: cx - width / 2
         y: cy - height / 2
-        width: 30; height: 30; radius: 15
+        width: 30 * hotspot.dotScale
+        height: 30 * hotspot.dotScale
+        radius: width / 2
         color: "transparent"
         border.width: isSelected || hotspot.activeFocus ? 2 : 1
         border.color: isSelected || hotspot.activeFocus
@@ -100,7 +105,9 @@ Item {
         id: dot
         x: cx - width / 2
         y: cy - height / 2
-        width: 16; height: 16; radius: 8
+        width: 16 * hotspot.dotScale
+        height: 16 * hotspot.dotScale
+        radius: width / 2
         color: isSelected ? theme.accentHover : theme.accent
         border.width: 2
         border.color: hotspot.activeFocus ? theme.textPrimary : Qt.rgba(0, 0, 0, 0.3)
@@ -113,9 +120,10 @@ Item {
     // ── Click area (larger than the dot for easier targeting) ─
     MouseArea {
         id: dotMa
-        x: cx - 18
-        y: cy - 18
-        width: 36; height: 36
+        x: cx - 18 * hotspot.dotScale
+        y: cy - 18 * hotspot.dotScale
+        width: 36 * hotspot.dotScale
+        height: 36 * hotspot.dotScale
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: hotspot.triggerSelection()

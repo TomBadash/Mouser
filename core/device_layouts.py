@@ -103,9 +103,9 @@ GENERIC_MOUSE_LAYOUT = {
 
 # Interactive layout for plain HID mice (no HID++).  Only the buttons such a
 # mouse can actually send get hotspots: middle, back, forward, and an optional
-# extra top button reported by the OS as dpi_switch (Tecknet DPI button).
-# Positions follow images/icons/mouse-simple.svg: the body spans x 0.19-0.81
-# with the wheel at x 0.5, y 0.25-0.44.
+# extra top button reported by the OS as dpi_switch (a sixth OS button, found
+# on some plain HID mice).  Positions follow images/icons/mouse-simple.svg:
+# the body spans x 0.19-0.81 with the wheel at x 0.5, y 0.25-0.44.
 GENERIC_MOUSE_BUTTONS_LAYOUT = {
     "key": "generic_mouse_buttons",
     "label": "Generic 5-button mouse",
@@ -161,6 +161,65 @@ GENERIC_MOUSE_BUTTONS_LAYOUT = {
         },
     ],
 }
+
+# Tecknet TK-MS029: the asset is a real top-down photo of the mouse cropped to
+# its body (382x594).  Coordinates were measured on that photo: wheel centre
+# (380, 180), and the two halves of the DPI rocker under the wheel at
+# (379, 266) and (379, 284) -- only 18 px apart on a 594 px tall photo, which is
+# why those two dots are drawn smaller (dotScale) instead of covering the rocker.
+# The side scroll wheel is horizontal scroll (AC Pan), not a button, so it gets
+# no hotspot.
+TECKNET_MS029_LAYOUT = {
+    "key": "tecknet_ms029",
+    "label": "Tecknet MS029",
+    "image_asset": "tecknet-mice/ms029/mouse.png",
+    "image_width": 270,
+    "image_height": 420,
+    "interactive": True,
+    "manual_selectable": True,
+    "note": (
+        "Plain HID mouse: the wheel click and the two halves of the rocker "
+        "under the wheel are remapped through the OS mouse hook. No gesture "
+        "button, no software DPI, no battery."
+    ),
+    "hotspots": [
+        {
+            "buttonKey": "middle",
+            "label": "Middle button",
+            "summaryType": "mapping",
+            "normX": 0.5812,
+            "normY": 0.2003,
+            "labelSide": "right",
+            "labelOffX": 130,
+            "labelOffY": -60,
+        },
+        {
+            # Upper half of the rocker reports HID button 5 -> xbutton2.
+            "buttonKey": "xbutton2",
+            "label": "Upper rocker button",
+            "summaryType": "mapping",
+            "normX": 0.5772,
+            "normY": 0.359,
+            "labelSide": "right",
+            "labelOffX": 130,
+            "labelOffY": 30,
+            "dotScale": 0.55,
+        },
+        {
+            # Lower half of the rocker reports HID button 4 -> xbutton1.
+            "buttonKey": "xbutton1",
+            "label": "Lower rocker button",
+            "summaryType": "mapping",
+            "normX": 0.5772,
+            "normY": 0.3902,
+            "labelSide": "right",
+            "labelOffX": 130,
+            "labelOffY": 80,
+            "dotScale": 0.55,
+        },
+    ],
+}
+
 
 MX_ANYWHERE_LAYOUT = {
     "key": "mx_anywhere",
@@ -275,6 +334,7 @@ DEVICE_LAYOUTS = {
     "mx_vertical": MX_VERTICAL_LAYOUT,
     "generic_mouse": GENERIC_MOUSE_LAYOUT,
     "generic_mouse_buttons": GENERIC_MOUSE_BUTTONS_LAYOUT,
+    "tecknet_ms029": TECKNET_MS029_LAYOUT,
     **LOGI_DEVICE_LAYOUTS,
 }
 
