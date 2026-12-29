@@ -533,6 +533,9 @@ class BackendSmartShiftTests(unittest.TestCase):
         with (
             patch("ui.backend.load_config", return_value=cfg),
             patch("ui.backend.save_config"),
+            # Backend syncs the OS login entry on construction; unpatched, the
+            # suite removes the developer's real one.
+            patch("ui.backend.supports_login_startup", return_value=False),
         ):
             return Backend(engine=None)
 

@@ -171,7 +171,9 @@ def open_app_label(action_id):
         return action_id
     if not path:
         return "Open Application"
-    name = os.path.basename(path.rstrip("\\/")) or path
+    # Split on both separators whatever the host OS: a config can carry a
+    # Windows path to Linux or macOS.
+    name = path.rstrip("\\/").replace("\\", "/").rsplit("/", 1)[-1] or path
     stem = os.path.splitext(name)[0]
     return f"Open {stem}"
 

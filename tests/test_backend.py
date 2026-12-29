@@ -89,6 +89,15 @@ class _FakeEngine:
 
 @unittest.skipIf(Backend is None, "PySide6 not installed in test environment")
 class BackendDeviceLayoutTests(unittest.TestCase):
+    def setUp(self):
+        # Backend saves on its own (battery state, among others) long after
+        # construction. Without this the suite overwrites the developer's
+        # real config.json.
+        for target in ("ui.backend.save_config", "core.config.save_config"):
+            patcher = patch(target)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def _make_backend(self, engine=None, root_dir=None, cfg=None):
         loaded_config = copy.deepcopy(cfg or DEFAULT_CONFIG)
         with (
