@@ -9,7 +9,7 @@ from unittest.mock import Mock, MagicMock, call, patch
 import core
 from core import mouse_hook
 from core.mouse_hook_base import BaseMouseHook
-from core.mouse_hook_types import HidRuntimeState
+from core.mouse_hook_types import HidRuntimeState, MouseEvent
 
 
 class _FakeEvdevDevice:
@@ -559,6 +559,111 @@ class WindowsHookWatchdogTests(unittest.TestCase):
 
     def test_a_revived_hook_that_drops_again_is_caught_at_once(self):
         self.assertEqual(len(self._run_watchdog(100, hook_revives=True)), 20)
+
+
+class WindowsWheelTests(unittest.TestCase):
+    """Sideways touchpad scrolling fired the side-wheel mappings (#205)."""
+
+    TOUCHPAD, MOUSE = 11, 22
+
+    def setUp(self):
+        self.module = _load_windows_hook_module()
+        self.hook = self.module.MouseHook()
+        self.hook._ri_hwnd = 4242
+        self.hook.block(MouseEvent.HSCROLL_LEFT)
+        self.hook.block(MouseEvent.HSCROLL_RIGHT)
+        self.now = 500.0
+        for target, name, value in (
+            (self.hook, "_should_intercept_events", lambda: True),
+            (self.hook, "_note_os_mouse_activity", lambda: None),
+            (self.hook, "_check_raw_mouse_gesture", lambda *a: None),
+            (self.hook, "_get_device_name",
+             lambda h: "VID_046D" if h == self.MOUSE else "VID_0B05"),
+            (self.module, "CallNextHookEx", lambda *a: 0),
+            (self.module.time, "monotonic", lambda: self.now),
+        ):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _raw(self, device, dw_type, body=b""):
+        module = self.module
+        header = module.RAWINPUTHEADER(dwType=dw_type, hDevice=device)
+        payload = bytes(header) + body
+
+        def read(_handle, _command, buffer, size, _header_size):
+            if buffer is None:
+                size._obj.value = len(payload)
+                return 0
+            ctypes.memmove(buffer, payload, len(payload))
+            return len(payload)
+
+        def info(handle, _command, out, _size):
+            out._obj.dwType = module.RIM_TYPEHID
+            out._obj.usUsagePage, out._obj.usUsage = (
+                module.TOUCHPAD_USAGE if handle == self.TOUCHPAD else (0x0C, 0x01))
+            return 32
+
+        with patch.object(module, "GetRawInputData", read), \
+                patch.object(module, "GetRawInputDeviceInfoW", info):
+            self.hook._process_raw_input(0)
+
+    def _touch(self):
+        self._raw(self.TOUCHPAD, self.module.RIM_TYPEHID)
+
+    def _side_scroll(self):
+        """True when Mouser took the scroll for a mapping."""
+        data = self.module.MSLLHOOKSTRUCT(mouseData=120 << 16)
+        return self.hook._low_level_handler_inner(
+            self.module.HC_ACTION, self.module.WM_MOUSEHWHEEL,
+            SimpleNamespace(contents=data)) == 1
+
+    def test_side_wheel_still_fires(self):
+        self.assertTrue(self._side_scroll())
+
+    def test_touchpad_scroll_and_its_glide_pass_through(self):
+        self._touch()
+        for _ in range(20):
+            self.now += 0.05
+            self.assertFalse(self._side_scroll())
+        self.now += 1.0
+        self.assertTrue(self._side_scroll())
+
+    def test_side_wheel_ends_a_glide(self):
+        self._touch()
+        self.now += 0.2
+        self.assertFalse(self._side_scroll())
+        self.now += 0.1
+        wheel = self.module.RAWMOUSE(usButtonFlags=self.module.RI_MOUSE_HWHEEL)
+        self._raw(self.MOUSE, self.module.RIM_TYPEMOUSE, bytes(wheel))
+        self.assertTrue(self._side_scroll())
+
+    def test_other_hid_input_is_not_a_touchpad(self):
+        self._raw(33, self.module.RIM_TYPEHID)
+        self.assertTrue(self._side_scroll())
+
+    def test_setting_turned_off(self):
+        self.hook.ignore_trackpad = False
+        self._touch()
+        self.assertTrue(self._side_scroll())
+
+    def test_shift_wheel_translation_can_be_turned_off(self):
+        """#309: MS Project does its own thing with Shift and the wheel."""
+        data = self.module.MSLLHOOKSTRUCT(mouseData=120 << 16)
+        for enabled, handled in ((True, 1), (False, 0)):
+            with self.subTest(enabled=enabled), \
+                    patch.object(self.module, "GetAsyncKeyState", lambda _k: 0x8000), \
+                    patch.object(self.module, "PostMessageW", lambda *a: 1):
+                self.hook.shift_wheel_hscroll = enabled
+                self.assertEqual(self.hook._low_level_handler_inner(
+                    self.module.HC_ACTION, self.module.WM_MOUSEWHEEL,
+                    SimpleNamespace(contents=data)), handled)
+
+    def test_structures_match_windows(self):
+        self.assertEqual(self.module.RAWMOUSE.usButtonFlags.offset, 4)
+        if sys.platform == "win32":  # c_ulong is wider elsewhere
+            self.assertEqual(ctypes.sizeof(self.module.RID_DEVICE_INFO_HID), 32)
+            self.assertEqual(ctypes.sizeof(self.module.RAWMOUSE), 24)
 
 
 class WindowsResumeRecoveryTests(unittest.TestCase):
@@ -1937,6 +2042,20 @@ class LinuxShiftWheelHScrollTests(unittest.TestCase):
         )
         hook._uinput.write_event.assert_not_called()
 
+    def test_shift_wheel_translation_can_be_turned_off(self):
+        module = self._reload_for_linux()
+        ecodes = module._ecodes
+        keyboard = self._make_keyboard(active_keys=[ecodes.KEY_LEFTSHIFT])
+        hook, _ = self._install_hook(module, keyboards=[keyboard])
+        hook._ensure_keyboard_devices()
+        hook.shift_wheel_hscroll = False
+
+        event = self._make_rel_event(ecodes.REL_WHEEL, 1)
+        hook._handle_rel(event)
+
+        hook._uinput.write_event.assert_called_once_with(event)
+        hook._uinput.write.assert_not_called()
+
     def test_rel_wheel_without_shift_passes_through(self):
         module = self._reload_for_linux()
         ecodes = module._ecodes
@@ -2088,6 +2207,21 @@ class MacOSShiftWheelHScrollTests(unittest.TestCase):
         self.assertNotEqual(create_args.args[4], 0,
                             "horizontal delta on translated event must be set")
         self.mock_quartz.CGEventPost.assert_called_once()
+
+    def test_shift_wheel_translation_can_be_turned_off(self):
+        hook = self._make_hook()
+        hook.shift_wheel_hscroll = False
+        cg_event = MagicMock(name="cg_event")
+        self.mock_quartz.CGEventGetIntegerValueField.side_effect = \
+            self._field_getter(v_line=1, v_fixed=65536, v_point=10)
+        self.mock_quartz.CGEventGetFlags.return_value = (
+            self._kCGEventFlagMaskShift)
+
+        result = hook._event_tap_callback(
+            None, self._kCGEventScrollWheel, cg_event, None)
+
+        self.assertIs(result, cg_event)
+        self.mock_quartz.CGEventPost.assert_not_called()
 
     def test_shift_wheel_strips_shift_modifier_from_translated_event(self):
         """Translated event must clear Shift so apps don't double-translate."""

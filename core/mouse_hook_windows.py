@@ -104,6 +104,10 @@ RIM_TYPEMOUSE = 0
 RIM_TYPEKEYBOARD = 1
 RIM_TYPEHID = 2
 RIDI_DEVICENAME = 0x20000007
+RIDI_DEVICEINFO = 0x2000000B
+TOUCHPAD_USAGE = (0x0D, 0x05)
+RI_MOUSE_WHEEL = 0x0400
+RI_MOUSE_HWHEEL = 0x0800
 SW_HIDE = 0
 STANDARD_BUTTON_MASK = 0x1F
 
@@ -129,12 +133,27 @@ class RAWINPUTHEADER(Structure):
 class RAWMOUSE(Structure):
     _fields_ = [
         ("usFlags", c_ushort),
+        ("_padding", c_ushort),
         ("usButtonFlags", c_ushort),
         ("usButtonData", c_ushort),
         ("ulRawButtons", c_ulong),
         ("lLastX", c_int),
         ("lLastY", c_int),
         ("ulExtraInformation", c_ulong),
+    ]
+
+
+class RID_DEVICE_INFO_HID(Structure):
+    """RID_DEVICE_INFO with the HID member of its union."""
+    _fields_ = [
+        ("cbSize", c_ulong),
+        ("dwType", c_ulong),
+        ("dwVendorId", c_ulong),
+        ("dwProductId", c_ulong),
+        ("dwVersionNumber", c_ulong),
+        ("usUsagePage", c_ushort),
+        ("usUsage", c_ushort),
+        ("_union_padding", c_ulong * 2),
     ]
 
 
@@ -321,6 +340,11 @@ class MouseHook(BaseMouseHook):
         self._startup_event = threading.Event()
         self._startup_ok = False
         self._prev_raw_buttons = {}
+        # Leave touchpad scrolling alone (see _is_touchpad_scroll).
+        self.ignore_trackpad = True
+        self._touchpad_cache = {}
+        self._last_touch_at = float("-inf")
+        self._last_touchpad_scroll_at = float("-inf")
         self._last_rehook_time = 0
         # Watchdog / resume-recovery state (see _platform_liveness_check).
         self._last_hook_event_at = 0.0
@@ -458,6 +482,10 @@ class MouseHook(BaseMouseHook):
                 self.sample_button_gesture(dx, dy, "os_motion")
                 return CallNextHookEx(self._hook, nCode, wParam, lParam)
 
+            if (wParam in (WM_MOUSEWHEEL, WM_MOUSEHWHEEL)
+                    and self._is_touchpad_scroll(self._last_hook_event_at)):
+                return CallNextHookEx(self._hook, nCode, wParam, lParam)
+
             gesture_owner = None
             if wParam in (WM_MBUTTONDOWN, WM_MBUTTONUP):
                 gesture_owner = "middle"
@@ -510,7 +538,11 @@ class MouseHook(BaseMouseHook):
 
             elif wParam == WM_MOUSEWHEEL:
                 delta = hiword(mouse_data)
-                if delta != 0 and (GetAsyncKeyState(VK_SHIFT) & 0x8000):
+                if (
+                    delta != 0
+                    and self.shift_wheel_hscroll
+                    and (GetAsyncKeyState(VK_SHIFT) & 0x8000)
+                ):
                     if self._ri_hwnd:
                         h_delta = -delta if self.invert_hscroll else delta
                         self._pending_shift_hscroll += h_delta
@@ -585,6 +617,40 @@ class MouseHook(BaseMouseHook):
             name = ""
         self._device_name_cache[hDevice] = name
         return name
+
+    # Touchpads report far more often than this while a finger rests on them.
+    _TOUCH_RECENT_S = 0.25
+    # Longest gap between two scroll messages of the glide after lifting.
+    _TOUCHPAD_GLIDE_GAP_S = 0.15
+
+    def _is_touchpad(self, hDevice):
+        known = self._touchpad_cache.get(hDevice)
+        if known is None:
+            info = RID_DEVICE_INFO_HID()
+            info.cbSize = sizeof(info)
+            size = c_uint(sizeof(info))
+            result = GetRawInputDeviceInfoW(
+                hDevice, RIDI_DEVICEINFO, byref(info), byref(size))
+            known = (0 < result < 0xFFFFFFFF
+                     and info.dwType == RIM_TYPEHID
+                     and (info.usUsagePage, info.usUsage) == TOUCHPAD_USAGE)
+            self._touchpad_cache[hDevice] = known
+        return known
+
+    def _is_touchpad_scroll(self, now):
+        """True when a wheel message comes from a touchpad.
+
+        The message itself doesn't name its device, so go by whether fingers
+        are on a touchpad, or were when this run of scrolling started: Windows
+        keeps scrolling for a while after they lift.
+        """
+        if not self.ignore_trackpad:
+            return False
+        if (now - self._last_touch_at > self._TOUCH_RECENT_S
+                and now - self._last_touchpad_scroll_at > self._TOUCHPAD_GLIDE_GAP_S):
+            return False
+        self._last_touchpad_scroll_at = now
+        return True
 
     def _is_logitech(self, hDevice):
         return "046d" in self._get_device_name(hDevice).lower()
@@ -687,12 +753,19 @@ class MouseHook(BaseMouseHook):
             # collections we also register for never reach a WH_MOUSE_LL hook,
             # so counting them would read a healthy hook as dead.
             self._last_raw_input_at = time.monotonic()
+        elif header.dwType == RIM_TYPEHID and self._is_touchpad(header.hDevice):
+            self._last_touch_at = time.monotonic()
+            return
         if not self._is_logitech(header.hDevice):
             return
         if header.dwType == RIM_TYPEMOUSE:
             # Proof the Logitech itself is awake and in use, for the HID
             # liveness watchdog.
             self._note_os_mouse_activity()
+            mouse = RAWMOUSE.from_buffer_copy(buffer, sizeof(RAWINPUTHEADER))
+            if mouse.usButtonFlags & (RI_MOUSE_WHEEL | RI_MOUSE_HWHEEL):
+                # The mouse's own wheel is turning, so a glide is over.
+                self._last_touchpad_scroll_at = float("-inf")
             self._check_raw_mouse_gesture(header.hDevice, buffer)
 
     def _check_raw_mouse_gesture(self, hDevice, buffer):
@@ -758,6 +831,12 @@ class MouseHook(BaseMouseHook):
     def _register_raw_input_devices(self, log=True):
         if not self._ri_hwnd:
             return False
+
+        # On its own, so that a refusal can't cost the registrations below.
+        touchpad = RAWINPUTDEVICE(*TOUCHPAD_USAGE, RIDEV_INPUTSINK, self._ri_hwnd)
+        if not RegisterRawInputDevices(
+                byref(touchpad), 1, sizeof(RAWINPUTDEVICE)) and log:
+            print("[MouseHook] Raw Input: touchpad detection unavailable")
 
         devices = (RAWINPUTDEVICE * 4)()
         devices[0].usUsagePage = 0x01
@@ -913,6 +992,7 @@ class MouseHook(BaseMouseHook):
         Hook-thread only (see WM_APP_REARM)."""
         self._last_rehook_time = time.time()
         self._device_name_cache.clear()
+        self._touchpad_cache.clear()
         self._prev_raw_buttons.clear()
         self._reinstall_hook()
         self._register_raw_input_devices(log=False)

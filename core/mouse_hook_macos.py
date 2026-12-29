@@ -421,7 +421,7 @@ class MouseHook(BaseMouseHook):
                         self._debug_callback(f"ScrollWheel v={v_delta} h={h_delta}")
                     except Exception:
                         pass
-                if h_delta == 0:
+                if h_delta == 0 and self.shift_wheel_hscroll:
                     flags = Quartz.CGEventGetFlags(cg_event)
                     if flags & Quartz.kCGEventFlagMaskShift:
                         v_fixed = Quartz.CGEventGetIntegerValueField(

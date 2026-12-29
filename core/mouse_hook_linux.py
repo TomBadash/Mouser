@@ -850,7 +850,7 @@ class MouseHook(BaseMouseHook):
 
         rel_wheel_hi_res = getattr(_ecodes, "REL_WHEEL_HI_RES", 0x0B)
         if code == _ecodes.REL_WHEEL or code == rel_wheel_hi_res:
-            if value != 0 and self._shift_held():
+            if value != 0 and self.shift_wheel_hscroll and self._shift_held():
                 if code == _ecodes.REL_WHEEL:
                     h_value = -value if (self.invert_hscroll and not self.wheel_native_invert_active) else value
                     self._uinput.write(_ecodes.EV_REL, _ecodes.REL_HWHEEL, h_value)
