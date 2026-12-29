@@ -91,13 +91,16 @@ class QuitSignalTests(unittest.TestCase):
 
 @unittest.skipIf(main_qml is None, "main_qml / PySide6 not available")
 class TrayTooltipTests(unittest.TestCase):
-    def _tooltip(self, connected=True, level=-1, charging=False):
+    def _tooltip(self, connected=True, level=-1, charging=False,
+                 remote_paused=False):
         backend = SimpleNamespace(
+            remotePaused=remote_paused,
             mouseConnected=connected, deviceDisplayName="MX Master 4",
             batteryLevel=level, batteryCharging=charging,
         )
         return main_qml._tray_tooltip(
-            backend, {"mouse.battery_charging": "Charging"}.__getitem__
+            backend, {"mouse.battery_charging": "Charging",
+                      "session.remote_paused": "Paused"}.__getitem__
         )
 
     def test_shows_what_is_known(self):
@@ -105,6 +108,10 @@ class TrayTooltipTests(unittest.TestCase):
         self.assertEqual(self._tooltip(), "Mouser\nMX Master 4")
         self.assertEqual(self._tooltip(level=80), "Mouser\nMX Master 4: 80%")
         self.assertEqual(self._tooltip(level=0), "Mouser\nMX Master 4: 0%")
+
+    def test_a_remote_session_pause_is_shown_instead_of_the_mouse(self):
+        self.assertEqual(self._tooltip(remote_paused=True, level=80),
+                         "Mouser\nPaused")
 
     def test_charging_with_and_without_a_level(self):
         self.assertEqual(

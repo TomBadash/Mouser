@@ -801,7 +801,10 @@ class MouseHook(BaseMouseHook):
     def _setup_raw_input(self):
         instance = GetModuleHandleW(None)
         class_name = f"MouserRawInput_{id(self)}"
-        self._ri_wndproc_ref = WNDPROC_TYPE(self._ri_wndproc)
+        # The window class outlives a stop() and keeps calling the function it
+        # was first registered with, so a restart must not free that one.
+        if self._ri_wndproc_ref is None:
+            self._ri_wndproc_ref = WNDPROC_TYPE(self._ri_wndproc)
 
         window_class = WNDCLASSEXW()
         window_class.cbSize = sizeof(WNDCLASSEXW)
@@ -1180,6 +1183,16 @@ class MouseHook(BaseMouseHook):
         self._thread_id = None
         self._startup_ok = False
         self._startup_event.clear()
+        # Reusing the hook after a console/RDP switch must not replay old input
+        # or retain a posted-wheel flag whose message window was destroyed.
+        self._pending_vscroll = self._pending_hscroll = self._pending_shift_hscroll = 0
+        self._vscroll_posted = self._hscroll_posted = self._shift_hscroll_posted = False
+        while True:
+            try:
+                self._dispatch_queue.get_nowait()
+            except queue.Empty:
+                break
+        self._set_device_connected(False)
 
 
 MouseHook._platform_module = sys.modules[__name__]

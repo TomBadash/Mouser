@@ -266,6 +266,39 @@ def reconnect():
     return step
 
 
+@scenario("remote_session", steps=40, limit_bytes=4000, platforms=("win32",))
+def remote_session():
+    """Pausing for a Windows remote desktop session and coming back."""
+    from core import hid_gesture as hid
+    import core.engine as engine_module
+    _use_fake_mouse(hid)
+    _config()
+    remote = [False]
+    engine_module.is_remote_session = lambda: remote[0]
+
+    class NoSleep:
+        """The engine's helper threads sleep for seconds after a start. At
+        this pace they would pile up and look like a leak."""
+        sleep = staticmethod(lambda _seconds: None)
+
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+    engine_module.time = NoSleep()
+    engine = engine_module.Engine()
+    engine._app_detector.start = lambda: None
+    engine.start()
+
+    def step():
+        _wait(lambda: engine.device_connected, 30)
+        remote[0] = True
+        engine.refresh_remote_session()
+        assert not engine.device_connected
+        remote[0] = False
+        engine.refresh_remote_session()
+    return step
+
+
 @scenario("hid_buttons", steps=3000, limit_bytes=20)
 def hid_buttons():
     """Gesture-button presses arriving as HID++ reports."""

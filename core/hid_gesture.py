@@ -1319,6 +1319,9 @@ class HidGestureListener:
             self._wheel_divert_state = False
         self._running = False
         self._connect_wake_event.set()
+        # The listener thread gives the buttons back too, but only while the
+        # device is open, and it is closed right below.
+        self._undivert()
         d = self._dev
         if d:
             try:

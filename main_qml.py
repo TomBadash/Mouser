@@ -1157,6 +1157,8 @@ def _install_quit_signals(app):
 
 def _tray_tooltip(backend, tr) -> str:
     """Name of the connected mouse and its battery, shown on the tray icon."""
+    if backend.remotePaused:
+        return "Mouser\n" + tr("session.remote_paused")
     if not backend.mouseConnected:
         return "Mouser"
     device = backend.deviceDisplayName
@@ -1176,7 +1178,7 @@ def _schedule_engine_start(engine, *, accessibility_granted: bool) -> bool:
     if accessibility_granted:
         QTimer.singleShot(0, lambda: (
             engine.start(),
-            print("[Mouser] Engine started -- remapping is active"),
+            print("[Mouser] Engine started"),
         ))
         return True
 
@@ -1197,8 +1199,11 @@ def _schedule_engine_start(engine, *, accessibility_granted: bool) -> bool:
     return False
 
 
-def _schedule_tray_minimized_notice(tray, locale_mgr) -> None:
+def _schedule_tray_minimized_notice(tray, locale_mgr, *, is_paused=None) -> None:
     def _tray_minimized_notice():
+        # Do not replace the more useful remote-session warning at startup.
+        if is_paused is not None and is_paused():
+            return
         tray.showMessage(
             "Mouser",
             locale_mgr.tr("tray.tray_message"),
@@ -1466,10 +1471,18 @@ def main():
         backend.deviceInfoChanged,
         backend.batteryLevelChanged,
         backend.batteryChargingChanged,
+        backend.remoteSessionChanged,
         locale_mgr.languageChanged,
     ):
         changed.connect(sync_tray_tooltip)
     sync_tray_tooltip()
+
+    backend.remoteSessionWarning.connect(lambda key: tray.showMessage(
+        "Mouser", locale_mgr.tr(key), QSystemTrayIcon.MessageIcon.Warning, 8000,
+    ))
+    if sys.platform == "win32":
+        from ui.windows_session_monitor import WindowsSessionMonitor
+        engine._session_monitor = WindowsSessionMonitor(engine, root_window, app)
 
     tray_menu = QMenu()
 
@@ -1610,7 +1623,9 @@ def main():
         QTimer.singleShot(0, finish_menu_bar_setup)
 
     if launch_hidden and not backend.hideMenuBarIcon and QSystemTrayIcon.isSystemTrayAvailable():
-        _schedule_tray_minimized_notice(tray, locale_mgr)
+        _schedule_tray_minimized_notice(
+            tray, locale_mgr, is_paused=lambda: backend.remotePaused,
+        )
 
     # ── Run ────────────────────────────────────────────────────
     try:
