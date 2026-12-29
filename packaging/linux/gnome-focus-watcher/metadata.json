@@ -1,0 +1,16 @@
+{
+  "name": "Mouser Focus Watcher",
+  "description": "Tells Mouser which program has the focus, so that it can switch profiles on Wayland.",
+  "uuid": "focus-watcher@mouser.app",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50",
+    "50.1"
+  ],
+  "url": "https://github.com/TomBadash/Mouser",
+  "version": 2
+}

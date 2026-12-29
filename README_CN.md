@@ -251,7 +251,7 @@ Mouser 不能把新鼠标与 Logi Bolt 接收器配对。请先用 [Logi Web Con
 
 <br />
 
-X11 请安装 `xdotool`，KDE Wayland 请安装 `kdotool`。GNOME 和其他 Wayland 桌面暂不支持，会一直使用默认配置。
+X11 请安装 `xdotool`，KDE Wayland 请安装 `kdotool`。在 Wayland 上使用 GNOME 45 或更高版本时，请在 Mouser 的设置页面安装 GNOME 扩展，注销并重新登录，然后点击**启用扩展**。其他 Wayland 桌面暂不支持，会一直使用默认配置。
 
 </details>
 

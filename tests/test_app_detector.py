@@ -3,6 +3,7 @@ import importlib
 import os
 import plistlib
 import sys
+from types import SimpleNamespace
 import tempfile
 import types
 import unittest
@@ -62,6 +63,12 @@ class AppDetectorLinuxTests(unittest.TestCase):
         with patch.object(module, "_get_foreground_xdotool", return_value="/tmp/x11-app") as xdotool:
             self.assertEqual(module.get_foreground_app_identity(), ())
             xdotool.assert_not_called()
+
+    def test_gnome_x11_keeps_using_xdotool(self):
+        module = self._reload_for_linux("x11", "GNOME")
+
+        with patch.object(module, "_get_foreground_xdotool", return_value="/tmp/x11-app"):
+            self.assertEqual(module.get_foreground_app_identity(), ("/tmp/x11-app",))
 
     def test_x11_uses_xdotool(self):
         module = self._reload_for_linux("x11", "KDE")
@@ -334,6 +341,116 @@ class ExplorerWindowTriageTests(unittest.TestCase):
         recycled = (0x1234, "ADifferentClass")
 
         self.assertEqual(self.classify("ADifferentClass", recycled, stale), "resolve")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class AppDetectorEventModeTests(unittest.TestCase):
+    """Tests for the event-driven (dbus-fast) mode of AppDetector."""
+
+    def _reload_for_linux(self, session_type: str, desktop: str):
+        self.addCleanup(_unload_app_detector)
+        return _load_app_detector(
+            "linux",
+            {
+                "XDG_SESSION_TYPE": session_type,
+                "XDG_CURRENT_DESKTOP": desktop,
+            },
+        )
+
+    def test_event_mode_eligible_on_gnome_wayland(self):
+        module = self._reload_for_linux("wayland", "GNOME")
+        # dbus-fast is only installed on Linux.
+        with patch.object(
+            module._gnome_focus, "gnome_focus_watcher_supported", return_value=True
+        ), patch.object(sys, "platform", "linux"), patch.dict(sys.modules, {"dbus_fast": SimpleNamespace()}):
+            self.assertTrue(module._use_gnome_event_mode())
+
+    def test_event_mode_not_eligible_on_gnome_x11(self):
+        module = self._reload_for_linux("x11", "GNOME")
+        self.assertFalse(module._use_gnome_event_mode())
+
+    def test_event_mode_not_eligible_when_shell_unsupported(self):
+        module = self._reload_for_linux("wayland", "GNOME")
+        with patch.object(
+            module._gnome_focus, "gnome_focus_watcher_supported", return_value=False
+        ):
+            self.assertFalse(module._use_gnome_event_mode())
+
+    def test_event_mode_not_eligible_on_kde_wayland(self):
+        module = self._reload_for_linux("wayland", "KDE")
+        self.assertFalse(module._use_gnome_event_mode())
+
+    def test_start_uses_event_thread_on_gnome_wayland(self):
+        module = self._reload_for_linux("wayland", "GNOME")
+        with patch.object(module, "_use_gnome_event_mode", return_value=True):
+            detector = module.AppDetector(on_change=lambda _id: None)
+            detector.start()
+            try:
+                self.assertIsNotNone(detector._event_thread)
+                self.assertIsNone(detector._thread)
+            finally:
+                detector.stop()
+
+    def test_start_uses_poll_thread_when_event_mode_off(self):
+        module = self._reload_for_linux("x11", "GNOME")
+        detector = module.AppDetector(on_change=lambda _id: None)
+        detector.start()
+        try:
+            self.assertIsNotNone(detector._thread)
+            self.assertIsNone(detector._event_thread)
+        finally:
+            detector.stop()
+
+    def test_notify_payload_fires_on_change_and_dedups(self):
+        module = self._reload_for_linux("x11", "KDE")
+        changes = []
+        detector = module.AppDetector(on_change=changes.append)
+
+        detector._notify_payload({"executable": "/usr/bin/firefox", "wm_class": "Firefox"})
+        detector._notify_payload({"executable": "/usr/bin/firefox", "wm_class": "Firefox"})
+        detector._notify_payload({"executable": "/usr/bin/kitty", "wm_class": "kitty"})
+
+        self.assertEqual(changes, [("/usr/bin/firefox",), ("/usr/bin/kitty",)])
+
+    def test_focus_changed_payload_parses_json_string(self):
+        module = self._reload_for_linux("x11", "KDE")
+        changes = []
+        detector = module.AppDetector(on_change=changes.append)
+
+        detector._on_focus_changed_payload('{"executable": "/usr/bin/foo"}')
+        self.assertEqual(changes, [("/usr/bin/foo",)])
+
+        # Bad JSON should be ignored (no new change fired).
+        detector._on_focus_changed_payload("not-json")
+        self.assertEqual(changes, [("/usr/bin/foo",)])
+
+    def test_notify_payload_ignores_empty_executable(self):
+        module = self._reload_for_linux("x11", "KDE")
+        changes = []
+        detector = module.AppDetector(on_change=changes.append)
+
+        detector._notify_payload({"executable": "", "wm_class": "X"})
+        self.assertEqual(changes, [])
+
+    def test_run_mode_also_detected(self):
+        """Verify that start() also works on platforms where gnome_event_mode is False."""
+        module = _load_app_detector(
+            "linux",
+            {
+                "XDG_SESSION_TYPE": "x11",
+                "XDG_CURRENT_DESKTOP": "KDE",
+            },
+        )
+        detector = module.AppDetector(on_change=lambda _id: None)
+        detector.start()
+        try:
+            self.assertTrue(detector._running())
+        finally:
+            detector.stop()
+        self.assertFalse(detector._running())
 
 
 if __name__ == "__main__":
