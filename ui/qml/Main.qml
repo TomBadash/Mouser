@@ -49,8 +49,7 @@ ApplicationWindow {
     property var navModel: {
         var items = [
             { icon: "mouse-simple", tipKey: "nav.mouse", page: 0 },
-            { icon: "keyboard-simple", tipKey: "nav.keyboard", page: 2 },
-            { icon: "sliders-horizontal", tipKey: "nav.point_scroll", page: 1 }
+            { icon: "keyboard-simple", tipKey: "nav.keyboard", page: 2 }
         ]
         if (backend.hapticSupported) {
             items.push({ icon: "circle", tipKey: "nav.haptic_feedback", page: 3 })
@@ -60,6 +59,8 @@ ApplicationWindow {
         if (backend.actionsRingActive) {
             items.push({ icon: "target", tipKey: "nav.actions_ring", page: 4 })
         }
+        // Settings always closes the list, after the optional pages.
+        items.push({ icon: "sliders-horizontal", tipKey: "nav.point_scroll", page: 1 })
         return items
     }
 
@@ -106,29 +107,28 @@ ApplicationWindow {
                     spacing: 6
 
                     Rectangle {
-                        // Brand mark in the top-left of the sidebar -- a
-                        // pocket-sized echo of the Dock icon: same navy
-                        // squircle, same white mouse glyph. Renders
-                        // identically across light / dark themes so the
-                        // brand stays recognisable regardless of system
-                        // appearance, and distinguishes itself from the
-                        // teal-accented navigation items below.
+                        // Brand mark: a neutral "M" rather than a mouse
+                        // glyph, since the app drives keyboards as well.
                         width: 44
                         height: 44
                         radius: 14
-                        color: root.theme.brandMarkBg
+                        color: root.theme.accent
                         anchors.horizontalCenter: parent.horizontalCenter
 
                         Accessible.role: Accessible.StaticText
                         Accessible.name: "Mouser"
                         Accessible.description: root.versionLabel
 
-                        AppIcon {
+                        Text {
                             anchors.centerIn: parent
-                            width: 24
-                            height: 24
-                            name: "mouse-simple"
-                            iconColor: root.theme.brandMarkFg
+                            text: "M"
+                            font {
+                                family: uiState.fontFamily
+                                pixelSize: 20
+                                bold: true
+                            }
+                            color: root.theme.bgSidebar
+                            Accessible.ignored: true
                         }
                     }
 
