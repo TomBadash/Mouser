@@ -4,6 +4,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +30,8 @@ if {guarded}:
     hook._install_crash_guard()
 QTimer.singleShot(0, lambda: print("ready", flush=True))
 code = app.exec()
+import time
+time.sleep({closing})  # stopping the engine takes a moment, or hangs
 print("clean", flush=True)
 sys.exit(code)
 """
@@ -37,10 +40,10 @@ sys.exit(code)
 @unittest.skipIf(main_qml is None, "main_qml / PySide6 not available")
 @unittest.skipUnless(sys.platform.startswith("linux"), "Linux only")
 class QuitSignalTests(unittest.TestCase):
-    def _run(self, signum, guarded=False):
+    def _run(self, signum, guarded=False, times=1, closing=0.3):
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
         with subprocess.Popen(
-            [sys.executable, "-c", APP.format(guarded=guarded)],
+            [sys.executable, "-c", APP.format(guarded=guarded, closing=closing)],
             cwd=ROOT, env=env, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         ) as proc:
@@ -48,7 +51,12 @@ class QuitSignalTests(unittest.TestCase):
                 for line in proc.stdout:
                     if line.rstrip().endswith("ready"):  # the log adds a time
                         break
-                proc.send_signal(signum)
+                for _ in range(times):
+                    proc.send_signal(signum)
+                    time.sleep(0.005)
+                if closing > 5:
+                    time.sleep(2.2)
+                    proc.send_signal(signum)
                 output, _ = proc.communicate(timeout=10)
             except subprocess.TimeoutExpired:
                 self.fail("the app ignored the signal")
@@ -63,6 +71,16 @@ class QuitSignalTests(unittest.TestCase):
                 code, output = self._run(signum)
                 self.assertEqual(code, 0, output)
                 self.assertIn("clean", output)
+
+    def test_the_same_signal_twice_still_closes_normally(self):
+        code, output = self._run(signal.SIGTERM, guarded=True, times=2)
+        self.assertEqual(code, 0, output)
+        self.assertIn("clean", output)
+
+    def test_a_later_signal_ends_a_close_that_hangs(self):
+        code, output = self._run(signal.SIGTERM, guarded=True, closing=30)
+        self.assertEqual(code, -signal.SIGTERM, output)
+        self.assertNotIn("clean", output)
 
     def test_mouse_is_released_and_the_app_still_closes_normally(self):
         code, output = self._run(signal.SIGTERM, guarded=True)

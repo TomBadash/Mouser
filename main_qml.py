@@ -1074,15 +1074,25 @@ def _install_quit_signals(app):
     Python runs signal handlers only between bytecodes, so while Qt's loop
     waits in C a SIGTERM would do nothing until the session manager gives up
     and kills the process. The wakeup pipe makes Qt return to Python.
-    A second signal ends the process at once, in case closing hangs.
+    A signal that comes two seconds later or more ends the process at once, in
+    case closing hangs. Earlier ones are ignored: process managers often send
+    the same signal twice.
     """
     reader, writer = os.pipe()
     os.set_blocking(reader, False)
     os.set_blocking(writer, False)
 
+    first_at = None
+
     def _on_signal(signum, _frame):
-        signal.signal(signum, signal.SIG_DFL)
-        app.quit()
+        nonlocal first_at
+        now = time.monotonic()
+        if first_at is None:
+            first_at = now
+            app.quit()
+        elif now - first_at >= 2.0:
+            signal.signal(signum, signal.SIG_DFL)
+            os.kill(os.getpid(), signum)
 
     for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(signum, _on_signal)
