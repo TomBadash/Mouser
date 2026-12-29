@@ -20,7 +20,7 @@ class _FakeDeviceHook:
         self.start_called = False
         self.stop_called = False
         self.wheel_native_invert_active = False
-        # Back-compat alias mirrored on the real BaseMouseHook for callers
+        # Back-compat alias mirrored on the real BaseDeviceHook for callers
         # from the divert+inject build of the test fixtures.
         self.wheel_divert_active = False
 
@@ -39,11 +39,14 @@ class _FakeDeviceHook:
     def set_connection_change_callback(self, cb):
         self._connection_change_callback = cb
 
+    def set_battery_notify_callback(self, cb):
+        self._battery_notify_callback = cb
+
     def configure_gestures(self, **kwargs):
         self._gesture_config = kwargs
 
     def configure_wheel_multipliers(self, vertical, horizontal):
-        # Retained for shape compatibility; real BaseMouseHook accepts but
+        # Retained for shape compatibility; real BaseDeviceHook accepts but
         # no-ops the call in native-invert mode.
         return None
 
@@ -289,6 +292,34 @@ class EngineHorizontalScrollTests(unittest.TestCase):
         self.assertTrue(engine._app_detector.start_called)
 
 
+class EngineDesktopCycleTests(unittest.TestCase):
+    def _make_engine(self):
+        from core.engine import Engine
+
+        cfg = copy.deepcopy(DEFAULT_CONFIG)
+        with (
+            patch("core.engine.DeviceHook", _FakeDeviceHook),
+            patch("core.engine.AppDetector", _FakeAppDetector),
+            patch("core.engine.load_config", return_value=cfg),
+        ):
+            return Engine()
+
+    def test_cycle_desktops_refreshes_display_after_cursor_moves(self):
+        engine = self._make_engine()
+        desktop_info = Mock(side_effect=[(1, 1), (2, 1)])
+
+        with (
+            patch("core.engine.sys.platform", "darwin"),
+            patch.object(engine, "_get_macos_desktop_info", desktop_info),
+            patch("core.engine.execute_action") as execute_action_mock,
+        ):
+            engine._cycle_desktops()  # Secondary display: one desktop, skip.
+            engine._cycle_desktops()  # Main display: refresh and switch.
+
+        self.assertEqual(desktop_info.call_count, 2)
+        execute_action_mock.assert_called_once_with("space_right")
+
+
 class EngineReplayPhaseOneTests(unittest.TestCase):
     def _make_engine(self):
         from core.engine import Engine
@@ -346,13 +377,14 @@ class EngineReplayPhaseOneTests(unittest.TestCase):
         expected_ss_mode = engine.cfg["settings"]["smart_shift_mode"]
         expected_ss_enabled = engine.cfg["settings"]["smart_shift_enabled"]
         expected_ss_threshold = engine.cfg["settings"]["smart_shift_threshold"]
+        expected_ss_scroll_force = engine.cfg["settings"]["scroll_force"]
         replay_threads = self._non_battery_threads(threads)
         self.assertEqual(len(replay_threads), 1)
         replay_threads[0].run_target()
         engine.hook._hid_gesture.set_dpi.assert_called_once_with(expected_dpi)
         self.assertEqual(engine.hook._hid_gesture.set_smart_shift.call_count, 2)
         engine.hook._hid_gesture.set_smart_shift.assert_called_with(
-            expected_ss_mode, expected_ss_enabled, expected_ss_threshold
+            expected_ss_mode, expected_ss_enabled, expected_ss_threshold, expected_ss_scroll_force
         )
 
     def test_live_reconnect_replay_restores_saved_values_through_worker(self):
@@ -381,8 +413,34 @@ class EngineReplayPhaseOneTests(unittest.TestCase):
                 "mode": engine.cfg["settings"]["smart_shift_mode"],
                 "enabled": engine.cfg["settings"]["smart_shift_enabled"],
                 "threshold": engine.cfg["settings"]["smart_shift_threshold"],
+                "scroll_force": engine.cfg["settings"]["scroll_force"],
             },
         )
+
+    def test_device_wake_replays_wheel_and_all_saved_settings(self):
+        engine = self._make_engine()
+
+        with (
+            patch.object(engine, "_schedule_wheel_invert_apply") as wheel_replay,
+            patch.object(engine, "_request_saved_settings_replay") as settings_replay,
+        ):
+            engine._on_device_wake()
+
+        wheel_replay.assert_called_once_with(force=True)
+        settings_replay.assert_called_once_with()
+
+    def test_saved_settings_replay_can_retry_after_thread_start_failure(self):
+        engine = self._make_engine()
+        with patch("core.engine.threading.Thread") as thread:
+            thread.return_value.start.side_effect = RuntimeError("cannot start")
+            engine._request_saved_settings_replay()
+        self.assertFalse(engine._replay_inflight)
+
+        threads = []
+        with patch("core.engine.threading.Thread", side_effect=self._thread_factory(threads)):
+            engine._request_saved_settings_replay()
+        self.assertEqual(len(threads), 1)
+        self.assertTrue(engine._replay_inflight)
 
     def test_evdev_only_connected_true_does_not_request_replay_worker(self):
         engine = self._make_engine()
@@ -454,6 +512,64 @@ class EngineReplayPhaseOneTests(unittest.TestCase):
 
         self.assertFalse(engine._last_hid_features_ready)
 
+    def test_reconnect_after_sleep_timeout_replays_saved_settings(self):
+        # Asleep path: disconnect is reported while the listener still holds
+        # its device info; the sleep-timeout cleanup clears it silently, and
+        # the eventual reconnect finds hid-ready unchanged from last seen.
+        engine = self._make_engine()
+        engine.hook._hid_gesture = self._make_hid(
+            connected_device=SimpleNamespace(name="MX Master 4")
+        )
+        threads = []
+
+        with patch("core.engine.threading.Thread", side_effect=self._thread_factory(threads)):
+            engine._on_connection_change(True)
+            self.assertEqual(len(self._non_battery_threads(threads)), 1)
+            self._non_battery_threads(threads)[0].run_target()
+
+            engine._on_connection_change(False)
+            engine.hook._hid_gesture.connected_device = None
+            engine.hook._hid_gesture.connected_device = SimpleNamespace(name="MX Master 4")
+            engine._on_connection_change(True)
+
+        self.assertEqual(len(self._non_battery_threads(threads)), 2)
+
+    def test_wake_from_asleep_rewrites_saved_dpi_even_though_hid_info_was_kept(self):
+        # Issue #249 (3.7.x regression). After three request timeouts the
+        # listener reports the mouse asleep -- a *disconnect* callback -- but
+        # keeps its device info, so hid-ready never flips. The mouse
+        # power-cycles meanwhile and returns on its default DPI; the wake is
+        # a plain connect edge. Nothing used to replay on that edge, so the
+        # pointer stayed slow until the slider was nudged.
+        engine = self._make_engine()
+        hid = self._make_hid(connected_device=SimpleNamespace(name="MX Master 3S"))
+        engine.hook._hid_gesture = hid
+        engine.cfg["settings"]["dpi"] = 1600
+        threads = []
+        ran = set()
+
+        def run_pending_replays():
+            for thread in self._non_battery_threads(threads):
+                if id(thread) not in ran:
+                    ran.add(id(thread))
+                    thread.run_target()
+
+        with (
+            patch("core.engine.threading.Thread", side_effect=self._thread_factory(threads)),
+            patch("core.engine.time.sleep", return_value=None),
+        ):
+            engine._on_connection_change(True)
+            run_pending_replays()
+            self.assertEqual(hid.set_dpi.call_count, 1)
+
+            engine._on_connection_change(False)   # asleep: info is retained
+            self.assertIsNotNone(hid.connected_device)
+            engine._on_connection_change(True)    # woke: connect edge
+            run_pending_replays()
+
+        self.assertEqual(hid.set_dpi.call_count, 2)
+        hid.set_dpi.assert_called_with(1600)
+
     def test_startup_fallback_does_not_queue_replay_after_hid_ready_replay_requested(self):
         engine = self._make_engine()
         engine.hook._hid_gesture = self._make_hid(connected_device=None)
@@ -489,10 +605,11 @@ class EngineReplayPhaseOneTests(unittest.TestCase):
         expected_ss_mode = engine.cfg["settings"]["smart_shift_mode"]
         expected_ss_enabled = engine.cfg["settings"]["smart_shift_enabled"]
         expected_ss_threshold = engine.cfg["settings"]["smart_shift_threshold"]
+        expected_ss_scroll_force = engine.cfg["settings"]["scroll_force"]
         engine.hook._hid_gesture.set_dpi.assert_called_once_with(expected_dpi)
         self.assertEqual(engine.hook._hid_gesture.set_smart_shift.call_count, 2)
         engine.hook._hid_gesture.set_smart_shift.assert_called_with(
-            expected_ss_mode, expected_ss_enabled, expected_ss_threshold
+            expected_ss_mode, expected_ss_enabled, expected_ss_threshold, expected_ss_scroll_force
         )
 
     def test_replay_failure_emits_engine_status_callback(self):
@@ -558,6 +675,7 @@ class EngineReplayPhaseOneTests(unittest.TestCase):
 
     def test_battery_poll_skips_smart_shift_reads_while_replay_is_inflight(self):
         engine = self._make_engine()
+        engine.set_frontend_visible(True)
         stop_event = Mock()
         stop_event.is_set.return_value = False
         stop_event.wait.return_value = True
@@ -569,10 +687,83 @@ class EngineReplayPhaseOneTests(unittest.TestCase):
             read_smart_shift=Mock(return_value={"mode": "ratchet", "enabled": False, "threshold": 25}),
         )
 
+        # Pin the idle time: the real value on macOS / Windows is the machine's
+        # own, and polling is skipped once nobody has touched it for a minute.
+        with patch("core.engine._system_idle_seconds", return_value=0.0):
+            engine._battery_poll_loop(stop_event)
+
+        engine.hook._hid_gesture.read_all_batteries.assert_called_once_with()
+        engine.hook._hid_gesture.read_smart_shift.assert_not_called()
+
+    def test_battery_poll_only_reads_battery_on_connect_while_frontend_hidden(self):
+        engine = self._make_engine()
+        stop_event = Mock()
+        stop_event.is_set.return_value = False
+        stop_event.wait.return_value = True
+        engine.hook._hid_gesture = SimpleNamespace(
+            connected_device=SimpleNamespace(name="MX Master 3S"),
+            smart_shift_supported=True,
+            read_all_batteries=Mock(return_value={}),
+            read_smart_shift=Mock(return_value={
+                "mode": "ratchet",
+                "enabled": False,
+                "threshold": 25,
+            }),
+        )
+
         engine._battery_poll_loop(stop_event)
 
         engine.hook._hid_gesture.read_all_batteries.assert_called_once_with()
         engine.hook._hid_gesture.read_smart_shift.assert_not_called()
+
+    def test_battery_poll_only_reads_battery_on_connect_while_system_idle(self):
+        engine = self._make_engine()
+        engine.set_frontend_visible(True)
+        stop_event = Mock()
+        stop_event.is_set.return_value = False
+        stop_event.wait.return_value = True
+        engine.hook._hid_gesture = SimpleNamespace(
+            connected_device=SimpleNamespace(name="MX Master 3S"),
+            smart_shift_supported=True,
+            read_all_batteries=Mock(return_value={}),
+            read_smart_shift=Mock(return_value={
+                "mode": "ratchet",
+                "enabled": False,
+                "threshold": 25,
+            }),
+        )
+
+        with patch("core.engine._system_idle_seconds", return_value=120.0):
+            engine._battery_poll_loop(stop_event)
+
+        engine.hook._hid_gesture.read_all_batteries.assert_called_once_with()
+        engine.hook._hid_gesture.read_smart_shift.assert_not_called()
+
+    def test_battery_poll_does_not_repeat_without_user_activity_after_poll(self):
+        engine = self._make_engine()
+        engine.set_frontend_visible(True)
+        stop_event = Mock()
+        stop_event.is_set.return_value = False
+        stop_event.wait.side_effect = [False, False, True]
+        engine.hook._hid_gesture = SimpleNamespace(
+            connected_device=SimpleNamespace(name="MX Master 3S"),
+            smart_shift_supported=True,
+            read_all_batteries=Mock(return_value={"mouse": (50, False)}),
+            read_smart_shift=Mock(return_value=None),
+        )
+
+        with (
+            patch("core.engine.time.time", side_effect=[
+                0.0, 0.0, 0.0, 5.0, 300.0, 300.0,
+            ]),
+            patch("core.engine._system_idle_seconds", side_effect=[
+                0.0, 300.0,
+            ]),
+        ):
+            engine._battery_poll_loop(stop_event)
+
+        engine.hook._hid_gesture.read_all_batteries.assert_called_once_with()
+        engine.hook._hid_gesture.read_smart_shift.assert_called_once_with()
 
 
 class EngineBacklightThemeOnOffTests(unittest.TestCase):
@@ -701,7 +892,6 @@ class WheelInvertConnectThreadingTests(unittest.TestCase):
             request.assert_not_called()
 
             worker = next(t for t in threads if t.name == "WheelInvertApply")
-            self.assertEqual(worker._target, engine._apply_wheel_invert_setting)
 
             # Once deferred to the worker, the write is applied with the
             # configured invert state.

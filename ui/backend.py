@@ -22,9 +22,11 @@ from core.config import (
     PROFILE_BUTTON_NAMES, set_mapping, create_profile, delete_profile,
     get_icon_for_exe, get_profile_crown_smooth, set_profile_crown_smooth,
     HAPTIC_ELIGIBLE_ACTIONS, set_action_haptic, set_button_haptic,
+    GESTURE_SWIPE_ACTION, SWIPE_CAPABLE_BUTTONS, GESTURE_SWIPE_DIRECTIONS,
 )
 from core import app_catalog
 from core.device_layouts import get_device_layout, get_manual_layout_choices
+from core.key_capture import create_super_key_guard
 from core.logi_device_catalog import LOGI_DEVICE_LAYOUTS
 from core.key_registry import (
     ShortcutParseError,
@@ -83,7 +85,24 @@ def _action_label(action_id):
         return custom_action_label(action_id)
     if action_id.startswith(OPEN_APP_PREFIX):
         return open_app_label(action_id)
+    if action_id == GESTURE_SWIPE_ACTION:
+        return "Gesture Swipe"
     return ACTIONS.get(action_id, {}).get("label", "Do Nothing")
+
+
+def _augment_with_button_gesture_keys(eff):
+    """Add the Gesture Swipe keys (four ``<btn>_<direction>`` swipe keys plus the
+    ``<btn>_tap`` key) for each swipe-capable button the device exposes, so the
+    gesture editor can read and write them. ``None`` passes through."""
+    if eff is None:
+        return None
+    eff_set = set(eff)
+    for btn in SWIPE_CAPABLE_BUTTONS:
+        if btn in eff_set:
+            eff_set.add(f"{btn}_tap")
+            for direction in GESTURE_SWIPE_DIRECTIONS:
+                eff_set.add(f"{btn}_{direction}")
+    return eff_set
 
 
 def _qt_shortcut_modifier_name(name):
@@ -209,6 +228,10 @@ def _normalize_directory_path(path: str) -> str:
     return os.path.normpath(expanded)
 
 
+BATTERY_ALERT_LEVELS = (20, 5)
+BATTERY_ALERT_REARM_LEVEL = 30
+
+
 class Backend(QObject):
     """QML-exposed backend that bridges the engine and configuration."""
 
@@ -223,6 +246,9 @@ class Backend(QObject):
     mouseConnectedChanged = Signal()
     hidFeaturesReadyChanged = Signal()
     batteryLevelChanged = Signal()
+    batteryChargingChanged = Signal()
+    batteryLastKnownLevelChanged = Signal()
+    batteryLow = Signal(str, int)
     debugLogChanged = Signal()
     debugEventsEnabledChanged = Signal()
     gestureStateChanged = Signal()
@@ -237,6 +263,7 @@ class Backend(QObject):
     updateInstallChanged = Signal()
     calibrationModeChanged = Signal()
     calibrationCustomImageChanged = Signal()
+    superKeyHeldChanged = Signal()
 
     # Internal cross-thread signals
     _profileSwitchRequest = Signal(str)
@@ -253,6 +280,7 @@ class Backend(QObject):
     _updateInstallProgressRequest = Signal(int)
     _showRingRequest = Signal(list, bool)
     _hideRingRequest = Signal()
+    _superKeyHeldRequest = Signal(bool)
 
     def __init__(self, engine=None, parent=None, root_dir=None):
         super().__init__(parent)
@@ -272,10 +300,11 @@ class Backend(QObject):
         self._connected_device_source = ""
         self._connected_device_transport = ""
         self._battery_level = -1
-        self._battery_by_type = {}      # {device_type: level} for multi-device
+        self._battery_by_type = {}      # {device_type: (level, charging)}
         self._calibration_mode = False  # hidden dev layout-calibration overlay
         self._calibration_custom_image = ""  # user-loaded calibration photo (URL)
         self._system_dark = False       # last OS dark-mode state (for backlight)
+        self._battery_charging = False
         self._hid_features_ready = False
         self._debug_lines = []
         self._debug_events_enabled = bool(
@@ -308,6 +337,8 @@ class Backend(QObject):
         self._update_state = UpdateCheckState.from_dict(
             self._cfg.get("settings", {}).get("update_check_state", {})
         )
+        self._super_key_guard = None    # created on first shortcut recording
+        self._super_key_held = False
         self._update_timer = QTimer(self)
         self._update_timer.setInterval(DEFAULT_AUTO_CHECK_INTERVAL_SECONDS * 1000)
         self._update_timer.timeout.connect(lambda: self._startUpdateCheck(manual=False))
@@ -353,6 +384,14 @@ class Backend(QObject):
             self._handleShowRing, Qt.QueuedConnection)
         self._hideRingRequest.connect(
             self._handleHideRing, Qt.QueuedConnection)
+        self._superKeyHeldRequest.connect(
+            self._handleSuperKeyHeld, Qt.QueuedConnection)
+
+        # Safety net: never leave the shortcut-recording keyboard hook
+        # installed if the app quits while the capture dialog is open.
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self.endShortcutCapture)
 
         self._ring_overlay = None  # created lazily on first show
         self._ring_visible = False  # thread-safe flag (avoids Qt isVisible() off main thread)
@@ -621,9 +660,18 @@ class Backend(QObject):
     def smartShiftThreshold(self):
         return int(self._cfg.get("settings", {}).get("smart_shift_threshold", 25))
 
+    @Property(int, notify=smartShiftChanged)
+    def scrollForce(self):
+        return int(self._cfg.get("settings", {}).get("scroll_force", 50))
+
     @Property(bool, notify=hidFeaturesReadyChanged)
     def smartShiftSupported(self):
         return self._engine.smart_shift_supported if self._engine else False
+
+    @Property(bool, notify=hidFeaturesReadyChanged)
+    def smartShiftForceSupported(self):
+        """True only on enhanced SmartShift (0x2111) devices that support scroll_force control."""
+        return self._engine.smart_shift_force_supported if self._engine else False
 
     @Property(bool, notify=deviceLayoutChanged)
     def deviceHasSmartShift(self):
@@ -963,6 +1011,7 @@ class Backend(QObject):
                 "recognized": False, "layoutKind": "", "hotspots": [], "crown": None,
                 "note": "", "image": "", "imageWidth": 220,
                 "imageHeight": 220, "hasCrown": False, "battery": -1,
+                "batteryCharging": False, "batteryLastKnown": -1,
                 "actionCategories": self._action_categories_for(
                     self._hidden_actions_for(device_type, None)),
             }
@@ -982,7 +1031,8 @@ class Backend(QObject):
             os.path.abspath(os.path.join(self._root_dir, "images", asset))
         ).toString() if asset else ""
         # Per-device battery (multiplexer reads each device's own level).
-        battery = self._battery_by_type.get(device_type, -1)
+        battery, battery_charging = self._battery_by_type.get(
+            device_type, (-1, False))
         # Only surface hotspots for keys the device actually exposes.
         hotspots = [
             h for h in layout.get("hotspots", [])
@@ -1012,6 +1062,9 @@ class Backend(QObject):
             "imageHeight": layout.get("image_height", 220),
             "hasCrown": any(str(b).startswith("crown_") for b in supported_set),
             "battery": battery,
+            "batteryCharging": battery_charging,
+            "batteryLastKnown": self._battery_state(
+                getattr(device, "key", "") or "")["level"],
             "actionCategories": self._action_categories_for(
                 self._hidden_actions_for(device_type, supported_set)),
         }
@@ -1187,6 +1240,21 @@ class Backend(QObject):
     def supportsGestureDirections(self):
         return sys.platform in ("darwin", "win32", "linux")
 
+    @Property(list, notify=deviceLayoutChanged)
+    def gestureSwipeButtons(self):
+        """Buttons the connected device advertises that can be put into Gesture
+        Swipe mode (thumb Gesture button, Sense Panel, mode shift, back, forward,
+        middle). Empty when the platform/device doesn't support it. Drives the
+        per-button "Gesture Swipe" chip in the UI."""
+        if not self.supportsGestureDirections:
+            return []
+        # Any connected device counts: with a keyboard and a mouse bound, the
+        # tracked device may be the keyboard, which has none of these.
+        btns = set(self._effective_supported_buttons or ())
+        for device in (self._engine.connected_devices if self._engine else []):
+            btns.update(getattr(device, "supported_buttons", None) or ())
+        return [b for b in SWIPE_CAPABLE_BUTTONS if b in btns]
+
     @Property(bool, constant=True)
     def isMacOS(self):
         return sys.platform == "darwin"
@@ -1283,6 +1351,69 @@ class Backend(QObject):
     @Property(int, notify=batteryLevelChanged)
     def batteryLevel(self):
         return self._battery_level
+
+    @Property(bool, notify=batteryChargingChanged)
+    def batteryCharging(self):
+        return self._battery_charging
+
+    @Property(int, notify=batteryLastKnownLevelChanged)
+    def batteryLastKnownLevel(self):
+        return self._battery_state(self._connected_device_key)["level"]
+
+    def syncLanguage(self, language):
+        self._cfg.setdefault("settings", {})["language"] = language
+
+    def _battery_identity(self, device_type):
+        """(config key, display name) of the connected device of this type."""
+        if device_type == self._device_type:
+            return self._connected_device_key, self._device_display_name
+        for device in (self._engine.connected_devices if self._engine else []):
+            if (getattr(device, "device_type", "mouse") or "mouse") == device_type:
+                return (getattr(device, "key", "") or "",
+                        getattr(device, "display_name", "") or "")
+        return None, ""
+
+    def _battery_state(self, device_key):
+        states = self._cfg.get("settings", {}).get("battery_state")
+        saved = states.get(device_key) if isinstance(states, dict) else None
+        saved = saved if isinstance(saved, dict) else {}
+        level = saved.get("level")
+        alerted = saved.get("alerted")
+        return {
+            "level": level if type(level) is int and 0 <= level <= 100 else -1,
+            "alerted": alerted if alerted in BATTERY_ALERT_LEVELS else None,
+        }
+
+    def _update_battery_state(self, level, device_key, device_name):
+        """Remember the level and alert once per threshold. Returns True when
+        the remembered state changed."""
+        old = self._battery_state(device_key)
+        new = {"level": level, "alerted": old["alerted"]}
+        reached = min((t for t in BATTERY_ALERT_LEVELS if level <= t), default=None)
+        alert = reached is not None and (
+            old["alerted"] is None or reached < old["alerted"]
+        )
+        if alert:
+            new["alerted"] = reached
+        elif level >= BATTERY_ALERT_REARM_LEVEL:
+            new["alerted"] = None
+        if new != old:
+            settings = self._cfg.setdefault("settings", {})
+            states = settings.get("battery_state")
+            settings["battery_state"] = {
+                **(states if isinstance(states, dict) else {}),
+                device_key: new,
+            }
+            try:
+                save_config(self._cfg)
+            except OSError as exc:
+                print(f"[Backend] Failed to save battery state: {exc}")
+            if self._engine:
+                self._engine.cfg = self._cfg
+            self.batteryLastKnownLevelChanged.emit()
+        if alert:
+            self.batteryLow.emit(device_name, level)
+        return new != old
 
     @Property(str, notify=debugLogChanged)
     def debugLog(self):
@@ -1921,19 +2052,24 @@ class Backend(QObject):
             self._engine.set_dpi(dpi)
         self.settingsChanged.emit()
 
-    def _applySmartShift(self, mode=None, enabled=None, threshold=None):
+    def _applySmartShift(self, mode=None, enabled=None, threshold=None, scroll_force=None):
         """Update one or more SmartShift settings, persist config, and push to device."""
+        if scroll_force is not None:
+            scroll_force = max(1, min(100, int(scroll_force)))
         settings = self._cfg.setdefault("settings", {})
         current_mode = settings.get("smart_shift_mode", "ratchet")
         current_enabled = settings.get("smart_shift_enabled", False)
         current_threshold = settings.get("smart_shift_threshold", 25)
+        current_scroll_force = settings.get("scroll_force", 50)
         next_mode = current_mode if mode is None else mode
         next_enabled = current_enabled if enabled is None else enabled
         next_threshold = current_threshold if threshold is None else threshold
+        next_scroll_force = current_scroll_force if scroll_force is None else scroll_force
         if (
             next_mode == current_mode
             and next_enabled == current_enabled
             and next_threshold == current_threshold
+            and next_scroll_force == current_scroll_force
         ):
             return
         if mode is not None:
@@ -1942,12 +2078,15 @@ class Backend(QObject):
             settings["smart_shift_enabled"] = enabled
         if threshold is not None:
             settings["smart_shift_threshold"] = threshold
+        if scroll_force is not None:
+            settings["scroll_force"] = scroll_force
         save_config(self._cfg)
         if self._engine:
             self._engine.set_smart_shift(
                 settings.get("smart_shift_mode", "ratchet"),
                 settings.get("smart_shift_enabled", False),
                 settings.get("smart_shift_threshold", 25),
+                settings.get("scroll_force", 50),
             )
         self.smartShiftChanged.emit()
 
@@ -2039,6 +2178,10 @@ class Backend(QObject):
                 target=lambda: self._engine.set_force_sensitivity(value),
                 daemon=True, name="SetForceSensitivity"
             ).start()
+
+    @Slot(int)
+    def setScrollForce(self, scroll_force):
+        self._applySmartShift(scroll_force=scroll_force)
 
     @Slot(bool)
     def setInvertVScroll(self, value):
@@ -2319,9 +2462,10 @@ class Backend(QObject):
                  if (getattr(d, "device_type", "mouse") or "mouse") == deviceType),
                 None,
             )
-            device_buttons = set(
-                getattr(device, "supported_buttons", None)
-                or PROFILE_BUTTON_NAMES.keys()
+            device_buttons = (
+                _augment_with_button_gesture_keys(
+                    getattr(device, "supported_buttons", None) or None)
+                or set(PROFILE_BUTTON_NAMES)
             )
         else:
             device_buttons = set(
@@ -2347,6 +2491,53 @@ class Backend(QObject):
     @Slot(int, int, str, result=str)
     def shortcutComboFromQtEvent(self, key, modifiers, text):
         return _qt_shortcut_combo(key, modifiers, text)
+
+    @Slot(int, int, str, result=str)
+    def shortcutComboFromCaptureEvent(self, key, modifiers, text):
+        """Build a combo from a Qt event, folding in a swallowed Super key.
+
+        While recording on Windows the Super key never reaches Qt (the guard
+        eats it so the Start menu stays closed), so its state comes from the
+        guard instead of the event's modifiers.
+        """
+        modifiers = _qt_enum_int(modifiers)
+        if self._super_key_guard is not None and self._super_key_guard.super_held:
+            modifiers |= _qt_enum_int(Qt.MetaModifier)
+        return _qt_shortcut_combo(key, modifiers, text)
+
+    @Slot(result=bool)
+    def beginShortcutCapture(self):
+        """Arm the recorder's keyboard guard. Returns True when it is active."""
+        if self._super_key_guard is None:
+            self._super_key_guard = create_super_key_guard()
+        try:
+            started = self._super_key_guard.start(self._superKeyHeldRequest.emit)
+        except Exception:
+            started = False
+        self._handleSuperKeyHeld(False)
+        return bool(started)
+
+    @Slot()
+    def endShortcutCapture(self):
+        """Disarm the recorder's keyboard guard (safe to call repeatedly)."""
+        if self._super_key_guard is not None:
+            try:
+                self._super_key_guard.stop()
+            except Exception:
+                pass
+        self._handleSuperKeyHeld(False)
+
+    @Property(bool, notify=superKeyHeldChanged)
+    def superKeyHeld(self):
+        return self._super_key_held
+
+    @Slot(bool)
+    def _handleSuperKeyHeld(self, held):
+        held = bool(held)
+        if held == self._super_key_held:
+            return
+        self._super_key_held = held
+        self.superKeyHeldChanged.emit()
 
     @Slot(str, result=str)
     def canonicalizeCustomShortcut(self, text):
@@ -2478,12 +2669,12 @@ class Backend(QObject):
         """Called from engine/hook thread — posts to Qt main thread."""
         self._connectionChangeRequest.emit(connected)
 
-    def _onEngineBatteryRead(self, levels):
+    def _onEngineBatteryRead(self, readings):
         """Called from engine thread — posts to Qt main thread.
 
-        ``levels`` is a {device_type: level} dict (multi-device aware).
+        ``readings`` is {device_type: (level, charging)}, multi-device aware.
         """
-        self._batteryChangeRequest.emit(levels)
+        self._batteryChangeRequest.emit(readings)
 
     def _onEngineDebugMessage(self, message):
         """Called from engine/hook thread — posts to Qt main thread."""
@@ -2527,6 +2718,11 @@ class Backend(QObject):
         # overwriting whatever the user chose in the UI.
         if enabled:
             settings["smart_shift_threshold"] = state.get("threshold", 25)
+        # Accept device-reported scroll_force when present and non-zero (enhanced devices only).
+        # Zero means "not reported" (basic devices or older firmware), so don't overwrite.
+        reported_scroll_force = state.get("scroll_force", 0)
+        if reported_scroll_force:
+            settings["scroll_force"] = reported_scroll_force
         self.smartShiftChanged.emit()
 
     def _onEngineStatusMessage(self, message):
@@ -2666,6 +2862,9 @@ class Backend(QObject):
             if self._battery_level != -1:
                 self._battery_level = -1
                 self.batteryLevelChanged.emit()
+        if (not connected or device_source == "evdev") and self._battery_charging:
+            self._battery_charging = False
+            self.batteryChargingChanged.emit()
         if self._hid_features_ready != previous_hid_features_ready:
             self.hidFeaturesReadyChanged.emit()
             self.forceSensingChanged.emit()
@@ -2763,6 +2962,7 @@ class Backend(QObject):
         if device_key != self._connected_device_key:
             self._connected_device_key = device_key
             info_changed = True
+            self.batteryLastKnownLevelChanged.emit()
         if source != self._connected_device_source:
             self._connected_device_source = source
             info_changed = True
@@ -2810,6 +3010,9 @@ class Backend(QObject):
             eff = get_buttons_for_layout(override_key)
         else:
             eff = getattr(device, "supported_buttons", None)
+        # Surface the per-button slide-gesture direction keys for whichever
+        # owner buttons this device exposes, so the swipe editor can bind them.
+        eff = _augment_with_button_gesture_keys(eff)
         old_eff = self._effective_supported_buttons
         self._effective_supported_buttons = eff
 
@@ -2822,17 +3025,33 @@ class Backend(QObject):
             self.deviceLayoutChanged.emit()
 
     @Slot(object)
-    def _handleBatteryChange(self, levels):
-        """Runs on Qt main thread. ``levels`` is {device_type: level}."""
-        self._battery_by_type = dict(levels or {})
-        # Legacy single-value property tracks the primary (currently tracked)
+    def _handleBatteryChange(self, readings):
+        """Runs on Qt main thread. ``readings`` is
+        {device_type: (level, charging)} and may cover only some devices."""
+        readings = dict(readings or {})
+        merged = {**self._battery_by_type, **readings}
+        changed = merged != self._battery_by_type
+        self._battery_by_type = merged
+        # The single-value properties track the primary (currently tracked)
         # device, falling back to the mouse.
-        self._battery_level = self._battery_by_type.get(
-            self._device_type,
-            self._battery_by_type.get("mouse", -1),
+        level, charging = merged.get(
+            self._device_type, merged.get("mouse", (-1, False))
         )
-        self.batteryLevelChanged.emit()
-        self._bump_device_tick()
+        if level != self._battery_level:
+            self._battery_level = level
+            self.batteryLevelChanged.emit()
+        if charging != self._battery_charging:
+            self._battery_charging = charging
+            self.batteryChargingChanged.emit()
+        if self._mouse_connected:
+            for device_type, (level, charging) in readings.items():
+                if charging or level < 0:
+                    continue
+                key, name = self._battery_identity(device_type)
+                if key is not None:
+                    changed |= self._update_battery_state(level, key, name)
+        if changed:
+            self._bump_device_tick()
 
     @Slot(str)
     def _handleDebugMessage(self, message):

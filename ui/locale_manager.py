@@ -61,6 +61,9 @@ _TRANSLATIONS = {
         # Mouse page — connection / status
         "device.connected": "Connected",
         "device.not_connected": "Not Connected",
+        "device.battery_charging": "Charging",
+        "device.battery_charging_last": "Charging (last {level}%)",
+        "device.battery_charged": "Charged",
         "device.waiting_for_connection": "Waiting for connection",
         "device.connect_mouse": "Connect your Logitech mouse",
         "device.connect_mouse_desc": "Mouser will detect the active device, unlock button mapping, and enable the correct layout mode as soon as the mouse is available.",
@@ -185,6 +188,9 @@ _TRANSLATIONS = {
         "scroll.smart_shift_desc": "Automatically switches the scroll wheel from line-by-line scrolling to hyper-fast scrolling when you scroll faster.",
         "scroll.sensitivity_value": "SENSITIVITY VALUE",
         "scroll.scroll_mode_section": "SCROLL MODE",
+        "scroll.scroll_force": "Scroll Force",
+        "scroll.scroll_force_desc": "Adjust the ratchet firmness of the scroll wheel. Lower = smooth and subtle, higher = firm and precise.",
+        "scroll.scroll_force_value": "FORCE",
         "scroll.appearance": "Appearance",
         "scroll.appearance_desc": "Choose whether Mouser follows the system, stays light, or stays dark.",
         "scroll.system": "System",
@@ -259,7 +265,12 @@ _TRANSLATIONS = {
         # Key-capture dialog
         "key_capture.title": "Custom Shortcut",
         "key_capture.placeholder": "e.g. super+shift+f5",
-        "key_capture.valid_keys": "Valid keys: ctrl/control, shift, alt/option/opt, super (aliases: cmd, command, meta, win, windows),\n0\u20139, a\u2013z, f1\u2013f12, space, tab, enter, esc, left, right, up, down, delete, ...",
+        "key_capture.placeholder_recording": "Press your shortcut\u2026",
+        "key_capture.record_hint": "Press the keys you want. Modifier keys such as Win are captured here instead of reaching the system.",
+        "key_capture.type_hint": "Type the shortcut with + between keys, e.g. super+shift+f5.",
+        "key_capture.mode_type": "Type instead",
+        "key_capture.mode_record": "Record keys",
+        "key_capture.valid_keys": "Valid keys: ctrl/control, shift, alt/option/opt, super (aliases: cmd, command, meta, win, windows),\n0\u20139, a\u2013z, f1\u2013f24, space, tab, enter, esc, left, right, up, down, delete, ...",
         "key_capture.reserved_warning": "The operating system may intercept this shortcut. It can still be saved, but behavior may vary by system.",
         "key_capture.error.unsupported_key": "Choose a different key. %1 isn't available in Mouser.",
         "key_capture.error.unknown_key": "We don't recognize: %1.",
@@ -282,6 +293,7 @@ _TRANSLATIONS = {
         "tray.update_available": "Mouser {version} is available. Open the release page to download it.",
         "tray.quit": "Quit Mouser",
         "tray.tray_message": "Mouser is running in the system tray. Click the icon to open settings.",
+        "tray.battery_low": "{device}: battery at {level}%. Charge it or replace the battery soon.",
 
         # Accessibility dialog (macOS)
         "accessibility.title": "Accessibility Permission Required",
@@ -363,6 +375,9 @@ _TRANSLATIONS = {
 
         "device.connected": "\u5df2\u8fde\u63a5",
         "device.not_connected": "\u672a\u8fde\u63a5",
+        "device.battery_charging": "\u5145\u7535\u4e2d",
+        "device.battery_charging_last": "\u5145\u7535\u4e2d\uff08\u4e0a\u6b21 {level}%\uff09",
+        "device.battery_charged": "\u5df2\u5145\u6ee1",
         "device.waiting_for_connection": "\u7b49\u5f85\u8fde\u63a5",
         "device.connect_mouse": "\u8fde\u63a5\u60a8\u7684\u7f57\u6280\u9f20\u6807",
         "device.connect_mouse_desc": "Mouser \u5c06\u68c0\u6d4b\u6d3b\u52a8\u8bbe\u5907\uff0c\u89e3\u9501\u6309\u952e\u6620\u5c04\uff0c\u5e76\u5728\u9f20\u6807\u53ef\u7528\u540e\u542f\u7528\u6b63\u786e\u7684\u5e03\u5c40\u6a21\u5f0f\u3002",
@@ -479,6 +494,9 @@ _TRANSLATIONS = {
         "scroll.smart_shift_desc": "\u6eda\u8f6e\u6eda\u52a8\u8f83\u5feb\u65f6\uff0c\u81ea\u52a8\u4ece\u9010\u884c\u6eda\u52a8\u5207\u6362\u5230\u9ad8\u901f\u98de\u8f6e\u6a21\u5f0f\u3002",
         "scroll.sensitivity_value": "\u7075\u654f\u5ea6",
         "scroll.scroll_mode_section": "\u6eda\u8f6e\u6a21\u5f0f",
+        "scroll.scroll_force": "\u6eda\u8f6e\u529b\u5ea6",
+        "scroll.scroll_force_desc": "\u8c03\u6574\u6eda\u8f6e\u68d8\u8f6e\u624b\u611f\u7684\u677e\u7d27\u7a0b\u5ea6\u3002\u503c\u8d8a\u4f4e\uff0c\u6eda\u52a8\u8d8a\u987a\u6ed1\uff1b\u503c\u8d8a\u9ad8\uff0c\u68d8\u611f\u8d8a\u6e05\u6670\u3002",
+        "scroll.scroll_force_value": "\u529b\u5ea6",
         "scroll.appearance": "\u5916\u89c2",
         "scroll.appearance_desc": "\u9009\u62e9 Mouser \u662f\u8ddf\u968f\u7cfb\u7edf\u3001\u4fdd\u6301\u6d45\u8272\u8fd8\u662f\u4fdd\u6301\u6df1\u8272\u3002",
         "scroll.system": "\u7cfb\u7edf",
@@ -552,7 +570,12 @@ _TRANSLATIONS = {
 
         "key_capture.title": "\u81ea\u5b9a\u4e49\u5feb\u6377\u952e",
         "key_capture.placeholder": "\u4f8b\u5982\uff1asuper+shift+f5",
-        "key_capture.valid_keys": "\u6709\u6548\u6309\u952e\uff1actrl/control\u3001shift\u3001alt/option/opt\u3001super\uff08\u522b\u540d\uff1acmd\u3001command\u3001meta\u3001win\u3001windows\uff09\u30010\u20139\u3001a\u2013z\u3001f1\u2013f12\u3001\nspace\u3001tab\u3001enter\u3001esc\u3001left\u3001right\u3001up\u3001down\u3001delete\u2026\u2026",
+        "key_capture.placeholder_recording": "\u8bf7\u6309\u4e0b\u5feb\u6377\u952e\u2026",
+        "key_capture.record_hint": "\u8bf7\u76f4\u63a5\u6309\u4e0b\u6240\u9700\u6309\u952e\u3002Win \u7b49\u4fee\u9970\u952e\u4f1a\u5728\u6b64\u5904\u88ab\u6355\u83b7\uff0c\u4e0d\u4f1a\u4f20\u9012\u7ed9\u7cfb\u7edf\u3002",
+        "key_capture.type_hint": "\u4f7f\u7528 + \u8fde\u63a5\u5404\u4e2a\u6309\u952e\u8f93\u5165\uff0c\u4f8b\u5982\uff1asuper+shift+f5\u3002",
+        "key_capture.mode_type": "\u6539\u4e3a\u8f93\u5165",
+        "key_capture.mode_record": "\u5f55\u5236\u6309\u952e",
+        "key_capture.valid_keys": "\u6709\u6548\u6309\u952e\uff1actrl/control\u3001shift\u3001alt/option/opt\u3001super\uff08\u522b\u540d\uff1acmd\u3001command\u3001meta\u3001win\u3001windows\uff09\u30010\u20139\u3001a\u2013z\u3001f1\u2013f24\u3001\nspace\u3001tab\u3001enter\u3001esc\u3001left\u3001right\u3001up\u3001down\u3001delete\u2026\u2026",
         "key_capture.reserved_warning": "\u64cd\u4f5c\u7cfb\u7edf\u53ef\u80fd\u4f1a\u622a\u83b7\u8fd9\u4e2a\u5feb\u6377\u952e\u3002\u4ecd\u53ef\u4ee5\u4fdd\u5b58\uff0c\u4f46\u5177\u4f53\u884c\u4e3a\u53ef\u80fd\u56e0\u7cfb\u7edf\u800c\u5f02\u3002",
         "key_capture.error.unsupported_key": "\u8bf7\u9009\u62e9\u5176\u4ed6\u6309\u952e\u3002%1 \u5728 Mouser \u4e2d\u4e0d\u53ef\u7528\u3002",
         "key_capture.error.unknown_key": "\u65e0\u6cd5\u8bc6\u522b\uff1a%1\u3002",
@@ -574,6 +597,7 @@ _TRANSLATIONS = {
         "tray.update_available": "Mouser {version} \u53ef\u7528\u3002\u8bf7\u6253\u5f00\u53d1\u5e03\u9875\u9762\u624b\u52a8\u4e0b\u8f7d\u3002",
         "tray.quit": "\u9000\u51fa Mouser",
         "tray.tray_message": "Mouser \u6b63\u5728\u7cfb\u7edf\u6258\u76d8\u4e2d\u8fd0\u884c\u3002\u70b9\u51fb\u56fe\u6807\u6253\u5f00\u8bbe\u7f6e\u3002",
+        "tray.battery_low": "{device}\uff1a\u7535\u6c60\u7535\u91cf\u4e3a {level}%\uff0c\u8bf7\u5c3d\u5feb\u5145\u7535\u6216\u66f4\u6362\u7535\u6c60\u3002",
 
         "accessibility.title": "\u9700\u8981\u8f85\u52a9\u529f\u80fd\u6743\u9650",
         "accessibility.text": (
@@ -650,6 +674,9 @@ _TRANSLATIONS = {
 
         "device.connected": "\u5df2\u9023\u7dda",
         "device.not_connected": "\u672a\u9023\u7dda",
+        "device.battery_charging": "\u5145\u96fb\u4e2d",
+        "device.battery_charging_last": "\u5145\u96fb\u4e2d\uff08\u4e0a\u6b21 {level}%\uff09",
+        "device.battery_charged": "\u5df2\u5145\u6eff",
         "device.waiting_for_connection": "\u7b49\u5f85\u9023\u7dda",
         "device.connect_mouse": "\u9023\u63a5\u60a8\u7684\u7f85\u6280\u6ed1\u9f20",
         "device.connect_mouse_desc": "Mouser \u5c07\u5075\u6e2c\u6d3b\u52d5\u88dd\u7f6e\uff0c\u89e3\u9396\u6309\u9375\u5c0d\u6620\uff0c\u4e26\u5728\u6ed1\u9f20\u53ef\u7528\u5f8c\u555f\u7528\u6b63\u78ba\u7684\u7248\u9762\u914d\u7f6e\u6a21\u5f0f\u3002",
@@ -766,6 +793,9 @@ _TRANSLATIONS = {
         "scroll.smart_shift_desc": "\u6372\u8ef8\u6eda\u52d5\u8f03\u5feb\u6642\uff0c\u81ea\u52d5\u5f9e\u9010\u884c\u6372\u52d5\u5207\u63db\u5230\u9ad8\u901f\u98db\u8f2a\u6a21\u5f0f\u3002",
         "scroll.sensitivity_value": "\u9748\u654f\u5ea6",
         "scroll.scroll_mode_section": "\u6eda\u8f2a\u6a21\u5f0f",
+        "scroll.scroll_force": "\u6eda\u8f2a\u529b\u9053",
+        "scroll.scroll_force_desc": "\u8abf\u6574\u6efe\u8f2a\u68d8\u8f2a\u624b\u611f\u7684\u9b06\u7dca\u7a0b\u5ea6\u3002\u503c\u8d8a\u4f4e\uff0c\u6efe\u52d5\u8d8a\u9806\u6ed1\uff1b\u503c\u8d8a\u9ad8\uff0c\u68d8\u611f\u8d8a\u6e05\u6670\u3002",
+        "scroll.scroll_force_value": "\u529b\u9053",
         "scroll.appearance": "\u5916\u89c0",
         "scroll.appearance_desc": "\u9078\u64c7 Mouser \u662f\u8ddf\u96a8\u7cfb\u7d71\u3001\u4fdd\u6301\u6dfa\u8272\u9084\u662f\u4fdd\u6301\u6df1\u8272\u3002",
         "scroll.system": "\u7cfb\u7d71",
@@ -839,7 +869,12 @@ _TRANSLATIONS = {
 
         "key_capture.title": "\u81ea\u8a02\u5feb\u901f\u9375",
         "key_capture.placeholder": "\u4f8b\u5982\uff1asuper+shift+f5",
-        "key_capture.valid_keys": "\u6709\u6548\u6309\u9375\uff1actrl/control\u3001shift\u3001alt/option/opt\u3001super\uff08\u5225\u540d\uff1acmd\u3001command\u3001meta\u3001win\u3001windows\uff09\u30010\u20139\u3001a\u2013z\u3001f1\u2013f12\u3001\nspace\u3001tab\u3001enter\u3001esc\u3001left\u3001right\u3001up\u3001down\u3001delete\u2026\u2026",
+        "key_capture.placeholder_recording": "\u8acb\u6309\u4e0b\u5feb\u901f\u9375\u2026",
+        "key_capture.record_hint": "\u8acb\u76f4\u63a5\u6309\u4e0b\u6240\u9700\u6309\u9375\u3002Win \u7b49\u4fee\u98fe\u9375\u6703\u5728\u6b64\u8655\u88ab\u64f7\u53d6\uff0c\u4e0d\u6703\u50b3\u905e\u7d66\u7cfb\u7d71\u3002",
+        "key_capture.type_hint": "\u4f7f\u7528 + \u9023\u63a5\u5404\u500b\u6309\u9375\u8f38\u5165\uff0c\u4f8b\u5982\uff1asuper+shift+f5\u3002",
+        "key_capture.mode_type": "\u6539\u70ba\u8f38\u5165",
+        "key_capture.mode_record": "\u9304\u88fd\u6309\u9375",
+        "key_capture.valid_keys": "\u6709\u6548\u6309\u9375\uff1actrl/control\u3001shift\u3001alt/option/opt\u3001super\uff08\u5225\u540d\uff1acmd\u3001command\u3001meta\u3001win\u3001windows\uff09\u30010\u20139\u3001a\u2013z\u3001f1\u2013f24\u3001\nspace\u3001tab\u3001enter\u3001esc\u3001left\u3001right\u3001up\u3001down\u3001delete\u2026\u2026",
         "key_capture.reserved_warning": "\u64cd\u4f5c\u7cfb\u7d71\u53ef\u80fd\u6703\u622a\u7372\u6b64\u5feb\u901f\u9375\u3002\u4ecd\u53ef\u4ee5\u5132\u5b58\uff0c\u4f46\u884c\u70ba\u53ef\u80fd\u56e0\u7cfb\u7d71\u800c\u7570\u3002",
         "key_capture.error.unsupported_key": "\u8acb\u9078\u64c7\u5176\u4ed6\u6309\u9375\u3002%1 \u5728 Mouser \u4e2d\u7121\u6cd5\u4f7f\u7528\u3002",
         "key_capture.error.unknown_key": "\u7121\u6cd5\u8b58\u5225\uff1a%1\u3002",
@@ -861,6 +896,7 @@ _TRANSLATIONS = {
         "tray.update_available": "Mouser {version} \u53ef\u7528\u3002\u8acb\u958b\u555f\u767c\u5e03\u9801\u9762\u624b\u52d5\u4e0b\u8f09\u3002",
         "tray.quit": "\u7d50\u675f Mouser",
         "tray.tray_message": "Mouser \u6b63\u5728\u7cfb\u7d71\u5217\u4e2d\u57f7\u884c\u3002\u9ede\u64ca\u5716\u793a\u958b\u555f\u8a2d\u5b9a\u3002",
+        "tray.battery_low": "{device}\uff1a\u96fb\u6c60\u96fb\u91cf\u70ba {level}%\uff0c\u8acb\u76e1\u5feb\u5145\u96fb\u6216\u66f4\u63db\u96fb\u6c60\u3002",
 
         "accessibility.title": "\u9700\u8981\u8f14\u52a9\u4f7f\u7528\u6b0a\u9650",
         "accessibility.text": (
@@ -1029,6 +1065,8 @@ _ACTION_TR: dict[str, dict[str, str]] = {
         "Page Down":                                "\u5411\u4e0b\u7ffb\u9875",
         "Home":                                     "\u884c\u9996 (Home)",
         "End":                                      "\u884c\u5c3e (End)",
+        "Zoom In":                                  "\u653e\u5927",
+        "Zoom Out":                                 "\u7f29\u5c0f",
 
         # ── Navigation (macOS) ────────────────────────────────────────
         "Cmd + Tab (Switch Windows)":               "Cmd + Tab\uff08\u5207\u6362\u7a97\u53e3\uff09",
@@ -1117,6 +1155,8 @@ _ACTION_TR: dict[str, dict[str, str]] = {
         "Page Down":                                "\u5411\u4e0b\u7ffb\u9801",
         "Home":                                     "\u884c\u9996 (Home)",
         "End":                                      "\u884c\u5c3e (End)",
+        "Zoom In":                                  "\u653e\u5927",
+        "Zoom Out":                                 "\u7e2e\u5c0f",
 
         # ── Navigation (macOS) ────────────────────────────────────────
         "Cmd + Tab (Switch Windows)":               "Cmd + Tab\uff08\u5207\u63db\u8996\u7a97\uff09",

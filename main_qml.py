@@ -385,6 +385,14 @@ _MACOS_DOCK_ICON_NSIMAGE = None
 _MACOS_ACTIVATION_POLICY_REGULAR: "bool | None" = None
 _MACOS_NATIVE_STATUS_ITEM = None
 _MACOS_NATIVE_STATUS_TARGET = None
+# (qmenu, on_left_click) captured only after a successful native install, so
+# the status item can be re-created after an activation-policy flip detaches
+# it (see below) without later replacing the Qt fallback after a failed setup.
+_MACOS_STATUS_ITEM_PARAMS = None
+# Every successful activation-policy change invalidates callbacks scheduled
+# before it. A rapid show/hide transition must not let an old delayed callback
+# tear down a newer, working status item.
+_MACOS_STATUS_ITEM_REINSTALL_GENERATION = 0
 _MACOS_QUIT_FILTER = None
 _MACOS_SYSTEM_QUIT_REASONS = {
     "quia",  # kAEQuitAll
@@ -645,6 +653,64 @@ def _schedule_macos_dock_icon_refresh() -> None:
         _install_macos_dock_icon()
 
 
+def _macos_native_status_item_is_attached() -> bool:
+    """Whether the retained native item still belongs to an AppKit window.
+
+    AppKit keeps an ``NSStatusItem`` object alive after an activation-policy
+    flip can remove its menu-bar slot. Its button no longer has a window in
+    that state, which lets the delayed retry avoid replacing an item that the
+    immediate retry already restored.
+    """
+    if _MACOS_NATIVE_STATUS_ITEM is None:
+        return False
+    try:
+        button = _MACOS_NATIVE_STATUS_ITEM.button()
+        return button is not None and button.window() is not None
+    except Exception:
+        return False
+
+
+def _schedule_macos_status_item_reinstall() -> None:
+    """An .accessory -> .regular activation-policy flip detaches our custom
+    NSStatusItem from the menu bar (the object survives, its menu-bar slot does
+    not), so the icon vanishes when the window opens. Re-create it after the
+    flip. The delayed retry runs only when the immediate attempt failed or
+    AppKit subsequently detached the replacement. No-op until a native item
+    has first been installed successfully."""
+    if sys.platform != "darwin" or _MACOS_STATUS_ITEM_PARAMS is None:
+        return
+    generation = _MACOS_STATUS_ITEM_REINSTALL_GENERATION
+    first_attempt_succeeded = False
+
+    def _is_current() -> bool:
+        return generation == _MACOS_STATUS_ITEM_REINSTALL_GENERATION
+
+    def _reinstall() -> bool:
+        if not _is_current() or _MACOS_STATUS_ITEM_PARAMS is None:
+            return False
+        return _install_native_macos_status_item(*_MACOS_STATUS_ITEM_PARAMS) is not None
+
+    def _immediate_reinstall() -> None:
+        nonlocal first_attempt_succeeded
+        first_attempt_succeeded = _reinstall()
+
+    def _delayed_reinstall() -> None:
+        if not _is_current():
+            return
+        if first_attempt_succeeded and _macos_native_status_item_is_attached():
+            return
+        _reinstall()
+
+    try:
+        QTimer.singleShot(0, _immediate_reinstall)
+    except Exception:
+        _immediate_reinstall()
+    try:
+        QTimer.singleShot(250, _delayed_reinstall)
+    except Exception:
+        pass
+
+
 def _set_macos_activation_policy(regular: bool) -> None:
     """Toggle between the Regular (foreground, Dock + Cmd+Tab) and
     Accessory (menu-bar only) policies. On a Regular promotion AppKit
@@ -655,6 +721,7 @@ def _set_macos_activation_policy(regular: bool) -> None:
     ``visibilityChanged`` storms cheap.
     """
     global _MACOS_ACTIVATION_POLICY_REGULAR
+    global _MACOS_STATUS_ITEM_REINSTALL_GENERATION
     if sys.platform != "darwin":
         return
     if _MACOS_ACTIVATION_POLICY_REGULAR == regular:
@@ -674,9 +741,11 @@ def _set_macos_activation_policy(regular: bool) -> None:
         print(f"[Mouser] Failed to set macOS activation policy: {exc}")
         return
     _MACOS_ACTIVATION_POLICY_REGULAR = regular
+    _MACOS_STATUS_ITEM_REINSTALL_GENERATION += 1
     if regular:
         _install_macos_dock_icon()
         _schedule_macos_dock_icon_refresh()
+        _schedule_macos_status_item_reinstall()
 
 
 def _activate_macos_window():
@@ -706,11 +775,27 @@ def _install_native_macos_status_item(qmenu, on_left_click):
     any failure -- callers should fall back to ``QSystemTrayIcon``.
     """
     global _MACOS_NATIVE_STATUS_ITEM, _MACOS_NATIVE_STATUS_TARGET
+    global _MACOS_STATUS_ITEM_PARAMS
     if sys.platform != "darwin":
         return None
     appkit = _macos_appkit()
     if appkit is None:
         return None
+    # A prior item may still exist (re-install after an activation-policy flip
+    # detached the old one); drop it first so we never leave a duplicate.
+    if _MACOS_NATIVE_STATUS_ITEM is not None:
+        try:
+            appkit.NSStatusBar.systemStatusBar().removeStatusItem_(
+                _MACOS_NATIVE_STATUS_ITEM
+            )
+        except Exception as exc:
+            # Do not clear the retained references or create another item: an
+            # AppKit removal failure can leave the old item mounted, and a
+            # replacement would give the user duplicate menu-bar icons.
+            print(f"[Mouser] Failed to remove native status item: {exc}")
+            return None
+        _MACOS_NATIVE_STATUS_ITEM = None
+        _MACOS_NATIVE_STATUS_TARGET = None
     if _MacOSStatusItemTarget is None:
         print("[Mouser] Foundation.NSObject unavailable; using Qt tray icon")
         return None
@@ -792,6 +877,10 @@ def _install_native_macos_status_item(qmenu, on_left_click):
     # while the app keeps running.
     _MACOS_NATIVE_STATUS_ITEM = status_item
     _MACOS_NATIVE_STATUS_TARGET = target
+    # Publish retry parameters only once this native item is fully installed.
+    # If initial setup falls back to QSystemTrayIcon, leaving this unset keeps
+    # a later activation-policy change from creating a second icon beside it.
+    _MACOS_STATUS_ITEM_PARAMS = (qmenu, on_left_click)
     return status_item
 
 
@@ -1052,6 +1141,11 @@ def main():
     print(f"[Mouser] Commit: {APP_COMMIT_DISPLAY}")
     print(f"[Mouser] Launch path: {_runtime_launch_path()}")
 
+    # Periodic process-memory lines in the log (see core/memory_monitor.py) so
+    # bug reports about memory growth carry their own growth curve.
+    from core.memory_monitor import MemoryMonitor
+    MemoryMonitor().start()
+
     # ── Locale Manager ─────────────────────────────────────────
     initial_lang = cfg_settings.get("language", "en")
     locale_mgr = LocaleManager(language=initial_lang)
@@ -1173,8 +1267,11 @@ def main():
 
     def _on_window_visibility_changed(visibility):
         # QWindow.Visibility: Hidden = 0; any other value (Windowed,
-        # Maximized, FullScreen, Minimized) means there is an on-screen
-        # window. macOS Cmd+Tab / Mission Control / Dock representation
+        # Maximized, FullScreen, Minimized) means there is a window surface.
+        # Background HID polling is only useful while the settings window is
+        # actually visible enough to show refreshed battery / SmartShift state.
+        #
+        # macOS Cmd+Tab / Mission Control / Dock representation
         # depends on the activation policy, which we toggle to mirror
         # whether a window is currently shown:
         #   shown  → Regular   (real foreground app)
@@ -1185,20 +1282,26 @@ def main():
         # `_set_macos_activation_policy` is idempotent, so the storm of
         # visibilityChanged emits during a window state transition
         # collapses to at most one AppKit round-trip per direction.
-        is_visible = visibility != QWindow.Visibility.Hidden
-        _set_macos_activation_policy(regular=is_visible)
-        if is_visible:
+        has_window_surface = visibility != QWindow.Visibility.Hidden
+        frontend_visible = visibility not in (
+            QWindow.Visibility.Hidden,
+            QWindow.Visibility.Minimized,
+        )
+        engine.set_frontend_visible(frontend_visible)
+        if sys.platform != "darwin":
+            return
+        _set_macos_activation_policy(regular=has_window_surface)
+        if has_window_surface:
             # Window just became visible -- bring the app forward so the
             # user actually sees it (covers initial launch + tray clicks).
             _activate_macos_window()
 
+    root_window.visibilityChanged.connect(_on_window_visibility_changed)
+    # The window was created before this handler was connected, so its initial
+    # visibility transition may already have fired with no listener. Reconcile
+    # the engine's frontend-visible flag now.
+    _on_window_visibility_changed(root_window.visibility())
     if sys.platform == "darwin":
-        root_window.visibilityChanged.connect(_on_window_visibility_changed)
-        # The window was created visible (QML `visible: !launchHidden`) before
-        # this handler was connected, so its initial visibility transition has
-        # already fired with no listener. Reconcile the activation policy now
-        # so the Dock tile shows on a `--show-window` / non-hidden start.
-        _on_window_visibility_changed(root_window.visibility())
         global _MACOS_QUIT_FILTER
         _MACOS_QUIT_FILTER = _MacOSQuitToTrayFilter(root_window, app)
         app.installEventFilter(_MACOS_QUIT_FILTER)
@@ -1308,6 +1411,7 @@ def main():
             saved_cfg = load_config()
             saved_cfg.setdefault("settings", {})["language"] = locale_mgr.language
             save_config(saved_cfg)
+            backend.syncLanguage(locale_mgr.language)
         except Exception as exc:
             print(f"[Mouser] Failed to save language preference: {exc}")
 
@@ -1319,6 +1423,13 @@ def main():
         locale_mgr.tr("tray.update_available").format(version=version),
         QSystemTrayIcon.MessageIcon.Information,
         8000,
+    ))
+
+    backend.batteryLow.connect(lambda device, level: tray.showMessage(
+        "Mouser",
+        locale_mgr.tr("tray.battery_low").format(device=device, level=level),
+        QSystemTrayIcon.MessageIcon.Warning,
+        10000,
     ))
 
     tray.setContextMenu(tray_menu)

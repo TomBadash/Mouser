@@ -1,0 +1,13 @@
+# Files that decide what runs on users' machines or in the release pipeline.
+# Changes here always request the owner's review.
+/.github/                    @TomBadash
+/requirements*.txt           @TomBadash
+/*.spec                      @TomBadash
+/build*                      @TomBadash
+/build_resources/            @TomBadash
+/packaging/                  @TomBadash
+/scripts/                    @TomBadash
+/tools/                      @TomBadash
+/core/update_installer.py    @TomBadash
+/core/updater.py             @TomBadash
+/core/startup.py             @TomBadash

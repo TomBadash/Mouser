@@ -358,12 +358,40 @@ Item {
     readonly property string hscrollRightActionLabel: selectedProfileMappingState.hscroll_right
                                                  ? selectedProfileMappingState.hscroll_right.actionLabel
                                                  : (s["device.do_nothing"] || "Do Nothing")
-    // Both the Gesture button ("gesture") and the MX Master 4 Sense Panel
-    // ("actions_ring") are gesture-capable: a tap action plus their own swipe
-    // set. The config-editor panel is driven off whichever is selected; swipe
-    // keys are "<button>_left/right/up/down".
-    readonly property bool isSwipeButton: selectedButton === "gesture"
-                                          || selectedButton === "actions_ring"
+    // Unified model: every button uses the categorized action picker. Gesture
+    // controls no longer get a dedicated always-on swipe editor (isSwipeButton
+    // retired); instead any swipe-capable button opts in via the "Gesture
+    // Swipe" action, which reveals the tap + swipe sub-editor below.
+    readonly property bool isSwipeButton: false
+    // A swipe-capable button (thumb gesture, Sense Panel, mode shift, back,
+    // forward, middle -- whichever the device advertises) can be put into
+    // gesture mode by choosing "Gesture Swipe". isGestureSwipeMode is true once
+    // opted in; its keys are "<button>_tap" and "<button>_left/right/up/down".
+    readonly property bool isGestureSwipeEligible:
+        selectedButton !== ""
+        && backend.gestureSwipeButtons.indexOf(selectedButton) !== -1
+    readonly property string _selButtonActionId:
+        (selectedButton !== "" && selectedProfileMappingState[selectedButton])
+        ? selectedProfileMappingState[selectedButton].actionId : "none"
+    readonly property bool isGestureSwipeMode:
+        isGestureSwipeEligible && _selButtonActionId === "gesture_swipe"
+    // Tap + direction bindings for a gesture-pad button ("<owner>_tap" and
+    // "<owner>_left/right/up/down").
+    readonly property var _gsTapMap: isGestureSwipeMode
+        ? selectedProfileMappingState[selectedButton + "_tap"] : null
+    readonly property string gsTapActionId: _gsTapMap ? _gsTapMap.actionId : "none"
+    readonly property var _gsLeftMap: isGestureSwipeMode
+        ? selectedProfileMappingState[selectedButton + "_left"] : null
+    readonly property string gsLeftActionId: _gsLeftMap ? _gsLeftMap.actionId : "none"
+    readonly property var _gsRightMap: isGestureSwipeMode
+        ? selectedProfileMappingState[selectedButton + "_right"] : null
+    readonly property string gsRightActionId: _gsRightMap ? _gsRightMap.actionId : "none"
+    readonly property var _gsUpMap: isGestureSwipeMode
+        ? selectedProfileMappingState[selectedButton + "_up"] : null
+    readonly property string gsUpActionId: _gsUpMap ? _gsUpMap.actionId : "none"
+    readonly property var _gsDownMap: isGestureSwipeMode
+        ? selectedProfileMappingState[selectedButton + "_down"] : null
+    readonly property string gsDownActionId: _gsDownMap ? _gsDownMap.actionId : "none"
     readonly property var _swipeTapMap: isSwipeButton
         ? selectedProfileMappingState[selectedButton] : null
     readonly property string swipeTapActionId: _swipeTapMap
@@ -921,12 +949,15 @@ Item {
 
                             // Battery badge
                             Rectangle {
-                                visible: deviceConnectedHere && pageDevice.battery >= 0
+                                id: battBadge
+                                visible: deviceConnectedHere && (pageDevice.battery >= 0 || pageDevice.batteryCharging)
                                 width: battRow.implicitWidth + 16
                                 height: 24; radius: 12
                                 anchors.verticalCenter: parent.verticalCenter
+                                readonly property int shownLevel:
+                                    pageDevice.batteryCharging ? 100 : pageDevice.battery
                                 color: {
-                                    var lvl = pageDevice.battery
+                                    var lvl = shownLevel
                                     if (lvl <= 20) return Qt.rgba(0.88, 0.2, 0.2, 0.18)
                                     if (lvl <= 40) return Qt.rgba(0.9, 0.56, 0.1, 0.18)
                                     return Qt.rgba(0, 0.83, 0.67, uiState.darkMode ? 0.12 : 0.16)
@@ -941,9 +972,9 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: 14
                                         height: 14
-                                        name: "battery-high"
+                                        name: pageDevice.batteryCharging ? "battery-charging" : "battery-high"
                                         iconColor: {
-                                            var lvl = pageDevice.battery
+                                            var lvl = battBadge.shownLevel
                                             if (lvl <= 20) return "#e05555"
                                             if (lvl <= 40) return "#e09045"
                                             return theme.accent
@@ -951,10 +982,21 @@ Item {
                                     }
 
                                     Text {
-                                        text: pageDevice.battery + "%"
+                                        text: {
+                                            if (pageDevice.batteryCharging) {
+                                                if (pageDevice.battery === 100)
+                                                    return s["device.battery_charged"]
+                                                if (pageDevice.battery < 0)
+                                                    return pageDevice.batteryLastKnown >= 0
+                                                        ? s["device.battery_charging_last"].replace(
+                                                              "{level}", pageDevice.batteryLastKnown)
+                                                        : s["device.battery_charging"]
+                                            }
+                                            return pageDevice.battery + "%"
+                                        }
                                         font { family: uiState.fontFamily; pixelSize: 11; bold: true }
                                         color: {
-                                            var lvl = pageDevice.battery
+                                            var lvl = battBadge.shownLevel
                                             if (lvl <= 20) return "#e05555"
                                             if (lvl <= 40) return "#e09045"
                                             return theme.accent
@@ -1843,6 +1885,37 @@ Item {
                                          && selectedButton !== "hscroll_left"
                                          && !(isSwipeButton
                                               && backend.supportsGestureDirections)
+                                         && !isGestureSwipeMode
+
+                                // Opt-in: turn an eligible button (back/forward/
+                                // middle the device advertises) into a gesture pad.
+                                Column {
+                                    width: parent.width
+                                    spacing: 8
+                                    visible: isGestureSwipeEligible
+                                             && backend.supportsGestureDirections
+
+                                    Text {
+                                        text: s["device.gesture"] || "Gesture"
+                                        font { family: uiState.fontFamily; pixelSize: 11;
+                                               capitalization: Font.AllUppercase; letterSpacing: 1 }
+                                        color: theme.textDim
+                                    }
+
+                                    Flow {
+                                        width: parent.width; spacing: 8
+                                        ActionChip {
+                                            actionId: "gesture_swipe"
+                                            actionLabel: s["device.gesture_swipe"] || "Gesture Swipe"
+                                            isCurrent: selectedActionId === "gesture_swipe"
+                                            onPicked: function(aid) {
+                                                backend.setProfileMapping(
+                                                    selectedProfile, selectedButton, "gesture_swipe")
+                                                selectedActionId = "gesture_swipe"
+                                            }
+                                        }
+                                    }
+                                }
 
                                 Repeater {
                                     model: pageDevice.actionCategories
@@ -1889,6 +1962,149 @@ Item {
                                                         selectedActionId = aid
                                                     }
                                                 }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // ── Per-button Gesture Swipe editor ──────────────
+                            // Shown when an eligible button's action is set to
+                            // "Gesture Swipe": a tap action plus four swipe
+                            // directions, like the thumb Gesture button. Keys are
+                            // "<button>_tap" and "<button>_left/right/up/down".
+                            Column {
+                                width: parent.width
+                                spacing: 14
+                                visible: isGestureSwipeMode
+
+                                RowLayout {
+                                    width: parent.width
+                                    Text {
+                                        text: s["device.gesture_swipe"] || "Gesture Swipe"
+                                        Layout.fillWidth: true
+                                        font { family: uiState.fontFamily; pixelSize: 11;
+                                               capitalization: Font.AllUppercase; letterSpacing: 1 }
+                                        color: theme.textDim
+                                    }
+                                    Text {
+                                        text: s["device.remove"] || "Remove"
+                                        font { family: uiState.fontFamily; pixelSize: 11; underline: true }
+                                        color: theme.accent
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                backend.setProfileMapping(
+                                                    selectedProfile, selectedButton, "none")
+                                                selectedActionId = "none"
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: s["device.tap_action"] || "Tap action"
+                                    font { family: uiState.fontFamily; pixelSize: 11;
+                                           capitalization: Font.AllUppercase; letterSpacing: 1 }
+                                    color: theme.textDim
+                                }
+                                ComboBox {
+                                    width: parent.width
+                                    model: backend.allActions
+                                    textRole: "label"
+                                    delegate: actionComboDelegate
+                                    Material.accent: theme.accent
+                                    font { family: uiState.fontFamily; pixelSize: 11 }
+                                    currentIndex: actionIndexForId(gsTapActionId)
+                                    displayText: isCustomAction(gsTapActionId)
+                                                 ? customLabel(gsTapActionId)
+                                                 : (lm.strings, lm.trAction(currentText))
+                                    onActivated: function(index) {
+                                        var aid = backend.allActions[index].id
+                                        if (aid === "__custom__") {
+                                            keyCaptureDialog.open(selectedProfile, selectedButton + "_tap")
+                                            return
+                                        }
+                                        backend.setProfileMapping(
+                                            selectedProfile, selectedButton + "_tap", aid)
+                                    }
+                                }
+
+                                Rectangle { width: parent.width; height: 1; color: theme.border }
+
+                                Row {
+                                    width: parent.width
+                                    spacing: 12
+                                    Text {
+                                        text: s["device.threshold"] || "Threshold"
+                                        font { family: uiState.fontFamily; pixelSize: 12; bold: true }
+                                        color: theme.textPrimary
+                                    }
+                                    Text {
+                                        text: (gsThreshold.pressed
+                                               ? Math.round(gsThreshold.value / 5.0) * 5
+                                               : backend.gestureThreshold) + " px"
+                                        font { family: uiState.fontFamily; pixelSize: 12 }
+                                        color: theme.textSecondary
+                                    }
+                                }
+                                WheelSafeSlider {
+                                    id: gsThreshold
+                                    width: parent.width
+                                    from: 20; to: 400; stepSize: 5
+                                    value: backend.gestureThreshold
+                                    accentColor: theme.accent
+                                    accentDimColor: theme.accentDim
+                                    trackColor: theme.border
+                                    onPressedChanged: {
+                                        if (!pressed)
+                                            backend.setGestureThreshold(Math.round(value / 5.0) * 5)
+                                    }
+                                }
+
+                                Text {
+                                    text: s["device.swipe_actions"] || "Swipe actions"
+                                    font { family: uiState.fontFamily; pixelSize: 11;
+                                           capitalization: Font.AllUppercase; letterSpacing: 1 }
+                                    color: theme.textDim
+                                }
+
+                                Repeater {
+                                    model: [
+                                        { dir: "left",  label: s["device.swipe_left"]  || "Swipe left",  aid: gsLeftActionId },
+                                        { dir: "right", label: s["device.swipe_right"] || "Swipe right", aid: gsRightActionId },
+                                        { dir: "up",    label: s["device.swipe_up"]    || "Swipe up",    aid: gsUpActionId },
+                                        { dir: "down",  label: s["device.swipe_down"]  || "Swipe down",  aid: gsDownActionId }
+                                    ]
+                                    delegate: RowLayout {
+                                        width: parent.width
+                                        spacing: 12
+                                        Text {
+                                            text: modelData.label
+                                            Layout.preferredWidth: 100
+                                            font { family: uiState.fontFamily; pixelSize: 12 }
+                                            color: theme.textPrimary
+                                        }
+                                        ComboBox {
+                                            Layout.fillWidth: true
+                                            model: backend.allActions
+                                            textRole: "label"
+                                            delegate: actionComboDelegate
+                                            Material.accent: theme.accent
+                                            font { family: uiState.fontFamily; pixelSize: 11 }
+                                            currentIndex: actionIndexForId(modelData.aid)
+                                            displayText: isCustomAction(modelData.aid)
+                                                         ? customLabel(modelData.aid)
+                                                         : (lm.strings, lm.trAction(currentText))
+                                            onActivated: function(index) {
+                                                var aid = backend.allActions[index].id
+                                                var key = selectedButton + "_" + modelData.dir
+                                                if (aid === "__custom__") {
+                                                    keyCaptureDialog.open(selectedProfile, key)
+                                                    return
+                                                }
+                                                backend.setProfileMapping(selectedProfile, key, aid)
                                             }
                                         }
                                     }

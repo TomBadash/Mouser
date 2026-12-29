@@ -12,6 +12,7 @@ Falls back gracefully if the package or device are unavailable.
 """
 
 import atexit
+import functools
 import os
 import re
 import stat
@@ -174,6 +175,15 @@ def _candidate_signature(info) -> dict:
     }
 
 
+def _candidate_cooldown_key(info) -> tuple:
+    """Hashable interface identity for the REPROG_V4-absent cooldown map."""
+    sig = _candidate_signature(info)
+    return (
+        sig["pid"], sig["usage_page"], sig["usage"],
+        sig["transport"], sig["source"], sig["path"],
+    )
+
+
 def _candidate_match_score(info, cached_candidate) -> int:
     """Ranking score for a candidate against the cached identity tuple.
     0 = no match, 1 = PID+usage match, 2 = +same source backend,
@@ -222,6 +232,21 @@ def _register_atexit_listener(listener):
         if not _ATEXIT_REGISTERED:
             atexit.register(_atexit_stop_listeners)
             _ATEXIT_REGISTERED = True
+
+
+def _wheel_mode_display(mode):
+    """Render a 0x2121 wheel-mode byte for logs, so a future #244-style
+    report can be diagnosed from the log alone."""
+    if mode is None:
+        return "unknown"
+    flags = []
+    if mode & 0x01:
+        flags.append("divert")
+    if mode & 0x02:
+        flags.append("hi-res")
+    if mode & 0x04:
+        flags.append("invert")
+    return f"0x{mode:02X}({'+'.join(flags) or 'none'})"
 
 
 def _log_once(key, message):
@@ -302,10 +327,69 @@ class _HidDeviceCompat:
         self._dev.close()
 
 _MAC_NATIVE_OK = False
+_OBJC_POOL_OK = False
+_objc_rt = None
+_NS_POOL_CLASS = None
+_SEL_NEW = None
+_SEL_DRAIN = None
+
+
+class _AutoreleasePool:
+    """Drain an Objective-C NSAutoreleasePool on macOS; no-op elsewhere.
+
+    Both the native IOKit backend and ``hidapi`` cross into IOKit/HID/Foundation
+    on plain Python threads (e.g. ``HidGesture``). Without a pool, autoreleased
+    ``HIDLibElement`` / ``HIDElement`` / ``CFData`` objects created during
+    ``hidapi`` open/close/I/O accumulate for the process lifetime (~500 KB per
+    open/close on macOS).
+    """
+
+    __slots__ = ("_pool",)
+
+    def __enter__(self):
+        self._pool = (
+            _objc_rt.objc_msgSend(_NS_POOL_CLASS, _SEL_NEW)
+            if _OBJC_POOL_OK else None
+        )
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        pool, self._pool = self._pool, None
+        if pool:
+            _objc_rt.objc_msgSend(pool, _SEL_DRAIN)
+        return False
+
+
+def _pooled(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with _AutoreleasePool():
+            return fn(*args, **kwargs)
+    return wrapper
+
+
 if sys.platform == "darwin":
     try:
         import ctypes
         from ctypes import POINTER, byref, c_char_p, c_int, c_long, c_uint8, c_void_p, create_string_buffer
+
+        # NSAutoreleasePool via libobjc: initialize independently of IOKit
+        # native HID so hidapi calls on macOS are also pooled.
+        try:
+            _objc_rt = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+            _objc_rt.objc_getClass.argtypes = [c_char_p]
+            _objc_rt.objc_getClass.restype = c_void_p
+            _objc_rt.sel_registerName.argtypes = [c_char_p]
+            _objc_rt.sel_registerName.restype = c_void_p
+            _objc_rt.objc_msgSend.argtypes = [c_void_p, c_void_p]
+            _objc_rt.objc_msgSend.restype = c_void_p
+            _NS_POOL_CLASS = _objc_rt.objc_getClass(b"NSAutoreleasePool")
+            _SEL_NEW = _objc_rt.sel_registerName(b"new")
+            _SEL_DRAIN = _objc_rt.sel_registerName(b"drain")
+            _OBJC_POOL_OK = bool(_NS_POOL_CLASS and _SEL_NEW and _SEL_DRAIN)
+        except Exception as _pool_exc:
+            print(f"[HidGesture] NSAutoreleasePool unavailable: {_pool_exc}")
+            _OBJC_POOL_OK = False
 
         _cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
         _iokit = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
@@ -338,6 +422,8 @@ if sys.platform == "darwin":
         _iokit.IOHIDManagerSetDeviceMatching.argtypes = [c_void_p, c_void_p]
         _iokit.IOHIDManagerOpen.argtypes = [c_void_p, c_int]
         _iokit.IOHIDManagerOpen.restype = c_int
+        _iokit.IOHIDManagerClose.argtypes = [c_void_p, c_int]
+        _iokit.IOHIDManagerClose.restype = c_int
         _iokit.IOHIDManagerCopyDevices.argtypes = [c_void_p]
         _iokit.IOHIDManagerCopyDevices.restype = c_void_p
 
@@ -370,6 +456,13 @@ if sys.platform == "darwin":
         ]
         _iokit.IOHIDDeviceGetReport.argtypes = [c_void_p, c_int, c_long, POINTER(c_uint8), POINTER(c_long)]
         _iokit.IOHIDDeviceGetReport.restype = c_int
+        # IOHIDCallback: void (*)(void *context, IOReturn result, void *sender)
+        _IOHID_CALLBACK = ctypes.CFUNCTYPE(None, c_void_p, c_int, c_void_p)
+        _iokit.IOHIDDeviceRegisterRemovalCallback.argtypes = [
+            c_void_p,
+            _IOHID_CALLBACK,
+            c_void_p,
+        ]
 
         _K_CF_NUMBER_SINT32 = 3
         _K_CF_STRING_ENCODING_UTF8 = 0x08000100
@@ -427,6 +520,8 @@ if _MAC_NATIVE_OK:
             self._run_loop = None
             self._input_buffer = None
             self._report_callback = None
+            self._removal_callback = None
+            self._removed = False
             self._report_queue = queue.Queue()
 
         @staticmethod
@@ -464,7 +559,25 @@ if _MAC_NATIVE_OK:
             finally:
                 _cf.CFRelease(key)
 
+        @staticmethod
+        def _close_manager(manager):
+            """Balance IOHIDManagerOpen before releasing the CF wrapper.
+
+            IOHIDManagerClose releases the IOKit user-client (its Mach ports)
+            and the enclosed-device opens; a bare CFRelease does not, so the
+            manager object and roughly two Mach ports leak on every open. This
+            was the dominant leak in issue #238: tens of thousands of live
+            IOHIDManager objects after a day of reconnect churn."""
+            if not manager:
+                return
+            try:
+                _iokit.IOHIDManagerClose(manager, 0)
+            except Exception:
+                pass
+            _cf.CFRelease(manager)
+
         @classmethod
+        @_pooled
         def enumerate_infos(cls):
             infos = []
             manager = None
@@ -526,12 +639,25 @@ if _MAC_NATIVE_OK:
                 if matching:
                     _cf.CFRelease(matching)
                 if manager:
-                    _cf.CFRelease(manager)
+                    cls._close_manager(manager)
                 for item in matching_refs:
                     _cf.CFRelease(item)
             return infos
 
+        @_pooled
         def open(self):
+            """Exception-safe open. On any partial failure, release every
+            CoreFoundation object allocated so far so a failed open cannot
+            leak the manager, matching dict, matching refs, or the retained
+            device. ``close()`` is idempotent and guards each field, so a
+            failed open is safe to unwind through it (issue #238)."""
+            try:
+                self._open()
+            except Exception:
+                self.close()
+                raise
+
+        def _open(self):
             keys = [
                 self._cfstring("VendorID"),
                 self._cfstring("ProductID"),
@@ -595,6 +721,19 @@ if _MAC_NATIVE_OK:
                 self._report_callback,
                 None,
             )
+            # Without this, a BLE link drop leaves read() returning empty
+            # forever on a dead handle: the mouse comes back as a new
+            # IOHIDDevice and Mouser never notices until relaunched.
+            self._removed = False
+            self._removal_callback = _IOHID_CALLBACK(self._on_removed)
+            _iokit.IOHIDDeviceRegisterRemovalCallback(
+                self._device,
+                self._removal_callback,
+                None,
+            )
+
+        def _on_removed(self, _context, _result, _sender):
+            self._removed = True
 
         def _describe_match_failure(self):
             parts = [f"PID 0x{self._product_id:04X}"]
@@ -606,6 +745,7 @@ if _MAC_NATIVE_OK:
                 parts.append(f'transport "{self._transport}"')
             return "No IOHIDDevice for " + " ".join(parts)
 
+        @_pooled
         def close(self):
             if self._device and self._run_loop:
                 try:
@@ -628,7 +768,7 @@ if _MAC_NATIVE_OK:
                 _cf.CFRelease(self._matching)
                 self._matching = None
             if self._manager:
-                _cf.CFRelease(self._manager)
+                self._close_manager(self._manager)
                 self._manager = None
             for item in self._matching_refs:
                 _cf.CFRelease(item)
@@ -636,11 +776,13 @@ if _MAC_NATIVE_OK:
             self._run_loop = None
             self._input_buffer = None
             self._report_callback = None
+            self._removal_callback = None
             self._report_queue = queue.Queue()
 
         def set_nonblocking(self, _enabled):
             return None
 
+        @_pooled
         def write(self, buf):
             arr = (c_uint8 * len(buf))(*buf)
             res = _iokit.IOHIDDeviceSetReport(
@@ -665,11 +807,16 @@ if _MAC_NATIVE_OK:
             except Exception:
                 pass
 
+        def _raise_if_removed(self):
+            if self._removed:
+                raise OSError("IOHIDDevice removed")
+
         def read(self, _size, timeout_ms=0):
             try:
                 return self._report_queue.get_nowait()
             except queue.Empty:
                 pass
+            self._raise_if_removed()
 
             deadline = None
             if timeout_ms and timeout_ms > 0:
@@ -684,17 +831,31 @@ if _MAC_NATIVE_OK:
                 else:
                     slice_seconds = 0.05
 
-                _cf.CFRunLoopRunInMode(
-                    _K_CF_RUN_LOOP_DEFAULT_MODE,
-                    slice_seconds,
-                    True,
-                )
+                # Pool per pump iteration: input-report callbacks fire inside
+                # this call, and their per-report temporaries must not outlive
+                # the slice.
+                with _AutoreleasePool():
+                    _cf.CFRunLoopRunInMode(
+                        _K_CF_RUN_LOOP_DEFAULT_MODE,
+                        slice_seconds,
+                        True,
+                    )
                 try:
                     return self._report_queue.get_nowait()
                 except queue.Empty:
+                    self._raise_if_removed()
                     if deadline is not None:
                         continue
                     return b""
+
+        def __del__(self):
+            # Backstop: an instance discarded without an explicit close() (for
+            # example a caller that drops a half-open device) must not leak
+            # IOKit resources. close() is idempotent; never raise from __del__.
+            try:
+                self.close()
+            except Exception:
+                pass
 
 # ── Constants ─────────────────────────────────────────────────────
 LOGI_VID       = 0x046D
@@ -823,7 +984,30 @@ RECEIVER_NOTIF_DEPARTURE = 0x40
 RECEIVER_NOTIF_ARRIVAL   = 0x41
 FEAT_HAPTIC         = 0x19B0      # Haptic Feedback (MX Master 4)
 FEAT_FORCE_SENSING  = 0x19C0      # Force Sensing Button (MX Master 4)
+FEAT_WIRELESS_DEVICE_STATUS = 0x1D4B  # Wireless Device Status
+
+# 0x1D4B statusBroadcastEvent (function 0). The device sends this itself when
+# it re-links -- after a power-switch cycle, or after parking itself at the
+# end of a long idle -- to say the host must reconfigure it. Nothing else
+# marks that moment: the receiver holds the HID handle open across the whole
+# cycle, so there is no disconnect, no reconnect, and no report gap to infer
+# from (observed: 2.5 h of total silence on the interface, then this).
+#
+# Captured from an MX Master 4 on a Bolt receiver:
+#     11 02 04 00 | 01 01 01 ...
+#                   ^^ ^^ ^^  status / request / reason
+#
+# Byte-identical for a power-switch cycle and for a natural idle wake -- the
+# reason byte reads 0x01 ("power switch activated") in BOTH cases, so it is
+# decoded for the log line only. Do not filter on it: doing so would look
+# correct against the spec and silently drop every idle wake, which is the
+# case users actually hit.
+_WDS_EVENT_FN = 0
+_WDS_STATUS_RECONNECTION = 0x01       # param 0
+_WDS_REQUEST_RECONFIGURE = 0x01       # param 1
 DEFAULT_GESTURE_CID = DEFAULT_GESTURE_CIDS[0]
+
+BATTERY_LEVEL_UNKNOWN = -1
 
 # REPROG_V4 ``setCidReporting`` control flags (fn 3 byte 2). The
 # protocol packs four bits we ever toggle from this module:
@@ -896,13 +1080,21 @@ def _parse(raw):
     """Parse a read buffer → (dev_idx, feat_idx, func, sw, params) or None.
 
     On Windows the hidapi C backend strips the report-ID byte, so the
-    first byte is device-index.  On other platforms / future versions
-    the report-ID may be included.  We detect which layout we have by
-    checking whether byte 0 looks like a valid HID++ report-ID.
+    first byte is device-index.  On macOS and Linux the report-ID is
+    included, and the same device also delivers its ordinary mouse input
+    reports (e.g. report ID 0x02).  Those are not HID++: read with the
+    stripped layout, their button mask lands in feat_idx (back = 0x08)
+    and they get mistaken for HID++ events such as battery broadcasts
+    (issue #332).  So the stripped layout is only accepted on Windows.
     """
     if not raw or len(raw) < 4:
         return None
-    off = 1 if raw[0] in (SHORT_ID, LONG_ID) else 0
+    if raw[0] in (SHORT_ID, LONG_ID):
+        off = 1
+    elif sys.platform == "win32":
+        off = 0
+    else:
+        return None
     if off + 3 > len(raw):
         return None
     dev    = raw[off]
@@ -953,19 +1145,35 @@ def _control_present(controls, cid: int) -> bool:
 class HidGestureListener:
     """Background thread: diverts the gesture button and listens via HID++."""
 
+    # Cooldown before an interface that opened but exposed no REPROG_V4 is
+    # re-probed, so a stable set of incompatible interfaces is not re-scanned
+    # every pass during a reconnect storm. Bypassed when it is the only
+    # candidate so a woken device reconnects promptly (issue #238).
+    _REPROG_ABSENT_COOLDOWN_S = 10.0
+
     def __init__(self, on_down=None, on_up=None, on_move=None,
                  on_connect=None, on_disconnect=None, extra_diverts=None,
                  on_wheel=None, on_thumbwheel=None,
                  on_thumb_button_down=None, on_thumb_button_up=None,
-                 on_thumb_button_move=None, on_crown=None):
-
+                 on_thumb_button_move=None, on_crown=None,
+                 on_battery=None, on_wake=None):
         self._on_down       = on_down
         self._on_up         = on_up
         self._on_move       = on_move
         self._on_connect    = on_connect
         self._on_disconnect = on_disconnect
         self._on_crown      = on_crown
-        
+        # Fired when the device re-links after power-saving sleep *without*
+        # the HID handle ever dropping, so no connect/disconnect pair is seen.
+        # Volatile firmware state Mouser owns -- the 0x2121 / 0x2150 wheel
+        # invert bits -- does not survive that power cycle, so the listener
+        # cannot stay silent about it (issue: inverted horizontal scroll
+        # stops working after the mouse has been idle for a long time).
+        self._on_wake       = on_wake
+        # Invoked ``on_battery(level, charging, device_type)`` when the device sends an
+        # unsolicited HID++ battery status broadcast (e.g. USB plugged in),
+        # so the UI updates instantly instead of waiting for the next poll.
+        self._on_battery    = on_battery
         # Accepted for divert+inject-era callers; native-invert never
         # sees wheelMovement / thumbwheelEvent notifications.
         self._on_wheel = on_wheel
@@ -1036,10 +1244,18 @@ class HidGestureListener:
         self._smart_shift_event = threading.Event()
         self._reconnect_requested = False
         self._pending_extra_diverts = None  # queued extra-divert set change
+        self._connect_wake_event = threading.Event()
+        # Throttle for wake_connect(); see _ACTIVITY_WAKE_MIN_S.
+        self._activity_wake_interval_s = self._ACTIVITY_WAKE_MIN_S
+        self._last_activity_at = None
+        self._last_activity_wake_at = None
+        # signature -> monotonic deadline; see _REPROG_ABSENT_COOLDOWN_S.
+        self._reprog_absent_until = {}
         self._pending_battery = None
         self._battery_result = None
         self._battery_event = threading.Event()
         self._last_logged_battery = None
+        self._last_battery_event = None
         self._connected_device_info = None
         self._last_controls = []   # REPROG_V4 controls from last connection
         self._consecutive_request_timeouts = 0
@@ -1073,12 +1289,28 @@ class HidGestureListener:
         self._primary_session = None        # session_key of the primary device
         self._recv_handle = None        # short HID++ handle used to enable
                                         # receiver notifications (kept open)
+        self._wireless_status_idx = None    # feature index of 0x1D4B
+        # Divert health check (see _maybe_verify_divert).
+        self._divert_check_due = False
+        self._divert_check_failures = 0
+        self._divert_flag_seen = False
+        # False on devices without a gesture control (keyboards): there is no
+        # gesture divert to verify or re-arm on them.
+        self._gesture_divert_ok = True
         # 0x2121 Hi-Res Wheel + 0x2150 Thumbwheel native-invert state.
         # Lock ordering: outer `_wheel_divert_call_lock` serializes
         # cross-thread callers, inner `_wheel_divert_lock` protects the
         # pending/result slot. The event signals listener-loop completion.
         self._hires_wheel_idx = None
         self._hires_wheel_multiplier = None
+        # 0x2121 wheel mode as found at connect, before Mouser touches it.
+        # The resolution bit is owned by whoever set it up (on Linux the
+        # in-kernel hid-logitech-hidpp driver enables hi-res at probe and
+        # then divides wheel deltas by a latched multiplier), so we restore
+        # this exact byte on stop rather than assuming a default. None means
+        # "never read it", which is the only state in which we refuse to
+        # write bit2 at all.
+        self._hires_wheel_mode_initial = None
         self._thumbwheel_idx = None
         self._thumbwheel_multiplier = None
         self._wheel_divert_target = (False, False)
@@ -1089,6 +1321,7 @@ class HidGestureListener:
         self._wheel_divert_call_lock = threading.Lock()
         self._wheel_divert_result = None
         self._tx_lock = threading.Lock()    # serialize concurrent HID writes
+        self._wake_reconfigure_pending = False
         self._haptic_idx = None             # feature index of HAPTIC (0x19B0)
         self._force_sensing_idx = None      # feature index of FORCE_SENSING (0x19C0)
         self._pending_haptic = None
@@ -1127,15 +1360,22 @@ class HidGestureListener:
         return True
 
     def stop(self):
-        # Best-effort revert to native non-inverted before tearing down, so a
-        # graceful exit leaves the device in firmware default state. We log
+        # Best-effort revert before tearing down, so a graceful exit leaves the
+        # device exactly as we found it. We restore the wheel-mode byte captured
+        # at connect rather than writing a composed default: the resolution bit
+        # is not ours to choose, and guessing it is what broke #244. We log
         # failures rather than swallow them: a failed revert means the next
         # session will see an unexpected divert state and the user needs the
         # breadcrumb to debug it. We do not propagate -- ``stop`` must always
         # complete the rest of teardown (close device, join thread).
         if self._dev is not None and self._wheel_divert_state:
+            if self._load_session_with("_hires_wheel_idx") is None:
+                self._load_session_with("_thumbwheel_idx")
             try:
-                self._set_native_wheel_invert_vertical(False)
+                if self._hires_wheel_mode_initial is not None:
+                    self._write_wheel_mode(self._hires_wheel_mode_initial)
+                else:
+                    self._set_native_wheel_invert_vertical(False)
             except Exception as exc:  # noqa: BLE001 - teardown must complete
                 print(f"[HidGesture] stop: vertical invert revert failed: {exc}")
             try:
@@ -1144,10 +1384,12 @@ class HidGestureListener:
                 print(f"[HidGesture] stop: horizontal invert revert failed: {exc}")
             self._wheel_divert_state = False
         self._running = False
+        self._connect_wake_event.set()
         d = self._dev
         if d:
             try:
-                d.close()
+                with _AutoreleasePool():
+                    d.close()
             except Exception:
                 pass
             self._dev = None
@@ -1365,7 +1607,8 @@ class HidGestureListener:
 
         if HIDAPI_OK and _BACKEND_PREFERENCE in ("auto", "hidapi"):
             try:
-                raw_infos = list(_hid.enumerate(LOGI_VID, 0))
+                with _AutoreleasePool():
+                    raw_infos = list(_hid.enumerate(LOGI_VID, 0))
                 if not raw_infos:
                     _log_once(
                         f"hidapi-empty-{_HID_MODULE_NAME}",
@@ -1446,7 +1689,8 @@ class HidGestureListener:
             if 4 + i < LONG_LEN:
                 buf[4 + i] = b & 0xFF
         with self._tx_lock:
-            self._dev.write(buf)
+            with _AutoreleasePool():
+                self._dev.write(buf)
 
     def _rx(self, timeout_ms=2000):
         """Read one HID input report (blocking with timeout).
@@ -1455,7 +1699,8 @@ class HidGestureListener:
         dev = self._dev
         if dev is None:
             return None
-        d = dev.read(64, timeout_ms)
+        with _AutoreleasePool():
+            d = dev.read(64, timeout_ms)
         return list(d) if d else None
 
     def _request(self, feat, func, params, timeout_ms=2000):
@@ -1487,7 +1732,28 @@ class HidGestureListener:
             msg = _parse(raw)
             if msg is None:
                 continue
-            _, r_feat, r_func, r_sw, r_params = msg
+            r_dev, r_feat, r_func, r_sw, r_params = msg
+
+            # Behind a receiver, a device that is waking answers after the
+            # probe has moved on, so a reply for the same request can come
+            # from a slot we already gave up on. Crediting it to this one
+            # connects to an empty slot. A direct device may answer 0x00
+            # for 0xFF.
+            if not (r_dev == self._dev_idx
+                    or (self._dev_idx == BT_DEV_IDX and r_dev == 0x00)):
+                self._on_report(raw)
+                continue
+
+            # Receiver rejecting the request, typically for an empty slot.
+            # HID++ 1.0 error: sub-id 0x8F, then the rejected sub-id and
+            # address -- our feature index and function/software-id byte.
+            # Counted like a timeout: mid-session it means the device has
+            # gone, which is what the reconnect threshold watches for.
+            if (r_feat == 0x8F and len(r_params) > 1
+                    and ((r_func << 4) | r_sw) == feat
+                    and r_params[0] == (((func & 0x0F) << 4) | MY_SW)):
+                self._consecutive_request_timeouts += 1
+                return None
 
             # HID++ error (feature-index 0xFF)
             if r_feat == 0xFF:
@@ -1520,9 +1786,8 @@ class HidGestureListener:
         `timeout_ms` controls how long to wait for the IRoot response. The
         default of 2000 ms is the safe value for active sessions; during
         the REPROG_V4 discovery probe in `_try_connect` we use a much
-        tighter timeout (≈400 ms) because a live HID++ device responds in
-        <50 ms and waiting longer just stalls us across non-matching
-        receiver slots and candidate interfaces.
+        tighter timeout, because waiting longer stalls us across
+        non-matching slots and candidate interfaces.
         """
         hi = (feature_id >> 8) & 0xFF
         lo = feature_id & 0xFF
@@ -2060,6 +2325,7 @@ class HidGestureListener:
             print(f"[HidGesture] Backlight apply failed: {exc}")
         self._save_cursor_session()
 
+    @_pooled
     def _enable_receiver_notifications(self, pid):
         """Write the receiver NOTIFICATIONS register so crown events are
         delivered. Sent as a short HID++ report on the FF00/0x0001 collection;
@@ -2093,6 +2359,7 @@ class HidGestureListener:
             print(f"[HidGesture] enable receiver notifications failed: {exc}")
         return False
 
+    @_pooled
     def _discover_receiver_slots(self):
         """Ask the receiver to announce its connected devices and collect their
         device-indexes, so we probe only populated slots (fast + reliable).
@@ -2139,6 +2406,7 @@ class HidGestureListener:
                   + ", ".join(f"0x{s:02X}" for s in sorted(slots)))
         return sorted(slots) if slots else None
 
+    @_pooled
     def _poll_receiver_notifications(self):
         """Non-blocking poll of the receiver's short interface for device
         arrival/departure, so a device powered on after the initial scan
@@ -2161,6 +2429,7 @@ class HidGestureListener:
                   f"(devIdx=0x{dev_idx:02X}) -> re-scanning")
             self._reconnect_requested = True
 
+    @_pooled
     def _close_recv_handle(self):
         if self._recv_handle is not None:
             try:
@@ -2394,12 +2663,19 @@ class HidGestureListener:
             return any(s.get("_crown_idx") is not None
                        for s in self._sessions.values())
         return self._crown_idx is not None
+
     @property
     def hires_wheel_supported(self):
+        if self._sessions:
+            return any(s.get("_hires_wheel_idx") is not None
+                       for s in self._sessions.values())
         return self._hires_wheel_idx is not None
 
     @property
     def thumbwheel_supported(self):
+        if self._sessions:
+            return any(s.get("_thumbwheel_idx") is not None
+                       for s in self._sessions.values())
         return self._thumbwheel_idx is not None
 
     @property
@@ -2408,13 +2684,26 @@ class HidGestureListener:
         current connection. Mirrors the listener-thread internal state."""
         return bool(self._wheel_divert_state)
 
-    def set_smart_shift(self, mode, smart_shift_enabled=False, threshold=25):
+    @property
+    def smart_shift_force_supported(self):
+        """True only on enhanced SmartShift (0x2111) devices that support scroll_force control."""
+        if self._sessions:
+            # Same pick as _load_session_with: the first SmartShift device is
+            # the one settings are written to.
+            for s in self._sessions.values():
+                if s.get("_smart_shift_idx") is not None:
+                    return bool(s.get("_smart_shift_enhanced"))
+            return False
+        return self._smart_shift_idx is not None and self._smart_shift_enhanced
+
+    def set_smart_shift(self, mode, smart_shift_enabled=False, threshold=25, scroll_force=50):
         """Queue a Smart Shift settings change.
         mode: 'ratchet' or 'freespin' (fixed mode when smart_shift_enabled=False)
         smart_shift_enabled: True to enable auto SmartShift (auto-switching)
         threshold: 1-50 sensitivity when SmartShift is enabled
+        scroll_force: 1-100 ratchet firmness (% of max force, enhanced devices only)
         Can be called from any thread.  Returns True on success."""
-        pending = (mode, smart_shift_enabled, threshold)
+        pending = (mode, smart_shift_enabled, threshold, scroll_force)
         with self._smart_shift_call_lock:
             with self._smart_shift_slot_lock:
                 self._smart_shift_result = None
@@ -2445,29 +2734,35 @@ class HidGestureListener:
         if pending == "read":
             self._apply_pending_read_smart_shift()
             return
-        mode, smart_shift_enabled, threshold = pending
+        mode, smart_shift_enabled, threshold, scroll_force = pending
         # Function IDs differ between basic (0x2110) and enhanced (0x2111):
         #   enhanced: read fn=1, write fn=2
         #   basic:    read fn=0, write fn=1
         write_fn = 2 if self._smart_shift_enhanced else 1
+        # Scroll force (byte 2) is a 0x2111-only parameter.  Basic devices always get
+        # 0x00 (no scroll force support).
+        if self._smart_shift_enhanced:
+            scroll_force_byte = max(1, min(100, int(scroll_force)))
+        else:
+            scroll_force_byte = 0x00
         if smart_shift_enabled:
             # SmartShift enabled: mode=ratchet (0x02) + autoDisengage threshold (1-50).
             # Sending mode=0x02 explicitly avoids "no-change" ambiguity with 0x00.
             threshold = max(self.SMART_SHIFT_THRESHOLD_MIN,
                             min(self.SMART_SHIFT_THRESHOLD_MAX, int(threshold)))
             resp = self._request(self._smart_shift_idx, write_fn,
-                                 [self.SMART_SHIFT_RATCHET, threshold, 0x00])
-            label = f"SmartShift enabled (threshold={threshold})"
+                                 [self.SMART_SHIFT_RATCHET, threshold, scroll_force_byte])
+            label = f"SmartShift enabled (threshold={threshold}, scroll_force={scroll_force_byte or 'unchanged'})"
         elif mode == "freespin":
             resp = self._request(self._smart_shift_idx, write_fn,
-                                 [self.SMART_SHIFT_FREESPIN, 0x00, 0x00])
+                                 [self.SMART_SHIFT_FREESPIN, 0x00, scroll_force_byte])
             label = "fixed freespin"
         else:
             # Disable SmartShift + fixed ratchet: threshold=0xFF means always-ratchet
             # (matches Solaar's max-threshold approach; hardware ignores auto_disengage for mode writes).
             resp = self._request(self._smart_shift_idx, write_fn,
-                                 [self.SMART_SHIFT_RATCHET, self.SMART_SHIFT_DISABLE_THRESHOLD, 0x00])
-            label = "fixed ratchet (SmartShift disabled)"
+                                 [self.SMART_SHIFT_RATCHET, self.SMART_SHIFT_DISABLE_THRESHOLD, scroll_force_byte])
+            label = f"fixed ratchet (SmartShift disabled, scroll_force={scroll_force_byte or 'unchanged'})"
         if resp:
             print(f"[HidGesture] Smart Shift set to {label}")
             result = True
@@ -2482,8 +2777,43 @@ class HidGestureListener:
         Thread-safe: sets a flag checked at the top of the inner event loop.
         The loop raises IOError, which triggers full cleanup + _try_connect(),
         re-applying all button diverts (including CID 0x00C4).
+        Also interrupts any disconnected connect-backoff sleep immediately.
         """
         self._reconnect_requested = True
+        self._connect_wake_event.set()
+
+    # Pointer input while disconnected may be the mouse waking up, or just a
+    # trackpad while the mouse is away. The first input after a quiet spell
+    # retries at once; while input keeps coming and connects keep failing, the
+    # gap between early retries doubles, so the connect backoff still holds.
+    _ACTIVITY_WAKE_MIN_S = 5.0
+    _ACTIVITY_WAKE_MAX_S = 30.0
+    _ACTIVITY_QUIET_S = 60.0
+
+    def wake_connect(self):
+        """Interrupt a disconnected connect-backoff sleep so a newly woken
+        mouse reconnects immediately instead of waiting up to 30 s.
+
+        Safe to call from hot input callbacks: returns immediately when
+        already connected or when the last early retry was too recent.
+        """
+        if self._connected or not self._running:
+            return False
+        now = time.monotonic()
+        last_input, self._last_activity_at = self._last_activity_at, now
+        if last_input is None or now - last_input >= self._ACTIVITY_QUIET_S:
+            self._activity_wake_interval_s = self._ACTIVITY_WAKE_MIN_S
+        elif (self._last_activity_wake_at is not None
+                and now - self._last_activity_wake_at
+                < self._activity_wake_interval_s):
+            return False
+        else:
+            self._activity_wake_interval_s = min(
+                self._activity_wake_interval_s * 2, self._ACTIVITY_WAKE_MAX_S
+            )
+        self._last_activity_wake_at = now
+        self._connect_wake_event.set()
+        return True
 
     def read_smart_shift(self):
         """Queue a Smart Shift read.
@@ -2531,7 +2861,9 @@ class HidGestureListener:
             _, _, _, _, p = resp
             mode_byte = p[0] if p else 0
             auto_disengage = p[1] if len(p) > 1 else 0
-            print(f"[HidGesture] Smart Shift raw: mode=0x{mode_byte:02X} auto_disengage=0x{auto_disengage:02X}")
+            # Byte 2 is the scroll_force value on enhanced devices (0x2111); 0 means not reported.
+            scroll_force = p[2] if len(p) > 2 else 0
+            print(f"[HidGesture] Smart Shift raw: mode=0x{mode_byte:02X} auto_disengage=0x{auto_disengage:02X} scroll_force={scroll_force}")
             # Freespin mode means fixed free-spin -- SmartShift auto-switching is always OFF.
             # The device preserves the auto_disengage byte in freespin state, so we must
             # not use it to infer enabled=True; only ratchet mode can have SmartShift active.
@@ -2539,11 +2871,11 @@ class HidGestureListener:
             mode = "freespin" if mode_byte == self.SMART_SHIFT_FREESPIN else "ratchet"
             if mode == "freespin":
                 threshold = auto_disengage if self.SMART_SHIFT_THRESHOLD_MIN <= auto_disengage <= self.SMART_SHIFT_THRESHOLD_MAX else 25
-                result = {"mode": "freespin", "enabled": False, "threshold": threshold}
+                result = {"mode": "freespin", "enabled": False, "threshold": threshold, "scroll_force": scroll_force}
             elif self.SMART_SHIFT_THRESHOLD_MIN <= auto_disengage <= self.SMART_SHIFT_THRESHOLD_MAX:
-                result = {"mode": "ratchet", "enabled": True, "threshold": auto_disengage}
+                result = {"mode": "ratchet", "enabled": True, "threshold": auto_disengage, "scroll_force": scroll_force}
             else:
-                result = {"mode": "ratchet", "enabled": False, "threshold": 25}
+                result = {"mode": "ratchet", "enabled": False, "threshold": 25, "scroll_force": scroll_force}
             print(f"[HidGesture] Smart Shift state = {result}")
             self._finish_pending_smart_shift(result)
         else:
@@ -2551,37 +2883,86 @@ class HidGestureListener:
             self._finish_pending_smart_shift(None)
 
     # 0x2121 setWheelMode (fn 2) bitfield: bit0=target (0=HID, 1=divert),
-    # bit1=resolution (0=low, 1=hi-res), bit2=invert. Mouser keeps target
-    # and resolution at 0 and only drives bit2 -- hi-res emits fractional
-    # events per detent which renders as jumpy scroll on apps without
-    # trackpad-class smoothing.
+    # bit1=resolution (0=low, 1=hi-res), bit2=invert. Mouser drives *only*
+    # bit2 and preserves bits 0-1 as found: the resolution bit belongs to
+    # whoever configured the device (on Linux the kernel's
+    # hid-logitech-hidpp enables hi-res at probe and divides deltas by a
+    # latched multiplier). Composing an absolute byte here clobbers that and
+    # leaves scroll crawling until the mouse is power-cycled -- see #244.
     _WHEEL_MODE_BIT_TARGET     = 0x01
     _WHEEL_MODE_BIT_RESOLUTION = 0x02
     _WHEEL_MODE_BIT_INVERT     = 0x04
     # 0x2150 setThumbwheelReporting (fn 2): [reportingMode, invertDirection].
     _THUMBWHEEL_SET_REPORTING_FN = 2
 
+    def _read_wheel_mode(self):
+        """Return the current 0x2121 wheel mode byte, or None if it cannot
+        be read. Listener-thread only."""
+        if self._hires_wheel_idx is None or self._dev is None:
+            return None
+        resp = self._request(self._hires_wheel_idx, 1, [])
+        if resp is None:
+            return None
+        _, _, _, _, params = resp
+        if not params:
+            return None
+        return int(params[0]) & 0xFF
+
+    def _write_wheel_mode(self, mode: int) -> bool:
+        """Write an absolute 0x2121 wheel mode byte. Listener-thread only.
+        Callers must have composed `mode` from a freshly read value; see
+        ``_set_native_wheel_invert_vertical``."""
+        if self._hires_wheel_idx is None or self._dev is None:
+            return False
+        resp = self._request(self._hires_wheel_idx, 2, [mode & 0xFF])
+        return resp is not None
+
     def _set_native_wheel_invert_vertical(self, invert: bool) -> bool:
-        """Read-modify-write the 0x2121 wheel mode to native low-res with
-        the invert bit reflecting `invert`. Listener-thread only. Returns
-        True when the device acknowledges the write, or when the feature
-        is absent AND no inversion was requested -- claiming success for
-        an invert the firmware cannot perform would make the engine
+        """Flip only the invert bit (bit2) of the 0x2121 wheel mode, leaving
+        the target (bit0) and resolution (bit1) bits exactly as found.
+
+        This is a genuine read-modify-write: the previous implementation
+        composed an absolute byte (0x00 / 0x04) and so silently cleared the
+        resolution bit, forcing the wheel out of hi-res. On Linux the kernel
+        enables hi-res at probe and keeps dividing deltas by a latched
+        multiplier, so clearing it left scrolling ~8-15x too slow, and the
+        mode lives in device RAM, so it survived process exit and only
+        cleared on a power cycle (issue #244).
+
+        Listener-thread only. Returns True when the device acknowledges the
+        write, when the mode already matches (no write needed), or when the
+        feature is absent AND no inversion was requested. Claiming success
+        for an invert the firmware cannot perform would make the engine
         suppress the OS-layer fallback and lose the inversion entirely."""
         if self._hires_wheel_idx is None:
             return not invert
         if self._dev is None:
             return False
-        target_mode = self._WHEEL_MODE_BIT_INVERT if invert else 0x00
-        if invert:
-            current_resp = self._request(self._hires_wheel_idx, 1, [])
-            if current_resp is not None:
-                _, _, _, _, params = current_resp
-                current_mode = int(params[0]) & 0xFF if params else None
-                if current_mode == target_mode:
-                    return True
-        resp = self._request(self._hires_wheel_idx, 2, [target_mode])
-        return resp is not None
+        current_mode = self._read_wheel_mode()
+        if current_mode is None:
+            # Fall back to the byte captured at connect, so a transient read
+            # failure does not cost us the preserved resolution bit.
+            current_mode = self._hires_wheel_mode_initial
+        if current_mode is None:
+            # Never managed to read the mode. Writing a composed byte here
+            # would be the very guess that broke #244, so refuse: report
+            # success only when there is nothing to do, otherwise let the
+            # engine fall back to OS-layer inversion.
+            return not invert
+        # bit0 (target): always cleared. Mouser wants native HID reporting,
+        # and clearing it also recovers a device left diverted by a crashed
+        # session.
+        # bit2 (invert): the only bit we actually drive.
+        # Everything else -- bit1 (resolution) and any reserved bits -- is
+        # carried through untouched. Masking down to known bits is how #244
+        # happened, so clear exactly what we mean to clear and no more.
+        target_mode = (
+            current_mode
+            & ~(self._WHEEL_MODE_BIT_TARGET | self._WHEEL_MODE_BIT_INVERT)
+        ) | (self._WHEEL_MODE_BIT_INVERT if invert else 0x00)
+        if current_mode == target_mode:
+            return True
+        return self._write_wheel_mode(target_mode)
 
     def _set_native_wheel_invert_horizontal(self, invert: bool) -> bool:
         """Set firmware invert on the thumbwheel (0x2150 fn 2) without
@@ -2645,6 +3026,103 @@ class HidGestureListener:
                 f"vertical={'OK' if ok_v else 'FAIL'} "
                 f"thumb={'OK' if ok_h else 'FAIL'}"
             )
+
+    def _is_bound_device_index(self, dev_idx) -> bool:
+        """True when ``dev_idx`` names the slot this listener is bound to.
+
+        Same rule ``_request`` applies to replies: a direct device may answer
+        0x00 for 0xFF.
+        """
+        return dev_idx == self._dev_idx or (
+            self._dev_idx == BT_DEV_IDX and dev_idx == 0x00
+        )
+
+    def _handle_wireless_status_event(self, params) -> None:
+        """Decode a 0x1D4B statusBroadcastEvent. Listener-thread only.
+
+        Either flag is reason enough to replay: "reconnection" says the link
+        was re-established, "reconfiguration needed" is the device asking
+        outright. Firmware that sets neither is reporting something else
+        (a status query echo), so stay quiet rather than guess.
+
+        Do not write the firmware invert from here -- the engine owns that
+        decision. It is the side that knows the config, and it must clear
+        ``wheel_native_invert_active`` if the write fails so the OS-layer
+        fallback takes over.
+        """
+        status = params[0] if len(params) > 0 else 0
+        request = params[1] if len(params) > 1 else 0
+        reason = params[2] if len(params) > 2 else 0
+        if not (status == _WDS_STATUS_RECONNECTION
+                or request == _WDS_REQUEST_RECONFIGURE):
+            return
+        print(
+            f"[HidGesture] Device re-linked (0x1D4B status={status:#04x} "
+            f"request={request:#04x} reason={reason:#04x})"
+        )
+        # _on_report also runs inside _request. Defer firmware writes until
+        # that exchange has completed instead of nesting a second request.
+        self._wake_reconfigure_pending = True
+        # Then confirm the re-armed divert actually stuck (_maybe_verify_divert).
+        self._divert_check_due = True
+
+    def _consume_wake_reconfiguration(self):
+        """Re-arm negotiated controls before replaying settings; listener only.
+
+        Keep a wake pending while a HID gesture/extra button is held. Reusing
+        connect-time _divert() here would select a different gesture CID after
+        a timeout; _divert_extras() would also discard failed bindings. Replay
+        the existing choices and escalate a failed acknowledgement to the
+        normal full reconnect instead.
+        """
+        if not self._wake_reconfigure_pending:
+            return False
+        if self._dev is None or self._feat_idx is None:
+            return False
+        if (self._held or getattr(self, "_native_hold", False)
+                or any(info["held"] for info in self._extra_diverts.values())):
+            return False
+        # Clear before writing: a new status event received during these
+        # exchanges must remain pending for another pass.
+        self._wake_reconfigure_pending = False
+        ok = True
+        if self._gesture_divert_ok:
+            flags = _DIVERT_RAW_XY if self._rawxy_enabled else _DIVERT_BUTTON_ONLY
+            ok = self._set_cid_reporting(self._gesture_cid, flags) is not None
+        if ok and self._crown_idx is not None:
+            ok = self._divert_crown()
+        acknowledged = set()
+        if ok:
+            for cid in list(self._extra_diverts):
+                if not self._control_present(cid):
+                    continue  # another device's control (multiplexer)
+                if self._set_cid_reporting(cid, _DIVERT_BUTTON_ONLY) is None:
+                    ok = False
+                    break
+                acknowledged.add(cid)
+        if not ok:
+            print("[HidGesture] Wake divert reconfiguration failed — reconnecting")
+            self.force_reconnect()
+            return True
+        self._extra_divert_acks = acknowledged
+        if self._device_type == "keyboard":
+            # The engine replays mouse settings (DPI, SmartShift, wheel); a
+            # keyboard waking must not send those to a mouse still asleep.
+            if self._backlight_idx is not None and self._backlight_pref is not None:
+                self._pending_backlight = self._backlight_pref
+        else:
+            self._notify_wake()
+        return True
+
+    def _notify_wake(self) -> None:
+        """Invoke the wake callback, isolating listener-loop from its errors."""
+        cb = self._on_wake
+        if cb is None:
+            return
+        try:
+            cb()
+        except Exception as exc:
+            print(f"[HidGesture] wake callback error: {exc}")
 
     def _abort_pending_wheel_divert(self) -> None:
         """Wake any waiter with result=False when the connection drops
@@ -2957,7 +3435,11 @@ class HidGestureListener:
         self._haptic_event.set()
 
     def read_battery(self):
-        """Queue a battery read and wait for the listener thread result."""
+        """Queue a battery read and wait for the listener thread result.
+
+        Returns ``(level, charging)`` on success (level 0-100, charging bool)
+        or ``None`` on failure/timeout.
+        """
         self._battery_result = None
         self._battery_event.clear()
         self._pending_battery = "read"
@@ -2968,34 +3450,67 @@ class HidGestureListener:
         return self._battery_result
 
     def read_all_batteries(self):
-        """Queue a per-device battery read; return {device_type: level}."""
+        """Queue a per-device battery read.
+
+        Returns ``{device_type: (level, charging)}`` for the devices that
+        answered (empty on failure/timeout).
+        """
         self._battery_result = None
+        self._battery_event.clear()
         self._pending_battery = "read_all"
-        for _ in range(30):
-            if self._pending_battery is None:
-                return self._battery_result or {}
-            time.sleep(0.1)
-        print("[HidGesture] Battery read timed out")
-        self._pending_battery = None
-        return {}
+        if not self._battery_event.wait(3.0):
+            print("[HidGesture] Battery read timed out")
+            self._pending_battery = None
+            return {}
+        return self._battery_result or {}
 
     def _read_current_battery(self):
-        """Read the battery level for the currently loaded cursor (or None)."""
+        """Read ``(level, charging)`` for the loaded cursor device (or None)."""
         if self._battery_idx is None or self._dev is None:
             return None
-        func = 1 if self._battery_feature_id == FEAT_UNIFIED_BATT else 0
-        label = "unified" if func == 1 else "status"
+        if self._battery_feature_id == FEAT_UNIFIED_BATT:
+            func, label = 1, "unified"
+        else:
+            func, label = 0, "status"
         resp = self._request(self._battery_idx, func, [])
         if not resp:
             return None
         _, _, _, _, params = resp
+        result = self._parse_battery_params(params, self._battery_feature_id)
+        if result is not None:
+            level, charging = result
+            if level != self._last_logged_battery:
+                print(f"[HidGesture] Battery ({label}): "
+                      f"{self._format_battery(level, charging)}")
+                self._last_logged_battery = level
+        return result
+
+    @staticmethod
+    def _parse_battery_params(params, feature_id=None):
+        """Extract ``(level, charging)`` from a 0x1004/0x1000 battery payload.
+
+        Both features put the state-of-charge % in ``params[0]`` and the
+        charge-state byte in ``params[2]`` (0=discharging, 1=recharging,
+        2=near-full, 3=full/complete, 4=slow-recharge). The same layout is
+        used for both the polled getStatus response and the unsolicited
+        status broadcast. Returns None if the level is missing/out of range.
+        """
         level = params[0] if params else None
         if level is None or not (0 <= level <= 100):
             return None
-        if level != self._last_logged_battery:
-            print(f"[HidGesture] Battery ({label}): {level}%")
-            self._last_logged_battery = level
-        return level
+        status = params[2] if len(params) > 2 else 0
+        charging = status in (1, 2, 3, 4)
+        if feature_id == FEAT_BATTERY_STATUS:
+            if status == 3:
+                level = 100
+            elif status != 0 and level == 0:
+                level = BATTERY_LEVEL_UNKNOWN
+        return (level, charging)
+
+    @staticmethod
+    def _format_battery(level, charging):
+        text = "level unknown" if level == BATTERY_LEVEL_UNKNOWN else f"{level}%"
+        return text + (" (charging)" if charging else "")
 
     def _apply_pending_read_battery(self):
         """Called from the listener thread to read current battery level."""
@@ -3012,19 +3527,45 @@ class HidGestureListener:
             saved = self._snapshot_cursor()
             for dev_idx in list(self._sessions):
                 self._load_cursor(self._sessions[dev_idx])
-                level = self._read_current_battery()
-                if level is not None:
-                    results[self._device_type or "mouse"] = level
+                reading = self._read_current_battery()
+                if reading is not None:
+                    results[self._device_type or "mouse"] = reading
                 # Persist any updated last-logged value back to the session.
                 self._sessions[dev_idx] = self._snapshot_cursor()
-            self._load_cursor(saved)
+            # Back to the device we came from, in its updated state: reports
+            # handled during the reads may have changed it.
+            self._load_cursor(self._sessions.get(saved["_session_key"], saved))
         else:
-            level = self._read_current_battery()
-            if level is not None:
-                results[self._device_type or "mouse"] = level
+            reading = self._read_current_battery()
+            if reading is not None:
+                results[self._device_type or "mouse"] = reading
         self._battery_result = results
         self._pending_battery = None
         self._battery_event.set()
+
+    def _handle_battery_notification(self, params):
+        """Push an unsolicited battery status broadcast straight to the UI.
+
+        Fires on the listener thread when the device reports a battery/charge
+        change (e.g. USB just plugged in), so the charging indicator updates
+        immediately instead of on the next 300s poll.
+        """
+        # Devices broadcast battery status when they (re)link to a receiver,
+        # which is also when they drop our temporary diverts.
+        self._divert_check_due = True
+        result = self._parse_battery_params(params, self._battery_feature_id)
+        if result is None:
+            return
+        level, charging = result
+        if (level, charging) == self._last_battery_event:
+            return
+        self._last_battery_event = (level, charging)
+        print(f"[HidGesture] Battery event: {self._format_battery(level, charging)}")
+        if self._on_battery:
+            try:
+                self._on_battery(level, charging, self._device_type)
+            except Exception as e:
+                print(f"[HidGesture] battery callback error: {e}")
 
     # ── notification handling ─────────────────────────────────────
 
@@ -3101,6 +3642,10 @@ class HidGestureListener:
         "_thumbwheel_idx", "_thumbwheel_multiplier",
         "_thumb_button_cid", "_button_only_cids",
         "_extra_divert_acks", "_rawxy_owner",
+        "_hires_wheel_mode_initial", "_last_battery_event",
+        "_wireless_status_idx", "_wake_reconfigure_pending",
+        "_divert_check_due", "_divert_check_failures", "_divert_flag_seen",
+        "_gesture_divert_ok",
     )
 
     def _snapshot_cursor(self):
@@ -3115,19 +3660,33 @@ class HidGestureListener:
         msg = _parse(raw)
         if msg is None:
             return
-        dev_idx, feat, func, _sw, params = msg
-        if self._sessions:
-            key = self._route_session_key(dev_idx)
-            if key is None:
-                return  # report from a device we are not managing
-            self._load_cursor(self._sessions[key])
+        dev_idx, feat, func, sw, params = msg
+        if not self._sessions:
+            # During connect (no sessions yet) process against the live cursor.
+            self._process_report(feat, func, params, sw, dev_idx)
+            return
+        key = self._route_session_key(dev_idx)
+        if key is None:
+            return  # report from a device we are not managing
+        # _request() forwards other devices' reports here while it waits for
+        # its own reply, so the cursor must be back on the requesting device
+        # afterwards: its slot is what the pending reply is matched against.
+        current = self._session_key
+        if key == current and self._dev is self._sessions[key].get("_dev"):
+            # The live cursor is this session and may be ahead of its snapshot.
             try:
-                self._process_report(feat, func, params)
+                self._process_report(feat, func, params, sw, dev_idx)
             finally:
                 self._sessions[key] = self._snapshot_cursor()
             return
-        # During connect (no sessions yet) process against the live cursor.
-        self._process_report(feat, func, params)
+        saved = self._snapshot_cursor()
+        self._load_cursor(self._sessions[key])
+        try:
+            self._process_report(feat, func, params, sw, dev_idx)
+        finally:
+            self._sessions[key] = self._snapshot_cursor()
+            if key != current:
+                self._load_cursor(saved)
 
     def _route_session_key(self, dev_idx):
         """Session key for an incoming report's device-index.
@@ -3135,19 +3694,47 @@ class HidGestureListener:
         Bluetooth devices all report on device-index 0xFF, so the handle the
         report was read from (self._dev) disambiguates them; a USB receiver
         instead shares one handle across device-indexes 1..6. Match on both
-        handle and device-index first, then fall back to device-index alone."""
+        handle and device-index first, then fall back to device-index alone.
+        A direct device may answer 0x00 for 0xFF."""
+        wanted = (dev_idx, BT_DEV_IDX) if dev_idx == 0x00 else (dev_idx,)
         for key, s in self._sessions.items():
-            if s.get("_dev_idx") == dev_idx and s.get("_dev") is self._dev:
+            if s.get("_dev_idx") in wanted and s.get("_dev") is self._dev:
                 return key
         for key, s in self._sessions.items():
-            if s.get("_dev_idx") == dev_idx:
+            if s.get("_dev_idx") in wanted:
                 return key
         return None
 
-    def _process_report(self, feat, func, params):
+    def _process_report(self, feat, func, params, sw=0, dev_idx=None):
         """Process a parsed report against the current cursor device state."""
         if self._crown_idx is not None and feat == self._crown_idx and func == 0:
             self._handle_crown(params)
+            return
+
+        # 0x1D4B statusBroadcastEvent: the device re-linked and is asking to
+        # be reconfigured. `sw != MY_SW` keeps our own polled responses out,
+        # matching the battery broadcast below. A receiver carries every
+        # paired device on this one handle (`_request` forwards other slots'
+        # reports here on purpose), and feature indexes are per device, so a
+        # keyboard waking on the same dongle must not read as our mouse waking.
+        if (
+            self._wireless_status_idx is not None
+            and feat == self._wireless_status_idx
+            and func == _WDS_EVENT_FN
+            and sw != MY_SW
+            and self._is_bound_device_index(dev_idx)
+        ):
+            self._handle_wireless_status_event(params)
+            return
+
+        # Unsolicited battery status broadcast (feature 0x1004 / 0x1000,
+        # event func 0) — pushed to the UI so charging shows instantly.
+        # `sw != MY_SW` excludes our own polled getStatus responses (which
+        # carry our software-id); genuine broadcasts use software-id 0.
+        if (self._battery_idx is not None
+                and feat == self._battery_idx
+                and func == 0 and sw != MY_SW):
+            self._handle_battery_notification(params)
             return
 
         if feat != self._feat_idx:
@@ -3265,6 +3852,13 @@ class HidGestureListener:
         self._last_controls = []
         self._connected_device_info = None
         self._last_logged_battery = None
+        self._last_battery_event = None
+        self._wireless_status_idx = None
+        self._wake_reconfigure_pending = False
+        self._divert_check_due = False
+        self._divert_check_failures = 0
+        self._divert_flag_seen = False
+        self._gesture_divert_ok = True
         self._device_type = getattr(device_spec, "device_type", "mouse") or "mouse"
         self._haptic_idx = None
         self._haptic_capabilities = None
@@ -3272,6 +3866,7 @@ class HidGestureListener:
         self._force_sensing_range = None
         self._hires_wheel_idx = None
         self._hires_wheel_multiplier = None
+        self._hires_wheel_mode_initial = None
         self._thumbwheel_idx = None
         self._thumbwheel_multiplier = None
         self._thumb_button_cid = None
@@ -3367,7 +3962,31 @@ class HidGestureListener:
         # collections; skip their remaining collections so a device is not bound
         # twice (each BLE device exposes several 0xFF00 collections).
         bound_direct_keys = set()
+        # REPROG_V4-absent cooldown (issue #238): skip interfaces that recently
+        # opened but exposed no REPROG_V4, so a stable set of incompatible
+        # interfaces is not re-probed on every pass. Never skip when *all*
+        # candidates are cooling down, so a sole (e.g. just-woken) device is
+        # still probed; the connect backoff throttles that case instead.
+        now = time.monotonic()
+        self._reprog_absent_until = {
+            k: t for k, t in self._reprog_absent_until.items() if t > now
+        }
+        cooled = {
+            _candidate_cooldown_key(info)
+            for info in infos
+            if _candidate_cooldown_key(info) in self._reprog_absent_until
+        }
+        skip_cooled = bool(cooled) and len(cooled) < len(infos)
+
         for info in infos:
+            cand_key = _candidate_cooldown_key(info)
+            if skip_cooled and cand_key in cooled:
+                print(
+                    "[HidGesture] Skipping recently-incompatible interface "
+                    f"PID=0x{int(info.get('product_id', 0) or 0):04X} "
+                    "(no REPROG_V4; cooling down)"
+                )
+                continue
             pid = info.get("product_id", 0)
             up = info.get("usage_page", 0)
             usage = info.get("usage", 0)
@@ -3375,7 +3994,9 @@ class HidGestureListener:
             source = info.get("source", "unknown")
             # Snapshot before inner branches rebind `info` to HID++ responses.
             candidate_signature = _candidate_signature(info)
-            is_receiver = "receiver" in (product or "").lower()
+            is_receiver = (
+                pid == BOLT_RECEIVER_PID or "receiver" in (product or "").lower()
+            )
             phys_key = None
             if not is_receiver:
                 phys_key = self._physical_device_key(info)
@@ -3429,12 +4050,13 @@ class HidGestureListener:
                                 "[HidGesture] HID path access before open: "
                                 f"{_format_linux_device_access(path)}",
                             )
-                        if _HID_API_STYLE == "hidapi":
-                            d = _hid.device()
-                            d.open_path(open_info["path"])
-                        else:
-                            d = _HidDeviceCompat(open_info["path"])
-                        d.set_nonblocking(False)
+                        with _AutoreleasePool():
+                            if _HID_API_STYLE == "hidapi":
+                                d = _hid.device()
+                                d.open_path(open_info["path"])
+                            else:
+                                d = _HidDeviceCompat(open_info["path"])
+                            d.set_nonblocking(False)
                     self._dev = d
                     opened_transport = open_info.get("transport") or transport
                     opened_up = int(open_info.get("usage_page", up) or 0)
@@ -3464,7 +4086,9 @@ class HidGestureListener:
                 scan_slots = tuple(announced) if announced else (1, 2, 3, 4, 5, 6)
                 # Only populated slots are probed when announced, so we can give
                 # an idle device a long wake timeout without stalling overall.
-                scan_timeout = 3000 if announced else 1200
+                # Unannounced: a sleeping device takes up to ~850 ms to answer,
+                # while the receiver rejects an empty slot within ~10 ms.
+                scan_timeout = 3000 if announced else 1500
             else:
                 scan_slots = (BT_DEV_IDX,)
                 scan_timeout = 2000
@@ -3570,6 +4194,29 @@ class HidGestureListener:
                             self._battery_idx = batt_fi
                             self._battery_feature_id = FEAT_BATTERY_STATUS
                             print(f"[HidGesture] Found BATTERY_STATUS @0x{batt_fi:02X}")
+                    # Wireless Device Status: the device's own "I re-linked,
+                    # reconfigure me" broadcast. Optional -- older or
+                    # wired-only devices do not advertise it.
+                    wds_fi = self._find_feature(FEAT_WIRELESS_DEVICE_STATUS)
+                    if wds_fi:
+                        self._wireless_status_idx = wds_fi
+                        print(
+                            "[HidGesture] Found WIRELESS_DEVICE_STATUS "
+                            f"@0x{wds_fi:02X}"
+                        )
+                    else:
+                        # Clear, do not just log: feature resolution runs per
+                        # receiver slot but the reset above runs once per
+                        # interface candidate, so a slot that resolves 0x1D4B
+                        # and then fails to divert would leave its index
+                        # behind. The wake branch sits in front of the whole
+                        # dispatch in `_on_report`, so a stale index that
+                        # collides on the next slot swallows every event.
+                        self._wireless_status_idx = None
+                        print(
+                            "[HidGesture] WIRELESS_DEVICE_STATUS (0x1D4B) "
+                            "absent -- wake replay falls back to reconnect"
+                        )
                     # Haptic Feedback (MX Master 4)
                     haptic_fi = self._find_feature(FEAT_HAPTIC)
                     if haptic_fi:
@@ -3632,9 +4279,11 @@ class HidGestureListener:
                             self._hires_wheel_multiplier = (
                                 int(mul) if mul not in (None, 0) else None
                             )
+                        self._hires_wheel_mode_initial = self._read_wheel_mode()
                         print(
                             f"[HidGesture] HIRES_WHEEL_ENHANCED @0x{hw_fi:02X} "
-                            f"mul={self._hires_wheel_multiplier}"
+                            f"mul={self._hires_wheel_multiplier} "
+                            f"mode={_wheel_mode_display(self._hires_wheel_mode_initial)}"
                         )
                     tw_fi = self._wheel_feature_indexes.get(FEAT_THUMB_WHEEL)
                     if tw_fi:
@@ -3669,6 +4318,7 @@ class HidGestureListener:
                     # user remaps them, so it just needs to claim a session and
                     # appear on the Keyboard page.
                     gesture_ok = self._divert()
+                    self._gesture_divert_ok = bool(gesture_ok)
                     device_kind = classify_device_kind(
                         product_name=hidpp_name or product,
                         discovered_features=self._discovered_feature_inventory(),
@@ -3769,6 +4419,7 @@ class HidGestureListener:
 
             bound_this_iface = len(self._sessions) > sessions_before
             if bound_this_iface:
+                self._reprog_absent_until.pop(cand_key, None)
                 if is_receiver:
                     # A receiver multiplexes all its devices on this one handle;
                     # its remaining collections would only rediscover the same
@@ -3787,10 +4438,14 @@ class HidGestureListener:
                     f"UP=0x{opened_up:04X} usage=0x{opened_usage:04X} "
                     f"transport={opened_transport or '-'} source={source}"
                 )
+                self._reprog_absent_until[cand_key] = (
+                    time.monotonic() + self._REPROG_ABSENT_COOLDOWN_S
+                )
 
             # Couldn't use this interface — close and try next
             try:
-                self._dev.close()
+                with _AutoreleasePool():
+                    self._dev.close()
             except Exception:
                 pass
             self._dev = None
@@ -3811,20 +4466,139 @@ class HidGestureListener:
 
         return False
 
+    def _interruptible_sleep(self, seconds):
+        """Sleep up to ``seconds``, returning early if the listener has been
+        stopped or woken for an immediate reconnect attempt."""
+        duration = max(0.0, float(seconds))
+        if duration <= 0.0 or not self._running:
+            return False
+        woke = self._connect_wake_event.wait(timeout=duration)
+        if woke:
+            self._connect_wake_event.clear()
+        return woke
+
+    # Receiver-attached devices (Bolt / Unifying) silently drop temporary
+    # diverts when they power-cycle, deep-sleep or re-link, while the
+    # receiver handle stays open and healthy. So confirm the gesture CID is
+    # still diverted, but only right after the device itself was heard from:
+    # polling on a timer would hit a sleeping mouse, whose timeouts look like
+    # a disconnect.
+    _DIVERT_CHECK_ATTEMPTS = 2
+
+    def _gesture_divert_intact(self):
+        """True/False when getCidReporting confirms/denies the gesture
+        divert, None when the device gave no usable answer."""
+        cid = self._gesture_cid
+        resp = self._get_cid_reporting(cid)
+        if not resp:
+            return None
+        params = resp[4]
+        if len(params) < 3 or ((params[0] << 8) | params[1]) != cid:
+            return None
+        return bool(params[2] & 0x01)
+
+    def _maybe_verify_divert(self):
+        """Raise IOError (triggering a full reconnect) when the device has
+        lost the gesture divert. Does nothing unless a check is due."""
+        if not self._divert_check_due:
+            return
+        if not self._gesture_divert_ok:
+            self._divert_check_due = False  # no gesture control on this device
+            return
+        if self._held or any(i["held"] for i in self._extra_diverts.values()):
+            return
+        intact = self._gesture_divert_intact()
+        if intact is None:
+            # A device that is still waking may miss the first request.
+            self._divert_check_failures += 1
+            if self._divert_check_failures < self._DIVERT_CHECK_ATTEMPTS:
+                return
+        self._divert_check_due = False
+        self._divert_check_failures = 0
+        if intact:
+            self._divert_flag_seen = True
+        elif intact is False and self._divert_flag_seen:
+            print(f"[HidGesture] Divert of {_format_cid(self._gesture_cid)} "
+                  "lost (device re-linked or reset) — reconnecting")
+            raise IOError("gesture divert lost")
+
+    # Volatile per-device state the health checks below work on, flagged for
+    # every bound device at once.
+    def _mark_divert_checks_due(self, reset=False):
+        """Schedule a divert check on every bound device.
+
+        ``reset`` starts a fresh connection: forget earlier results."""
+        fields = {"_divert_check_due": True}
+        if reset:
+            fields.update(_divert_check_failures=0, _divert_flag_seen=False)
+        for name, value in fields.items():
+            setattr(self, name, value)
+        for session in self._sessions.values():
+            session.update(fields)
+
+    def _service_wake_and_diverts(self):
+        """Run the wake re-arm and divert check for each bound device.
+
+        Returns True when a wake was handled, so the caller starts its loop
+        pass over (settings may have been queued, or a reconnect requested)."""
+        if not self._sessions:
+            if self._consume_wake_reconfiguration():
+                return True
+            self._maybe_verify_divert()
+            return False
+        saved = self._snapshot_cursor()
+        try:
+            for key in list(self._sessions):
+                session = self._sessions[key]
+                if not (session.get("_wake_reconfigure_pending")
+                        or session.get("_divert_check_due")):
+                    continue
+                self._load_cursor(session)
+                try:
+                    if self._consume_wake_reconfiguration():
+                        return True
+                    self._maybe_verify_divert()
+                finally:
+                    self._save_cursor_session()
+        finally:
+            current = self._sessions.get(saved["_session_key"])
+            self._load_cursor(saved if current is None else current)
+        return False
+
     def _main_loop(self):
         """Outer loop: connect → listen → reconnect on error/disconnect."""
         retry_logged = False
+        # Backoff for repeated failed connects. A sleeping or unreachable BLE
+        # mouse can stay enumerable while every open+probe fails; a flat 1.5 s
+        # retry then re-enumerates constantly, which on macOS also multiplies
+        # the per-attempt IOKit work (issue #238). Grow 1.5 s to 30 s on
+        # consecutive failures; reset on any successful connect.
+        _CONNECT_BACKOFF_BASE_S = 1.5
+        _CONNECT_BACKOFF_MAX_S = 30.0
+        connect_backoff_s = _CONNECT_BACKOFF_BASE_S
         while self._running:
+            # The attempt below satisfies any reconnect requested before it.
+            # Left set, the flag would tear the new connection down at once.
+            self._reconnect_requested = False
             if not self._try_connect():
                 if not retry_logged:
-                    print("[HidGesture] No compatible device; retrying in 1.5 s…")
+                    print(
+                        "[HidGesture] No compatible device; retrying with "
+                        f"backoff up to {_CONNECT_BACKOFF_MAX_S:.0f} s…"
+                    )
                     retry_logged = True
-                for _ in range(15):
-                    if not self._running:
-                        return
-                    time.sleep(0.1)
+                self._interruptible_sleep(connect_backoff_s)
+                # Only an explicit request starts the backoff over. Input
+                # activity just brings the next attempt forward.
+                if self._reconnect_requested:
+                    connect_backoff_s = _CONNECT_BACKOFF_BASE_S
+                else:
+                    connect_backoff_s = min(
+                        connect_backoff_s * 2, _CONNECT_BACKOFF_MAX_S
+                    )
                 continue
             retry_logged = False
+            connect_backoff_s = _CONNECT_BACKOFF_BASE_S
 
             self._connected = True
             if self._on_connect:
@@ -3840,6 +4614,9 @@ class HidGestureListener:
             self._consecutive_request_timeouts = 0
             _device_asleep = False
             _device_sleep_time = None
+            # First check runs right away as a baseline. Firmware that never
+            # shows the flag must not be reconnected over and over for it.
+            self._mark_divert_checks_due(reset=True)
             try:
                 while self._running:
                     if self._reconnect_requested:
@@ -3883,6 +4660,7 @@ class HidGestureListener:
                                 except Exception:
                                     pass
                             print("[HidGesture] Device woke from sleep")
+                            self._mark_divert_checks_due()
                             self._on_report(raw)
                         continue
 
@@ -3911,13 +4689,15 @@ class HidGestureListener:
                             self._apply_pending_read_battery_all()
                         else:
                             self._apply_pending_read_battery()
+                    if self._service_wake_and_diverts():
+                        continue
                     self._poll_receiver_notifications()
                     # Poll every distinct session handle. A USB receiver has a
                     # single handle; multiple direct Bluetooth devices each have
                     # their own, so we read from each in turn and let _on_report
                     # route by handle. Split the ~1s budget across handles.
                     handles = self._distinct_session_handles()
-                    if not handles and self._dev is not None:
+                    if not handles:
                         handles = [self._dev]
                     per_handle_ms = max(50, 1000 // max(1, len(handles)))
                     got_data = False
@@ -3970,14 +4750,16 @@ class HidGestureListener:
             self._close_recv_handle()
             for handle in session_handles:
                 try:
-                    handle.close()
+                    with _AutoreleasePool():
+                        handle.close()
                 except Exception:
                     pass
             try:
                 if self._dev is not None and not any(
                     self._dev is h for h in session_handles
                 ):
-                    self._dev.close()
+                    with _AutoreleasePool():
+                        self._dev.close()
             except Exception:
                 pass
             self._dev = None
@@ -3986,6 +4768,7 @@ class HidGestureListener:
             self._smart_shift_idx = None
             self._battery_idx = None
             self._battery_feature_id = None
+            self._wireless_status_idx = None
             self._wheel_feature_indexes = {}
             self._crown_idx = None
             self._crown_accum = 0
@@ -4004,8 +4787,10 @@ class HidGestureListener:
             self._thumbwheel_multiplier = None
             self._wheel_divert_state = False
             self._last_logged_battery = None
+            self._last_battery_event = None
             self._consecutive_request_timeouts = 0
             self._haptic_idx = None
+            self._wake_reconfigure_pending = False
             self._force_sensing_idx = None
             self._force_sensing_range = None
             self._haptic_capabilities = None
@@ -4032,6 +4817,9 @@ class HidGestureListener:
             self._rawxy_enabled = False
             self._connected_device_info = None
             self._reconnect_requested = False
+            # Drop a wake left over from this session, so the pause before
+            # reopening the device is not skipped.
+            self._connect_wake_event.clear()
             if self._connected:
                 self._connected = False
                 if self._on_disconnect:
@@ -4041,4 +4829,4 @@ class HidGestureListener:
                         pass
 
             if self._running:
-                time.sleep(2)
+                self._interruptible_sleep(2)

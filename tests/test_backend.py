@@ -766,15 +766,33 @@ class BackendDeviceLayoutTests(unittest.TestCase):
     def test_battery_change_stored_per_device_type(self):
         backend = self._make_backend()
 
-        backend._handleBatteryChange({"mouse": 90, "keyboard": 50})
+        backend._handleBatteryChange({"mouse": (90, False), "keyboard": (50, False)})
 
-        self.assertEqual(backend._battery_by_type, {"mouse": 90, "keyboard": 50})
+        self.assertEqual(backend._battery_by_type, {"mouse": (90, False), "keyboard": (50, False)})
         # Legacy single-value property tracks the primary device (mouse).
         self.assertEqual(backend.batteryLevel, 90)
         # Switching the tracked type surfaces that device's level.
         backend._device_type = "keyboard"
-        backend._handleBatteryChange({"mouse": 90, "keyboard": 50})
+        backend._handleBatteryChange({"mouse": (90, False), "keyboard": (50, False)})
         self.assertEqual(backend.batteryLevel, 50)
+
+    def test_gesture_swipe_works_for_the_mouse_when_the_keyboard_is_tracked(self):
+        keyboard = SimpleNamespace(
+            key="craft", display_name="Craft", device_type="keyboard",
+            ui_layout="generic_keyboard", supported_buttons=("kbd_mute",))
+        mouse = SimpleNamespace(
+            key="mx_master_3", display_name="MX Master 3S", device_type="mouse",
+            ui_layout="generic_mouse", supported_buttons=("middle", "xbutton1"))
+        backend = self._make_backend(engine=_FakeEngine(
+            device_connected=True, connected_devices=[keyboard, mouse]))
+        backend._effective_supported_buttons = {"kbd_mute"}
+
+        self.assertEqual(backend.gestureSwipeButtons, ["middle", "xbutton1"])
+        mouse_keys = {m["key"] for m in backend.getProfileMappings("default", "mouse")}
+        self.assertLessEqual({"xbutton1_tap", "xbutton1_left"}, mouse_keys)
+        self.assertEqual(
+            [m["key"] for m in backend.getProfileMappings("default", "keyboard")],
+            ["kbd_mute"])
 
     def test_device_info_for_type_reports_own_battery(self):
         keyboard = SimpleNamespace(
@@ -792,7 +810,7 @@ class BackendDeviceLayoutTests(unittest.TestCase):
             backend = self._make_backend(
                 engine=_FakeEngine(device_connected=True,
                                    connected_devices=[keyboard]))
-            backend._handleBatteryChange({"mouse": 90, "keyboard": 50})
+            backend._handleBatteryChange({"mouse": (90, False), "keyboard": (50, False)})
 
             info = backend.deviceInfoForType("keyboard")
             self.assertEqual(info["battery"], 50)
@@ -1169,6 +1187,108 @@ class BackendDeviceLayoutTests(unittest.TestCase):
                 ),
                 "ctrl+shift+comma",
             )
+
+    def test_capture_event_folds_in_a_swallowed_super_key(self):
+        backend = self._make_backend()
+
+        with patch("ui.backend.sys.platform", "win32"):
+            # Guard idle: nothing to fold in.
+            self.assertEqual(
+                backend.shortcutComboFromCaptureEvent(Qt.Key_A, Qt.NoModifier, "a"),
+                "a",
+            )
+
+            backend._super_key_guard = SimpleNamespace(super_held=True)
+            self.assertEqual(
+                backend.shortcutComboFromCaptureEvent(Qt.Key_A, Qt.NoModifier, "a"),
+                "super+a",
+            )
+            self.assertEqual(
+                backend.shortcutComboFromCaptureEvent(
+                    Qt.Key_A, Qt.ShiftModifier, "A"
+                ),
+                "shift+super+a",
+            )
+
+    def test_capture_event_reports_held_modifiers_without_a_main_key(self):
+        backend = self._make_backend()
+        backend._super_key_guard = SimpleNamespace(super_held=True)
+
+        with patch("ui.backend.sys.platform", "win32"):
+            self.assertEqual(
+                backend.shortcutComboFromCaptureEvent(0, Qt.ControlModifier, ""),
+                "ctrl+super",
+            )
+
+    def test_capture_event_matches_qt_event_combo_when_guard_is_idle(self):
+        backend = self._make_backend()
+
+        with patch("ui.backend.sys.platform", "linux"):
+            self.assertEqual(
+                backend.shortcutComboFromCaptureEvent(
+                    Qt.Key_W, Qt.MetaModifier, "w"
+                ),
+                backend.shortcutComboFromQtEvent(Qt.Key_W, Qt.MetaModifier, "w"),
+            )
+
+    def test_begin_and_end_shortcut_capture_drive_the_guard(self):
+        backend = self._make_backend()
+        events = []
+
+        class _FakeGuard:
+            super_held = False
+
+            def start(self, on_super_changed=None):
+                events.append("start")
+                return True
+
+            def stop(self):
+                events.append("stop")
+
+        with patch("ui.backend.create_super_key_guard", return_value=_FakeGuard()):
+            self.assertTrue(backend.beginShortcutCapture())
+            backend._handleSuperKeyHeld(True)
+            self.assertTrue(backend.superKeyHeld)
+            backend.endShortcutCapture()
+
+        self.assertEqual(events, ["start", "stop"])
+        self.assertFalse(backend.superKeyHeld)
+
+    def test_end_shortcut_capture_is_safe_before_any_capture(self):
+        backend = self._make_backend()
+
+        backend.endShortcutCapture()  # must not raise
+
+        self.assertFalse(backend.superKeyHeld)
+
+    def test_shortcut_capture_survives_a_guard_that_cannot_start(self):
+        backend = self._make_backend()
+
+        class _BrokenGuard:
+            super_held = False
+
+            def start(self, on_super_changed=None):
+                raise OSError("hook refused")
+
+            def stop(self):
+                raise OSError("hook refused")
+
+        with patch("ui.backend.create_super_key_guard", return_value=_BrokenGuard()):
+            self.assertFalse(backend.beginShortcutCapture())
+            backend.endShortcutCapture()
+
+        self.assertFalse(backend.superKeyHeld)
+
+    def test_super_key_held_notifies_only_on_change(self):
+        backend = self._make_backend()
+        notifications = []
+        backend.superKeyHeldChanged.connect(lambda: notifications.append(True))
+
+        backend._handleSuperKeyHeld(True)
+        backend._handleSuperKeyHeld(True)
+        backend._handleSuperKeyHeld(False)
+
+        self.assertEqual(len(notifications), 2)
 
     def test_reserved_custom_shortcut_warning_slot(self):
         backend = self._make_backend()

@@ -75,6 +75,7 @@ class _FakeLinuxEcodes:
     EV_SYN = 0x00
     EV_REL = 0x02
     EV_KEY = 0x01
+    EV_ABS = 0x03
     REL_X = 0x00
     REL_Y = 0x01
     REL_WHEEL = 0x08
@@ -155,6 +156,202 @@ class BaseDeviceHookRuntimeStateTests(unittest.TestCase):
         hook._on_hid_disconnect()
 
         self.assertFalse(hook._should_intercept_events())
+
+
+class _MacOSNotificationCenter:
+    """Minimal NSWorkspace notification-center stand-in for wake tests."""
+
+    def __init__(self):
+        self.callbacks = {}
+        self.removed = []
+
+    def addObserverForName_object_queue_usingBlock_(
+        self, name, _object, _queue, callback
+    ):
+        token = object()
+        self.callbacks[name] = (token, callback)
+        return token
+
+    def removeObserver_(self, token):
+        self.removed.append(token)
+
+
+class MacOSWakeRecoveryTests(unittest.TestCase):
+    """Unit-test the macOS wake recovery without requiring PyObjC or hardware."""
+
+    _WAKE = "NSWorkspaceDidWakeNotification"
+    _SCREENS_WAKE = "NSWorkspaceScreensDidWakeNotification"
+    _SESSION_ACTIVE = "NSWorkspaceSessionDidBecomeActiveNotification"
+
+    def setUp(self):
+        # CI is Linux-only. Import the macOS hook against lightweight PyObjC
+        # stand-ins so these recovery semantics stay covered there too.
+        self._module_name = "core.device_hook_macos"
+        self._loaded_test_module = False
+        self.module = sys.modules.get(self._module_name)
+        if self.module is None:
+            fake_objc = SimpleNamespace(autorelease_pool=MagicMock())
+            fake_quartz = MagicMock(name="Quartz")
+            with patch.dict(sys.modules, {"objc": fake_objc, "Quartz": fake_quartz}):
+                self.module = importlib.import_module(self._module_name)
+            self._loaded_test_module = True
+            self.addCleanup(self._unload_module)
+
+        self.hook = self.module.DeviceHook()
+        self.hook._running = True
+        self.hook._device_connected = True
+        self.listener = Mock()
+        self.hook._hid_gesture = self.listener
+
+    def _unload_module(self):
+        if self._loaded_test_module and sys.modules.get(self._module_name) is self.module:
+            sys.modules.pop(self._module_name, None)
+        if self._loaded_test_module and getattr(core, "device_hook_macos", None) is self.module:
+            delattr(core, "device_hook_macos")
+
+    def _register_observers(self):
+        center = _MacOSNotificationCenter()
+        workspace = SimpleNamespace(notificationCenter=lambda: center)
+        fake_appkit = SimpleNamespace(
+            NSWorkspace=SimpleNamespace(sharedWorkspace=lambda: workspace)
+        )
+        with patch.dict(sys.modules, {"AppKit": fake_appkit}):
+            self.hook._register_wake_observer()
+        return center, fake_appkit
+
+    @staticmethod
+    def _capturing_thread_class(created):
+        class CapturingThread:
+            def __init__(self, *, target, daemon, name):
+                self.target = target
+                self.daemon = daemon
+                self.name = name
+                created.append(self)
+
+            def start(self):
+                pass
+
+        return CapturingThread
+
+    def test_system_and_screens_wake_coalesce_to_one_recovery_worker(self):
+        center, _ = self._register_observers()
+        workers = []
+
+        with (
+            patch.object(
+                self.module.threading,
+                "Thread",
+                self._capturing_thread_class(workers),
+            ),
+            patch.object(self.module.time, "monotonic", return_value=100.0),
+        ):
+            center.callbacks[self._SCREENS_WAKE][1](None)
+            center.callbacks[self._WAKE][1](None)
+
+        self.assertEqual(len(workers), 1)
+        self.assertEqual(workers[0].name, "DeviceHook-resume")
+        self.assertTrue(workers[0].daemon)
+
+    def test_later_wake_outside_dedupe_window_schedules_another_worker(self):
+        center, _ = self._register_observers()
+        workers = []
+
+        with (
+            patch.object(
+                self.module.threading,
+                "Thread",
+                self._capturing_thread_class(workers),
+            ),
+            patch.object(self.module.time, "monotonic", side_effect=(100.0, 106.0)),
+        ):
+            center.callbacks[self._WAKE][1](None)
+            center.callbacks[self._SCREENS_WAKE][1](None)
+
+        self.assertEqual(len(workers), 2)
+
+    def test_resume_worker_does_not_reconnect_after_stop(self):
+        self.hook._running = False
+
+        with patch.object(self.module.time, "sleep") as sleep:
+            self.hook._resume_recovery_worker()
+
+        sleep.assert_called_once_with(self.hook._RESUME_RECONNECT_DELAY_S)
+        self.listener.force_reconnect.assert_not_called()
+
+    def test_resume_worker_skips_disconnected_or_missing_listener(self):
+        for connected, listener in ((False, self.listener), (True, None)):
+            with self.subTest(connected=connected, listener=listener is not None):
+                self.hook._running = True
+                self.hook._device_connected = connected
+                self.hook._hid_gesture = listener
+                with patch.object(self.module.time, "sleep"):
+                    self.hook._resume_recovery_worker()
+                if listener is not None:
+                    listener.force_reconnect.assert_not_called()
+
+    def test_resume_worker_contains_and_logs_reconnect_failure(self):
+        self.listener.force_reconnect.side_effect = RuntimeError("boom")
+
+        with (
+            patch.object(self.module.time, "sleep"),
+            patch("builtins.print") as print_mock,
+        ):
+            self.hook._resume_recovery_worker()
+
+        self.assertTrue(
+            any(
+                "resume reconnect request failed: boom" in str(call.args)
+                for call in print_mock.call_args_list
+            )
+        )
+
+    def test_registration_stores_every_observer_including_screens_wake(self):
+        center, _ = self._register_observers()
+
+        self.assertEqual(
+            set(center.callbacks),
+            {
+                self._WAKE,
+                self._SCREENS_WAKE,
+                "NSWorkspaceSessionDidResignActiveNotification",
+                self._SESSION_ACTIVE,
+            },
+        )
+        for attr in (
+            "_wake_observer",
+            "_screens_wake_observer",
+            "_session_resign_observer",
+            "_session_activate_observer",
+        ):
+            self.assertIsNotNone(getattr(self.hook, attr))
+
+    def test_unregistration_removes_and_clears_every_observer(self):
+        center, fake_appkit = self._register_observers()
+        tokens = {
+            self.hook._wake_observer,
+            self.hook._screens_wake_observer,
+            self.hook._session_resign_observer,
+            self.hook._session_activate_observer,
+        }
+
+        with patch.dict(sys.modules, {"AppKit": fake_appkit}):
+            self.hook._unregister_wake_observer()
+
+        self.assertCountEqual(center.removed, tokens)
+        for attr in (
+            "_wake_observer",
+            "_screens_wake_observer",
+            "_session_resign_observer",
+            "_session_activate_observer",
+        ):
+            self.assertIsNone(getattr(self.hook, attr))
+
+    def test_session_activation_keeps_its_separate_direct_reconnect_path(self):
+        center, _ = self._register_observers()
+
+        center.callbacks[self._SESSION_ACTIVE][1](None)
+
+        self.listener.force_reconnect.assert_called_once_with()
 
 
 class BaseDeviceHookDispatchQueueTests(unittest.TestCase):
@@ -293,6 +490,59 @@ class LinuxDeviceHookReconnectTests(unittest.TestCase):
         self.assertIs(chosen, modern)
         self.assertTrue(legacy.close.called)
         self.assertFalse(modern.close.called)
+
+    def test_find_mouse_device_skips_keyboard_touchpad_combo(self):
+        # Regression: a Logitech K400 Plus (keyboard + touchpad on one evdev
+        # node, higher event number) was chosen and grabbed, killing its keys.
+        module = self._reload_for_linux()
+        mouse = _FakeEvdevDevice(
+            name="Logitech USB Receiver Mouse",
+            path="/dev/input/event3",
+            vendor=module._LOGI_VENDOR,
+            capabilities=self._fake_caps(module),
+        )
+        combo_caps = self._fake_caps(module)
+        combo_caps[module._ecodes.EV_KEY] = list(combo_caps[module._ecodes.EV_KEY]) + [30, 44, 57]
+        combo = _FakeEvdevDevice(
+            name="Logitech K400 Plus",
+            path="/dev/input/event8",
+            vendor=module._LOGI_VENDOR,
+            product=0x404D,
+            capabilities=combo_caps,
+        )
+        patches = self._patch_evdev_lookup(
+            module, {mouse.path: mouse, combo.path: combo}
+        )
+        with patches[0], patches[1]:
+            chosen = module.DeviceHook()._find_mouse_device()
+
+        self.assertIs(chosen, mouse)
+        self.assertTrue(combo.close.called)
+        self.assertFalse(mouse.close.called)
+
+    def test_find_mouse_device_keeps_mice_that_expose_keyboard_keys(self):
+        # Behind a Unifying receiver the kernel gives mice a keyboard too.
+        module = self._reload_for_linux()
+        caps = self._fake_caps(module)
+        caps[module._ecodes.EV_KEY] = (
+            list(caps[module._ecodes.EV_KEY]) + list(range(1, 120)))
+        for name in (
+            "Logitech MX Vertical",
+            "Logitech Wireless Mouse MX Master 3",
+            "Logitech M720 Triathlon",
+            "Logitech Wireless Mouse PID:4082",
+        ):
+            with self.subTest(name=name):
+                mouse = _FakeEvdevDevice(
+                    name=name,
+                    path="/dev/input/event6",
+                    vendor=module._LOGI_VENDOR,
+                    capabilities=caps,
+                )
+                patches = self._patch_evdev_lookup(module, {mouse.path: mouse})
+                with patches[0], patches[1]:
+                    chosen = module.DeviceHook()._find_mouse_device()
+                self.assertIs(chosen, mouse)
 
     def test_find_mouse_device_returns_none_when_only_non_logitech_candidates_exist(self):
         module = self._reload_for_linux()
@@ -573,6 +823,28 @@ class LinuxDeviceHookReconnectTests(unittest.TestCase):
         )
 
         hook._dispatch.assert_not_called()
+
+    def test_filtered_uinput_events_drop_absolute_axes(self):
+        """With absinfo=False an axis has no range, so uinput creates it with
+        min == max == 0 and libinput rejects the whole virtual mouse (#331)."""
+        module = self._reload_for_linux()
+        hook = module.DeviceHook()
+        abs_volume = 0x20
+        dev = _FakeEvdevDevice(
+            name="Logitech MX Vertical",
+            path="/dev/input/event6",
+            vendor=module._LOGI_VENDOR,
+            capabilities={
+                **self._fake_caps(module),
+                module._ecodes.EV_ABS: [abs_volume],
+            },
+        )
+
+        events = hook._filtered_uinput_events(dev)
+
+        self.assertNotIn(module._ecodes.EV_ABS, events)
+        self.assertIn(module._ecodes.REL_X, events[module._ecodes.EV_REL])
+        self.assertIn(module._ecodes.BTN_LEFT, events[module._ecodes.EV_KEY])
 
     def test_filtered_uinput_events_drop_hi_res_wheel_codes(self):
         module = self._reload_for_linux()
@@ -1110,6 +1382,76 @@ class MacOSPassthroughWhenNoDeviceTests(unittest.TestCase):
 
         self.assertIs(result, cg_event)
         self.assertTrue(hook._dispatch_queue.empty())
+
+
+@unittest.skipUnless(sys.platform == "darwin", "macOS-only tests")
+class MacOSTapReturnBoxTests(unittest.TestCase):
+    """PyObjC never releases the event-tap callback's return value, so the
+    tap entry returns one shared box instead of each event (leak fix)."""
+
+    def test_entry_returns_shared_box_wrapping_the_event(self):
+        hook = device_hook.DeviceHook()
+        first, second = object(), object()
+
+        with patch.object(hook, "_event_tap_callback", side_effect=[first, second]):
+            box1 = hook._tap_callback_entry(None, 22, first, None)
+            self.assertIs(box1.__pyobjc_object__, first)
+            box2 = hook._tap_callback_entry(None, 22, second, None)
+
+        self.assertIs(box1, box2)
+        self.assertIs(box2.__pyobjc_object__, second)
+
+    def test_entry_returns_none_for_suppressed_event(self):
+        hook = device_hook.DeviceHook()
+
+        with patch.object(hook, "_event_tap_callback", return_value=None):
+            self.assertIsNone(hook._tap_callback_entry(None, 25, object(), None))
+
+    def test_pyobjc_unwraps_the_box_into_the_event(self):
+        try:
+            import Quartz
+        except ImportError:
+            self.skipTest("PyObjC Quartz not available")
+        event = Quartz.CGEventCreateScrollWheelEvent(
+            None, Quartz.kCGScrollEventUnitLine, 1, 1)
+        box = device_hook._TapReturnBox()
+        box.__pyobjc_object__ = event
+
+        self.assertEqual(Quartz.CGEventGetType(box), Quartz.kCGEventScrollWheel)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "macOS-only tests")
+class MacOSWakeReconnectOnInputTests(unittest.TestCase):
+    """When disconnected, passing-through mouse events nudge the HID reconnect
+    backoff loop so a newly woken mouse reconnects immediately."""
+
+    def setUp(self):
+        self._orig_quartz = getattr(device_hook, "Quartz", None)
+        self.mock_quartz = MagicMock(name="Quartz")
+        self.mock_quartz.kCGEventMouseMoved = 5
+        self.mock_quartz.kCGEventSourceUserData = 42
+        self.mock_quartz.CGEventGetIntegerValueField.return_value = 0
+        device_hook.Quartz = self.mock_quartz
+
+    def tearDown(self):
+        if self._orig_quartz is not None:
+            device_hook.Quartz = self._orig_quartz
+        elif hasattr(device_hook, "Quartz") and isinstance(
+                device_hook.Quartz, MagicMock):
+            del device_hook.Quartz
+
+    def test_disconnected_event_nudges_hid_wake_connect_and_passes_through(self):
+        hook = device_hook.DeviceHook()
+        hook._running = True
+        hook._connected_device = None
+        hook._hid_gesture = MagicMock(name="hid_gesture")
+        cg_event = MagicMock(name="cg_event")
+
+        result = hook._event_tap_callback(
+            None, self.mock_quartz.kCGEventMouseMoved, cg_event, None)
+
+        self.assertIs(result, cg_event)
+        hook._hid_gesture.wake_connect.assert_called_once_with()
 
 
 class LinuxShiftWheelHScrollTests(unittest.TestCase):

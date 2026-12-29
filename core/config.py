@@ -68,10 +68,70 @@ ACTIONS_RING_SWIPE_BUTTONS = (
 # Union of both swipe sets (order: Gesture button first, then Sense Panel).
 GESTURE_DIRECTION_BUTTONS = GESTURE_SWIPE_BUTTONS + ACTIONS_RING_SWIPE_BUTTONS
 
-# Maps a swipe-set's tap button key -> its four direction keys.
+# Maps a swipe-set's tap button key -> its four direction keys (HID++ gesture
+# and Sense Panel controls).
 SWIPE_SET_FOR_TAP = {
     "gesture": GESTURE_SWIPE_BUTTONS,
     "actions_ring": ACTIONS_RING_SWIPE_BUTTONS,
+}
+
+# ── Gesture Swipe: any button as a hold-and-slide gesture pad ────────────────
+# A button opts in by setting its action to the GESTURE_SWIPE_ACTION sentinel.
+# It then has its own tap action ("<btn>_tap", fired on a quick tap) and four
+# swipe directions ("<btn>_<direction>", fired on hold + slide). This is offered
+# uniformly across every configurable button; capability is device-driven (only
+# buttons the connected device advertises are shown).
+#
+# Two mechanisms sit behind one config model:
+#   * OS_MOTION_GESTURE_OWNERS (back/forward/middle/mode_shift) capture the slide
+#     from OS pointer motion, armed at the platform hook.
+#   * NATIVE_GESTURE_BUTTONS (thumb Gesture button, Sense Panel) use their HID++
+#     swipe recognizer; their existing "<btn>_left/right/up/down" direction keys
+#     are reused and the click routes to "<btn>_tap".
+GESTURE_SWIPE_ACTION = "gesture_swipe"
+GESTURE_SWIPE_DIRECTIONS = ("left", "right", "up", "down")
+SWIPE_CAPABLE_BUTTONS = (
+    "gesture", "actions_ring", "mode_shift", "middle", "xbutton1", "xbutton2",
+)
+OS_MOTION_GESTURE_OWNERS = ("middle", "xbutton1", "xbutton2", "mode_shift")
+NATIVE_GESTURE_BUTTONS = ("gesture", "actions_ring")
+
+# Back-compat aliases (older references).
+BUTTON_GESTURE_OWNERS = OS_MOTION_GESTURE_OWNERS
+BUTTON_GESTURE_DIRECTIONS = GESTURE_SWIPE_DIRECTIONS
+
+
+def swipe_direction_keys(button):
+    """The four "<button>_<direction>" swipe keys for a swipe-capable button."""
+    return tuple(f"{button}_{d}" for d in GESTURE_SWIPE_DIRECTIONS)
+
+
+# All tap-action keys ("<btn>_tap") for every swipe-capable button.
+GESTURE_SWIPE_TAP_KEYS = tuple(f"{b}_tap" for b in SWIPE_CAPABLE_BUTTONS)
+# Direction keys that don't already exist as GESTURE_SWIPE_BUTTONS /
+# ACTIONS_RING_SWIPE_BUTTONS above (mode_shift + the ordinary buttons).
+_NEW_DIRECTION_BUTTONS = ("mode_shift", "middle", "xbutton1", "xbutton2")
+GESTURE_SWIPE_NEW_DIRECTION_KEYS = tuple(
+    key for b in _NEW_DIRECTION_BUTTONS for key in swipe_direction_keys(b)
+)
+# Every gesture key that must be seeded into each profile's mappings.
+GESTURE_SWIPE_SEED_KEYS = GESTURE_SWIPE_TAP_KEYS + GESTURE_SWIPE_NEW_DIRECTION_KEYS
+# Back-compat aliases.
+BUTTON_GESTURE_DIRECTION_KEYS = tuple(
+    key for b in ("middle", "xbutton1", "xbutton2") for key in swipe_direction_keys(b)
+)
+BUTTON_GESTURE_TAP_KEYS = GESTURE_SWIPE_TAP_KEYS
+
+_SWIPE_BUTTON_LABELS = {
+    "gesture": "Gesture", "actions_ring": "Actions Ring", "mode_shift": "Mode shift",
+    "middle": "Middle", "xbutton1": "Back", "xbutton2": "Forward",
+}
+_BUTTON_GESTURE_LABELS = {
+    **{
+        f"{b}_{d}": f"{_SWIPE_BUTTON_LABELS[b]} swipe {d}"
+        for b in _NEW_DIRECTION_BUTTONS for d in GESTURE_SWIPE_DIRECTIONS
+    },
+    **{f"{b}_tap": f"{_SWIPE_BUTTON_LABELS[b]} tap" for b in SWIPE_CAPABLE_BUTTONS},
 }
 
 GESTURE_SENSITIVITY_PX = (18, 25, 33, 44, 56)
@@ -121,6 +181,8 @@ PROFILE_BUTTON_NAMES = {
     "crown_press_left":   "Crown click + rotate left",
     "crown_press_right":  "Crown click + rotate right",
     **{key: KEYBOARD_KEY_LABELS[key] for key in KEYBOARD_KEY_BUTTONS},
+    # Per-button slide-gesture directions (back/forward/middle).
+    **_BUTTON_GESTURE_LABELS,
 }
 
 # Crown defaults: rotate = volume, click = play/pause, click+rotate = track skip.
@@ -199,7 +261,7 @@ def _default_actions_ring_slots(platform=None):
 
 
 DEFAULT_CONFIG = {
-    "version": 11,
+    "version": 12,
     "active_profile": "default",
     "profiles": {
         "default": {
@@ -225,6 +287,12 @@ DEFAULT_CONFIG = {
                 "actions_ring_right": "none",
                 "actions_ring_up": "none",
                 "actions_ring_down": "none",
+                # Gesture Swipe: any button is a plain action until set to
+                # "gesture_swipe"; these keys hold its per-direction actions and
+                # in-gesture tap action when it is. (gesture_*/actions_ring_*
+                # direction keys are declared above; here we add mode_shift's
+                # and every button's "_tap" key.)
+                **{key: "none" for key in GESTURE_SWIPE_SEED_KEYS},
                 "thumb_button": "none",
                 "actions_ring_slots": _default_actions_ring_slots(),
                 # Logitech Craft crown (only used when a Craft is connected).
@@ -245,6 +313,7 @@ DEFAULT_CONFIG = {
         "smart_shift_mode": "ratchet",
         "smart_shift_enabled": False,
         "smart_shift_threshold": 25,
+        "scroll_force": 50,     # 1-100, ratchet firmness (enhanced 0x2111 devices only)
         "crown_smooth": False,    # Craft crown feel: False=ratchet, True=smooth (global fallback)
         # Keyboard backlight (Craft/MX Keys, HID++ 0x1982). Brightness isn't
         # software-settable on the Craft, so this only toggles on/off: when on,
@@ -268,6 +337,7 @@ DEFAULT_CONFIG = {
         "wheel_divert": WHEEL_DIVERT_DEFAULT,
         "check_for_updates": True,
         "update_check_state": {},
+        "battery_state": {},
         "force_sensitivity": None,
         "actions_ring_hold_ms": 250,
         "actions_ring_hover_haptic": True,
@@ -371,6 +441,45 @@ def get_active_mappings(cfg):
     profiles = cfg.get("profiles", {})
     profile = profiles.get(profile_name, profiles.get("default", {}))
     return profile.get("mappings", DEFAULT_CONFIG["profiles"]["default"]["mappings"])
+
+
+def button_gesture_owners(cfg, device_buttons=None):
+    """OS-motion gesture owners: buttons (back/forward/middle/mode_shift) whose
+    active-profile action is the GESTURE_SWIPE_ACTION sentinel. These are armed
+    at the platform hook (the native gesture/ring controls use their HID
+    recognizer instead -- see native_gesture_swipe_active).
+
+    When ``device_buttons`` is given, restrict to buttons the connected device
+    actually advertises -- the device-driven capability gate.
+    """
+    mappings = get_active_mappings(cfg)
+    owners = {
+        owner for owner in OS_MOTION_GESTURE_OWNERS
+        if mappings.get(owner, "none") == GESTURE_SWIPE_ACTION
+    }
+    if device_buttons is not None:
+        owners &= set(device_buttons)
+    return owners
+
+
+def native_gesture_swipe_active(cfg, button):
+    """True when a native HID++ control (thumb Gesture button / Sense Panel) is
+    in Gesture Swipe mode (its action is the sentinel)."""
+    return get_active_mappings(cfg).get(button, "none") == GESTURE_SWIPE_ACTION
+
+
+def button_gesture_bindings_for(cfg, owner):
+    """Return ``{left: action_id, right: ..., up: ..., down: ...}`` for a button."""
+    mappings = get_active_mappings(cfg)
+    return {
+        direction: mappings.get(f"{owner}_{direction}", "none")
+        for direction in GESTURE_SWIPE_DIRECTIONS
+    }
+
+
+def button_gesture_tap_action(cfg, owner):
+    """Return the action a quick tap fires while ``owner`` is in gesture mode."""
+    return get_active_mappings(cfg).get(f"{owner}_tap", "none")
 
 
 def set_mapping(cfg, button, action_id, profile=None):
@@ -694,11 +803,18 @@ def _migrate(cfg):
         cfg["version"] = 10
 
     if version < 11:
-        # v10 -> v11: Logitech keyboard support (Craft crown + top-row keys).
-        # Developed as fork pre-release schema versions 10-13; squashed into a
-        # single step here, mirroring the v9 -> v10 MX Master 4 squash above.
-        # Anyone running an intermediate pre-release build should reset their
-        # config; see the PR notes.
+        # v10 -> v11: scroll force (ratchet firmness) for enhanced
+        # SmartShift (0x2111) devices.
+        settings = cfg.setdefault("settings", {})
+        settings.setdefault("scroll_force", 50)
+        cfg["version"] = 11
+
+    if version < 12:
+        # v11 -> v12: Logitech keyboard support (Craft crown + top-row keys).
+        # Fork builds based on Mouser 3.7.0 shipped this step as v11, the
+        # number upstream then used for scroll force. Every write below is a
+        # setdefault or a rename, so running it again on such a config is a
+        # no-op, and scroll_force is filled in by the defaults at the end.
         for pdata in cfg.get("profiles", {}).values():
             mappings = pdata.setdefault("mappings", {})
             # Crown: rotate = volume, click = play/pause, click+rotate = track
@@ -716,7 +832,7 @@ def _migrate(cfg):
         settings = cfg.setdefault("settings", {})
         settings.setdefault("crown_smooth", False)
         settings.setdefault("backlight_follow_theme", False)
-        cfg["version"] = 11
+        cfg["version"] = 12
 
     cfg.setdefault("settings", {})
     cfg["settings"].setdefault("appearance_mode", "system")
@@ -724,6 +840,7 @@ def _migrate(cfg):
     cfg["settings"].setdefault("device_layout_overrides", {})
     cfg["settings"].setdefault("language", "en")
     cfg["settings"].setdefault("ignore_trackpad", True)
+    cfg["settings"].setdefault("scroll_force", 50)
     cfg["settings"].setdefault("screenshot_directory", "")
     cfg["settings"].setdefault("check_for_updates", True)
     cfg["settings"].setdefault("update_check_state", {})
@@ -756,6 +873,25 @@ def _migrate(cfg):
             list(default_slots) if default_slots
             else _default_actions_ring_slots()
         )
+
+    # Gesture Swipe unification:
+    #  1. Seed every gesture key ("<btn>_tap" and the mode_shift/ordinary-button
+    #     direction keys) to "none" so old configs load cleanly.
+    #  2. Migrate the pre-unification native gesture/ring model: a thumb Gesture
+    #     button or Sense Panel whose tap was "Do Nothing" with a swipe direction
+    #     bound used to mean "swipes active". Convert that to the sentinel model
+    #     (action = "gesture_swipe", tap moved to "<btn>_tap"="none") so those
+    #     swipes keep firing under the unified scheme.
+    for pdata in cfg.get("profiles", {}).values():
+        mappings = pdata.setdefault("mappings", {})
+        for key in GESTURE_SWIPE_SEED_KEYS:
+            mappings.setdefault(key, "none")
+        for btn in NATIVE_GESTURE_BUTTONS:
+            if mappings.get(btn, "none") == "none" and any(
+                mappings.get(k, "none") != "none" for k in swipe_direction_keys(btn)
+            ):
+                mappings[btn] = GESTURE_SWIPE_ACTION
+                mappings.setdefault(f"{btn}_tap", "none")
 
     return cfg
 

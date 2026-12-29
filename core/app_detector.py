@@ -1,8 +1,8 @@
 """
-Foreground application detector — polls the active window and fires
+Foreground application detector — watches the active window and fires
 a callback when the foreground app changes.
 Windows: GetForegroundWindow + QueryFullProcessImageNameW (with UWP resolution).
-macOS:   NSWorkspace.sharedWorkspace().frontmostApplication().
+macOS:   NSWorkspace activation notifications.
 """
 
 import functools
@@ -11,6 +11,66 @@ import plistlib
 import sys
 import threading
 import time
+import weakref
+
+
+_IS_MACOS = sys.platform == "darwin"
+
+
+# ── Windows explorer.exe window triage (platform-independent policy) ─────────
+# explorer.exe owns both real applications' surfaces and a stream of transient
+# shell windows. Telling them apart matters because the UWP resolution below is
+# expensive: it enumerates every top-level window and opens each owning process.
+# Running that several times a second -- which is what happened while a taskbar
+# preview, Alt-Tab or a context menu held the foreground -- froze the app hard
+# enough to take the mouse hook down with it (issue #252).
+
+# Genuine Explorer usage: explorer.exe *is* the foreground app.
+EXPLORER_SHELL_CLASSES = frozenset({
+    "CabinetWClass",           # File Explorer windows
+    "Shell_TrayWnd",           # Taskbar
+    "Shell_SecondaryTrayWnd",  # Taskbar on secondary monitors
+    "Progman",                 # Desktop
+    "WorkerW",                 # Desktop worker
+})
+
+# Shell surfaces that appear and vanish constantly. They are never an app worth
+# switching profiles for, so they are skipped before any resolution work.
+TRANSIENT_EXPLORER_CLASSES = frozenset({
+    "TaskListThumbnailWnd",          # taskbar thumbnail preview
+    "ForegroundStaging",             # transient window during foreground swaps
+    "XamlExplorerHostIslandWindow",  # Alt-Tab / Task View
+    "Xaml_WindowedPopupClass",       # Windows 11 shell popups / context menus
+    "#32768",                        # classic context menu
+    "TaskSwitcherWnd",
+    "TaskSwitcherOverlayWnd",
+    "MultitaskingViewFrame",
+    "Windows.UI.Core.CoreWindow",    # Start, Search and other shell surfaces
+    "Shell_InputSwitchTopLevelWindow",
+    "tooltips_class32",
+})
+
+
+def classify_explorer_window(window_class, window_key=None, last_unresolved_key=None):
+    """Decide what to do with an explorer.exe foreground window.
+
+    Returns one of:
+      ``"explorer"`` -- genuine Explorer/desktop/taskbar; treat explorer.exe
+        itself as the foreground app.
+      ``"skip"`` -- a transient shell surface, or a window we already scanned
+        without finding an app behind it; keep the current profile and do no
+        work. Re-scanning the same window on every poll is what caused the
+        freeze, so the caller memoises the last unresolved window key (handle
+        plus class, since Windows recycles handles).
+      ``"resolve"`` -- worth the expensive UWP lookup.
+    """
+    if window_class in EXPLORER_SHELL_CLASSES:
+        return "explorer"
+    if window_class in TRANSIENT_EXPLORER_CLASSES:
+        return "skip"
+    if window_key and last_unresolved_key and window_key == last_unresolved_key:
+        return "skip"
+    return "resolve"
 
 
 def _path_from_nsurl(url) -> str | None:
@@ -202,14 +262,10 @@ if sys.platform == "win32":
         user32.EnumChildWindows(hwnd, WNDENUMPROC(_enum_cb), 0)
         return result[0]
 
-    # Window classes that belong to genuine explorer.exe usage
-    _EXPLORER_CLASSES = frozenset({
-        "CabinetWClass",           # File Explorer windows
-        "Shell_TrayWnd",           # Taskbar
-        "Shell_SecondaryTrayWnd",  # Taskbar on secondary monitors
-        "Progman",                 # Desktop
-        "WorkerW",                 # Desktop worker
-    })
+    # Last explorer.exe window that was scanned without a real app behind it,
+    # keyed by (handle, class). Mutable single-slot cache: only the detector's
+    # poll thread touches it.
+    _unresolved_explorer_key = [None]
 
     def _get_window_class(hwnd) -> str:
         cls = ctypes.create_unicode_buffer(256)
@@ -258,13 +314,22 @@ if sys.platform == "win32":
             return _single_identity(real)
         if exe_lower == "explorer.exe":
             wc = _get_window_class(hwnd)
-            if wc not in _EXPLORER_CLASSES:
+            window_key = (hwnd, wc)
+            verdict = classify_explorer_window(
+                wc, window_key, _unresolved_explorer_key[0]
+            )
+            if verdict == "skip":
+                # Keep the current profile; nothing here is an app.
+                return ()
+            if verdict == "resolve":
                 title = _get_window_title(hwnd)
                 print(f"[AppDetect] FG: explorer.exe class={wc} title='{title}'")
                 real = _resolve_uwp_child(hwnd)
-                if real:
-                    return _single_identity(real)
-                real = _find_uwp_app_global()
+                if not real:
+                    real = _find_uwp_app_global()
+                if not real:
+                    # Remember it so the next poll skips the scan entirely.
+                    _unresolved_explorer_key[0] = window_key
                 return _single_identity(real)
         return _single_identity(exe_path)
 
@@ -295,6 +360,66 @@ elif sys.platform == "darwin":
             return _macos_running_app_identities(app)
         except Exception:
             return ()
+
+    class _MacOSWorkspaceObserver:
+        """Deliver foreground-app changes without repeatedly polling AppKit."""
+
+        def __init__(self, on_change):
+            self._on_change = on_change
+            self._notification_center = None
+            self._observer_token = None
+            self._notification_handler = None
+
+        def start(self):
+            if self._observer_token is not None:
+                return
+
+            from AppKit import (
+                NSWorkspace,
+                NSWorkspaceApplicationKey,
+                NSWorkspaceDidActivateApplicationNotification,
+            )
+
+            notification_center = NSWorkspace.sharedWorkspace().notificationCenter()
+            observer_ref = weakref.ref(self)
+
+            def _handle_activation(notification):
+                observer = observer_ref()
+                if observer is None:
+                    return
+                try:
+                    with _objc.autorelease_pool():
+                        user_info = notification.userInfo()
+                        if hasattr(user_info, "objectForKey_"):
+                            app = user_info.objectForKey_(NSWorkspaceApplicationKey)
+                        else:
+                            app = user_info.get(NSWorkspaceApplicationKey)
+                        if app is not None:
+                            observer._on_change(_macos_running_app_identities(app))
+                except Exception:
+                    # Do not let Python exceptions escape through an ObjC block.
+                    pass
+
+            token = notification_center.addObserverForName_object_queue_usingBlock_(
+                NSWorkspaceDidActivateApplicationNotification,
+                None,
+                None,
+                _handle_activation,
+            )
+            if token is None:
+                raise RuntimeError("NSWorkspace activation observer returned no token")
+
+            self._notification_center = notification_center
+            self._observer_token = token
+            # PyObjC blocks must remain strongly referenced for the observer lifetime.
+            self._notification_handler = _handle_activation
+
+        def stop(self):
+            if self._observer_token is not None and self._notification_center is not None:
+                self._notification_center.removeObserver_(self._observer_token)
+            self._observer_token = None
+            self._notification_center = None
+            self._notification_handler = None
 
 elif sys.platform == "linux":
     import subprocess as _subprocess
@@ -357,7 +482,11 @@ else:
 
 class AppDetector:
     """
-    Polls the foreground window every *interval* seconds.
+    Watches the foreground application for changes.
+
+    macOS uses NSWorkspace activation notifications to avoid native objects
+    retained by repeated ``frontmostApplication()`` calls. Other platforms,
+    and macOS when observer registration fails, poll every *interval* seconds.
     Calls ``on_change(app_identity)`` when the foreground app changes.
     """
 
@@ -367,27 +496,57 @@ class AppDetector:
         self._last_app_identity: tuple[str, ...] | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._macos_observer = None
 
     def start(self):
+        if self._macos_observer is not None:
+            return
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
+
+        if _IS_MACOS:
+            observer = None
+            try:
+                observer = _MacOSWorkspaceObserver(self._handle_app_change)
+                observer.start()
+            except Exception as exc:
+                if observer is not None:
+                    observer.stop()
+                print(
+                    "[AppDetector] NSWorkspace observer unavailable; "
+                    f"falling back to polling: {exc}"
+                )
+            else:
+                self._macos_observer = observer
+                try:
+                    self._handle_app_change(get_foreground_app_identity())
+                except Exception:
+                    pass
+                return
+
         self._thread = threading.Thread(target=self._poll, daemon=True, name="AppDetector")
         self._thread.start()
 
     def stop(self):
         self._stop.set()
+        if self._macos_observer is not None:
+            self._macos_observer.stop()
+            self._macos_observer = None
         if self._thread:
             self._thread.join(timeout=2)
+            self._thread = None
+
+    def _handle_app_change(self, app_identity):
+        if app_identity and app_identity != self._last_app_identity:
+            self._last_app_identity = app_identity
+            self._on_change(app_identity)
 
     # ------------------------------------------------------------------
     def _poll(self):
         while not self._stop.is_set():
             try:
-                app_identity = get_foreground_app_identity()
-                if app_identity and app_identity != self._last_app_identity:
-                    self._last_app_identity = app_identity
-                    self._on_change(app_identity)
+                self._handle_app_change(get_foreground_app_identity())
             except Exception:
                 pass
             self._stop.wait(self._interval)

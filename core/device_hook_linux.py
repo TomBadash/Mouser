@@ -4,6 +4,7 @@ Linux device hook implementation.
 
 import glob
 import os
+import re
 import stat
 import sys
 import threading
@@ -25,7 +26,7 @@ from core.logi_devices import (
     resolve_device as _resolve_logi_device,
 )
 from core.device_hook_base import BaseDeviceHook, HidGestureListener
-from core.device_hook_types import HidRuntimeState, DeviceEvent
+from core.device_hook_types import HidRuntimeState, DeviceEvent, hscroll_event_type
 
 _LOGI_VENDOR = 0x046D
 _LOG_ONCE_KEYS = set()
@@ -95,6 +96,26 @@ def _format_linux_device_access_list(paths, limit=8):
     if remaining:
         details.append(f"... {remaining} more")
     return "; ".join(details) if details else "-"
+
+
+# Linux input key codes for letter/space keys (stable kernel ABI values).
+_KEYBOARD_PROBE_KEYS = (30, 44, 57)  # KEY_A, KEY_Z, KEY_SPACE
+
+# Logitech keyboard names: "K400 Plus", "MK540", "MX Keys", "Craft Keyboard".
+_KEYBOARD_NAME_RE = re.compile(r"\b(?:m?k\d{3,4}[a-z]?|keys|keyboard|craft)\b", re.I)
+
+
+def _is_keyboard_combo(name, key_caps) -> bool:
+    """True for a keyboard whose evdev node also has pointer axes.
+
+    Letter keys alone prove nothing: behind a Unifying receiver the kernel
+    gives real mice (e.g. MX Vertical, #331) a full keyboard on the same node.
+    So the name has to say keyboard as well.
+    """
+    return (
+        all(code in key_caps for code in _KEYBOARD_PROBE_KEYS)
+        and _KEYBOARD_NAME_RE.search(name or "") is not None
+    )
 
 
 class DeviceHook(BaseDeviceHook):
@@ -426,6 +447,18 @@ class DeviceHook(BaseDeviceHook):
                 ):
                     dev.close()
                     continue
+                if _is_keyboard_combo(dev.name, key_caps):
+                    # Keyboard + touchpad combos (e.g. Logitech K400 Plus)
+                    # expose pointer axes and buttons on the same node as
+                    # their letter keys. Grabbing that node would swallow
+                    # every keystroke, so never treat it as the mouse.
+                    _log_once(
+                        ("evdev-skip-keyboard-combo", dev.path),
+                        f"[DeviceHook] Skipping keyboard/touchpad combo: "
+                        f"{dev.name} ({dev.path})",
+                    )
+                    dev.close()
+                    continue
                 has_side = bool(
                     key_caps.intersection(
                         {
@@ -527,7 +560,13 @@ class DeviceHook(BaseDeviceHook):
 
     def _filtered_uinput_events(self, dev):
         caps = dict(dev.capabilities(absinfo=False))
-        for filtered_type in (_ecodes.EV_SYN, getattr(_ecodes, "EV_FF", None)):
+        # EV_ABS: absinfo=False carries no axis ranges, and libinput rejects a
+        # whole device that has an absolute axis with min == max (#331).
+        for filtered_type in (
+            _ecodes.EV_SYN,
+            _ecodes.EV_ABS,
+            getattr(_ecodes, "EV_FF", None),
+        ):
             if filtered_type is not None:
                 caps.pop(filtered_type, None)
         rel_type = _ecodes.EV_REL
@@ -726,6 +765,28 @@ class DeviceHook(BaseDeviceHook):
     def _handle_button(self, event):
         if self._ui_passthrough or not self._evdev_remap_ready:
             return
+
+        # ── Per-button slide gestures (back/forward/middle) ──────────────
+        # An armed owner button's press starts the shared recognizer and its
+        # release resolves it; the physical event is neither dispatched nor
+        # forwarded to the virtual mouse (so a tap does nothing and a hold+slide
+        # fires the direction action). Motion is captured in _handle_rel.
+        gesture_owner = None
+        if event.code == _ecodes.BTN_SIDE:
+            gesture_owner = "xbutton1"
+        elif event.code == _ecodes.BTN_EXTRA:
+            gesture_owner = "xbutton2"
+        elif event.code == _ecodes.BTN_MIDDLE:
+            gesture_owner = "middle"
+        if gesture_owner is not None:
+            if event.value == 1 and self.is_button_gesture_owner(gesture_owner):
+                if self.arm_button_gesture(gesture_owner):
+                    return
+            elif (event.value == 0
+                  and self._button_gesture_active_owner == gesture_owner):
+                self.release_button_gesture(gesture_owner)
+                return
+
         mouse_event = None
         should_block = False
 
@@ -766,6 +827,14 @@ class DeviceHook(BaseDeviceHook):
         value = event.value
 
         if code == _ecodes.REL_X or code == _ecodes.REL_Y:
+            # Per-button slide gesture: feed motion to the shared recognizer and
+            # suppress it (cursor freeze) while an owner button is held.
+            if self._button_gesture_active_owner is not None:
+                if code == _ecodes.REL_X:
+                    self.sample_button_gesture(value, 0, "os_motion")
+                else:
+                    self.sample_button_gesture(0, value, "os_motion")
+                return
             if self._gesture_direction_enabled and self._gesture_active:
                 if code == _ecodes.REL_X:
                     self._gesture_recognizer.sample(value, 0, "evdev")
@@ -793,17 +862,11 @@ class DeviceHook(BaseDeviceHook):
 
         rel_hwheel_hi_res = getattr(_ecodes, "REL_HWHEEL_HI_RES", 0x0C)
         if code == _ecodes.REL_HWHEEL or code == rel_hwheel_hi_res:
-            should_block = False
-            if value > 0:
-                should_block = DeviceEvent.HSCROLL_RIGHT in self._blocked_events
-            elif value < 0:
-                should_block = DeviceEvent.HSCROLL_LEFT in self._blocked_events
+            event_type = hscroll_event_type(value)
+            should_block = bool(event_type) and event_type in self._blocked_events
 
-            if code == _ecodes.REL_HWHEEL:
-                if value > 0:
-                    self._dispatch(DeviceEvent(DeviceEvent.HSCROLL_RIGHT, abs(value)))
-                elif value < 0:
-                    self._dispatch(DeviceEvent(DeviceEvent.HSCROLL_LEFT, abs(value)))
+            if code == _ecodes.REL_HWHEEL and event_type:
+                self._dispatch(DeviceEvent(event_type, abs(value)))
 
             if should_block:
                 return
@@ -852,6 +915,7 @@ class DeviceHook(BaseDeviceHook):
 
     def stop(self):
         self._running = False
+        self.abort_button_gesture("stop")
         self._stop_hid_listener()
         self._hid_ready = False
         self._connected_device = None

@@ -44,7 +44,7 @@ class ConfigMigrationTests(unittest.TestCase):
 
         migrated = config._migrate(legacy)
 
-        self.assertEqual(migrated["version"], 11)
+        self.assertEqual(migrated["version"], config.DEFAULT_CONFIG["version"])
         self.assertEqual(migrated["profiles"]["default"]["apps"], [])
         self.assertFalse(migrated["settings"]["invert_hscroll"])
         self.assertFalse(migrated["settings"]["invert_vscroll"])
@@ -104,7 +104,7 @@ class ConfigMigrationTests(unittest.TestCase):
         migrated = config._migrate(cfg)
         mappings = migrated["profiles"]["default"]["mappings"]
 
-        self.assertEqual(migrated["version"], 11)
+        self.assertEqual(migrated["version"], config.DEFAULT_CONFIG["version"])
         # craft_* keys renamed to kbd_* with their action preserved.
         self.assertNotIn("craft_volume_up", mappings)
         self.assertEqual(mappings["kbd_volume_up"], "zoom_in")
@@ -128,7 +128,7 @@ class ConfigMigrationTests(unittest.TestCase):
 
         migrated = config._migrate(cfg)
 
-        self.assertEqual(migrated["version"], 11)
+        self.assertEqual(migrated["version"], config.DEFAULT_CONFIG["version"])
         self.assertEqual(
             migrated["profiles"]["media"]["apps"],
             ["Microsoft.Media.Player.exe", "VLC.exe"],
@@ -202,7 +202,7 @@ class ConfigMigrationTests(unittest.TestCase):
             ):
                 loaded = config.load_config()
 
-        self.assertEqual(loaded["version"], 11)
+        self.assertEqual(loaded["version"], config.DEFAULT_CONFIG["version"])
         self.assertEqual(loaded["settings"]["dpi"], 800)
         self.assertEqual(loaded["settings"]["action_haptic"], [])
         self.assertTrue(loaded["settings"]["haptic_enabled"])
@@ -235,7 +235,7 @@ class ConfigMigrationTests(unittest.TestCase):
 
         migrated = config._migrate(legacy)
 
-        self.assertEqual(migrated["version"], 11)
+        self.assertEqual(migrated["version"], config.DEFAULT_CONFIG["version"])
         self.assertTrue(migrated["settings"]["start_at_login"])
         self.assertEqual(
             migrated["profiles"]["default"]["mappings"]["mode_shift"],
@@ -299,7 +299,7 @@ class ConfigMigrationTests(unittest.TestCase):
         mappings = migrated["profiles"]["default"]["mappings"]
         settings = migrated["settings"]
 
-        self.assertEqual(migrated["version"], 11)
+        self.assertEqual(migrated["version"], config.DEFAULT_CONFIG["version"])
         # Actions Ring activates from the Sense Panel; the thumb Gesture button
         # keeps its release value ("none") — migration never reassigns it.
         self.assertEqual(mappings["actions_ring"], "activate_actions_ring")
@@ -356,7 +356,7 @@ class ConfigMigrationTests(unittest.TestCase):
 
         migrated = config._migrate(v9_cfg)
 
-        self.assertEqual(migrated["version"], 11)
+        self.assertEqual(migrated["version"], config.DEFAULT_CONFIG["version"])
         self.assertEqual(
             migrated["profiles"]["default"]["mappings"]["gesture"], "app_expose"
         )
@@ -372,7 +372,7 @@ class ConfigMigrationTests(unittest.TestCase):
         """A config already at the current version is not modified."""
         current = json.loads(json.dumps(config.DEFAULT_CONFIG))
         migrated = config._migrate(json.loads(json.dumps(current)))
-        self.assertEqual(migrated["version"], 11)
+        self.assertEqual(migrated["version"], config.DEFAULT_CONFIG["version"])
         self.assertEqual(
             migrated["profiles"]["default"]["mappings"],
             current["profiles"]["default"]["mappings"],
@@ -588,6 +588,18 @@ class DefaultActionValidityTests(unittest.TestCase):
                     f"ring slot {slot!r} has no short label; the overlay would "
                     f"show a raw id on {platform}",
                 )
+
+    def test_custom_shortcut_ring_label_is_readable(self):
+        # A custom shortcut can never have a RING_LABEL_MAP entry, so it always
+        # takes the fallback above — the one case the guard cannot cover. That
+        # path must render the combo, not the raw "custom:..." id.
+        from core import key_simulator
+        from ui.actions_ring_overlay import _resolve_ring_label
+
+        action_id = "custom:ctrl+shift+a"
+        label = _resolve_ring_label(action_id, action_id)
+        self.assertNotIn("custom:", label)
+        self.assertEqual(label, key_simulator.custom_action_label(action_id))
 
     def test_default_config_actions_valid_on_current_platform(self):
         from core import key_simulator
@@ -1107,8 +1119,35 @@ class BacklightDefaultsTests(unittest.TestCase):
                   "profiles": {"default": {"apps": [], "mappings": {}}},
                   "settings": {}}
         migrated = config._migrate(legacy)
-        self.assertEqual(migrated["version"], 11)
+        self.assertEqual(migrated["version"], config.DEFAULT_CONFIG["version"])
         self.assertFalse(migrated["settings"]["backlight_follow_theme"])
+
+    def test_v11_from_a_fork_build_and_from_upstream_converge(self):
+        """Both lines shipped a v11: the fork's had keyboard support and no
+        scroll force, upstream's the reverse. Neither may lose user choices."""
+        fork = {"version": 11, "active_profile": "default",
+                "profiles": {"default": {"apps": [], "mappings": {
+                    "crown_tap": "none", "kbd_mute": "zoom_in"}}},
+                "settings": {"crown_smooth": True, "backlight_follow_theme": True}}
+        upstream = {"version": 11, "active_profile": "default",
+                    "profiles": {"default": {"apps": [], "mappings": {}}},
+                    "settings": {"scroll_force": 80}}
+
+        fork = config._migrate(fork)
+        upstream = config._migrate(upstream)
+
+        self.assertEqual(fork["version"], 12)
+        mappings = fork["profiles"]["default"]["mappings"]
+        self.assertEqual(mappings["crown_tap"], "none")
+        self.assertEqual(mappings["kbd_mute"], "zoom_in")
+        self.assertTrue(fork["settings"]["crown_smooth"])
+        self.assertTrue(fork["settings"]["backlight_follow_theme"])
+        self.assertEqual(fork["settings"]["scroll_force"], 50)
+
+        self.assertEqual(upstream["version"], 12)
+        self.assertEqual(upstream["settings"]["scroll_force"], 80)
+        self.assertEqual(
+            upstream["profiles"]["default"]["mappings"]["crown_tap"], "play_pause")
 
 
 if __name__ == "__main__":

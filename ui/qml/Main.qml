@@ -55,7 +55,9 @@ ApplicationWindow {
         if (backend.hapticSupported) {
             items.push({ icon: "circle", tipKey: "nav.haptic_feedback", page: 3 })
         }
-        if (backend.deviceHasActionsRing && backend.actionsRingActive) {
+        // The ring itself runs on any device that has a button mapped to it
+        // (see core/engine.py), so gate its config page on the mapping alone.
+        if (backend.actionsRingActive) {
             items.push({ icon: "target", tipKey: "nav.actions_ring", page: 4 })
         }
         return items
@@ -306,7 +308,7 @@ ApplicationWindow {
                 source: "HapticPage.qml"
             }
             Loader {                                  // index 4
-                active: (root.currentPage === 4 || item) && backend.deviceHasActionsRing && backend.actionsRingActive
+                active: (root.currentPage === 4 || item) && backend.actionsRingActive
                 source: "ActionsRingConfig.qml"
             }
         }
@@ -705,7 +707,9 @@ ApplicationWindow {
     // and disable them while any blocking dialog / shortcut-capture overlay is open so
     // typing flows cannot get swallowed by a global hide-to-tray shortcut.
     Shortcut {
-        sequence: StandardKey.Close
+        // On macos StandardKey.Close is Cmd-W, Cmd-F4 and Close.
+        // For multiple shortcuts, sequences needs to be an array.
+        sequences: [StandardKey.Close]
         context: Qt.WindowShortcut
         enabled: root.visible && !root.shortcutsBlocked
         onActivated: root.dismiss()

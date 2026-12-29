@@ -115,9 +115,11 @@ The arrows match the runtime call graph: the OS-level mouse hook feeds events in
 Mouser exposes a single `DeviceHook` façade in [`core/device_hook.py`](core/device_hook.py) and dispatches to a per-platform implementation:
 
 - **Windows** — [`core/device_hook_windows.py`](core/device_hook_windows.py): `SetWindowsHookExW` with `WH_MOUSE_LL` on a dedicated background thread, plus Raw Input for extra mouse data.
-- **macOS** — [`core/device_hook_macos.py`](core/device_hook_macos.py): `CGEventTap` for interception and Quartz events for key simulation. The callback is wrapped with `@_autoreleased` to recycle Foundation objects every event (closing a ~1.4 GB leak that appeared under load) and the tap auto re-enables itself when the system disables it on timeout.
+- **macOS** — [`core/device_hook_macos.py`](core/device_hook_macos.py): `CGEventTap` for interception and Quartz events for key simulation. The tap callback is wrapped with `@_autoreleased` to recycle Foundation objects every event (closing a ~1.4 GB leak that appeared under load) and the tap auto re-enables itself when the system disables it on timeout. Because action *execution* runs on other pool-less threads (the mouse-hook dispatch worker, the HID gesture thread, and the safety-release timers), the dispatch worker also wraps `_dispatch` in an autorelease pool and the [`core/key_simulator.py`](core/key_simulator.py) injection entry points are `@_autoreleased` too — otherwise the `CGEvent`/`NSEvent` objects created per click leak for the process lifetime (issue #233).
 - **Linux** — [`core/device_hook_linux.py`](core/device_hook_linux.py): `evdev` to grab the physical mouse and `uinput` to forward pass-through events through a virtual device.
 - **Stub** — [`core/device_hook_stub.py`](core/device_hook_stub.py): inert hook for unsupported platforms / smoke tests.
+
+Horizontal-scroll direction is decided once, in `hscroll_event_type()` ([`core/device_hook_types.py`](core/device_hook_types.py)): a positive delta is a rightward tilt on all three platforms. Each hook used to spell the comparison out itself, and Windows had it inverted for months — a wheel tilted right fired the left binding (issue #253).
 
 The shared base + types live in [`core/device_hook_base.py`](core/device_hook_base.py), [`core/device_hook_contract.py`](core/device_hook_contract.py), and [`core/device_hook_types.py`](core/device_hook_types.py).
 
@@ -149,10 +151,10 @@ The same module owns the SmartShift integration. It prefers the enhanced feature
 
 ### App detector
 
-[`core/app_detector.py`](core/app_detector.py) polls the foreground window every 300ms.
+[`core/app_detector.py`](core/app_detector.py) watches the foreground application and switches profiles when its identity changes.
 
-- **Windows:** `GetForegroundWindow` → `GetWindowThreadProcessId` → process name. UWP apps are resolved via `ApplicationFrameHost.exe` to the actual child process.
-- **macOS:** `NSWorkspace.frontmostApplication`.
+- **Windows:** `GetForegroundWindow` → `GetWindowThreadProcessId` → process name. UWP apps are resolved via `ApplicationFrameHost.exe` to the actual child process. That resolution enumerates every top-level window and opens each owning process, so `classify_explorer_window()` triages `explorer.exe` windows first: real Explorer surfaces are the app, transient shell windows (taskbar previews, Alt-Tab, context menus) are skipped outright, and any other window is resolved at most once — its handle and class are memoised when nothing is found behind it. Without that triage a context menu or taskbar preview held the foreground and re-ran the full scan three times a second, starving the mouse hook (issue #252).
+- **macOS:** `NSWorkspaceDidActivateApplicationNotification`, with one `frontmostApplication` lookup at startup. If observer registration fails, Mouser falls back to polling. The event-driven path avoids native `GPProcessMonitor` and XPC objects retained by repeated foreground-app lookups during long-running sessions.
 - **Linux:** `xdotool` (X11) and `kdotool` (KDE Wayland). Other Wayland compositors fall back to the default profile.
 
 ### Engine
@@ -166,6 +168,15 @@ Mouser handles mouse power-off / on cycles automatically:
 - **HID++ layer** — `HidGestureListener` detects device disconnection (read errors) and enters a reconnect loop, retrying every 2–5 seconds until the device returns. Pending SmartShift / scroll-mode settings are replayed on reconnect.
 - **Hook layer** — `DeviceHook` listens for `WM_DEVICECHANGE` (Windows) and platform equivalents elsewhere, reinstalling the low-level hook when devices are added or removed.
 - **UI layer** — connection state and device identity flow from HID++ → DeviceHook → Engine → Backend (cross-thread safe via Qt signals) → QML, updating the status badge, device name, and active layout in real time.
+
+#### Volatile device settings after a wake
+
+DPI, Smart Shift, haptic / force sensing, the native wheel-invert bits and the button diverts live in the mouse's RAM. A power-switch cycle or the mouse's own idle park clears them, while the receiver keeps the HID handle open the whole time — so there is no read error to react to. Two rules keep them restored:
+
+- **Every connect edge replays the saved settings**, not only the edge where the HID device info appears. The listener's *asleep* path (three request timeouts) reports a disconnect but keeps its device info, so the engine can never see "HID ready" flip on the way back; keying the replay on that flip alone silently skipped DPI after a wake.
+- **The device's own `0x1D4B` Wireless Device Status broadcast is the wake signal.** Background HID polling is deliberately gated on the settings window being visible and the user being active (it only feeds the UI and can wake macOS, see `Engine._background_hid_poll_allowed`), so the request-timeout detector never runs for a tray-only Mouser. On a `0x1D4B` re-link the listener — once the current request completes and no controlled button is held — re-applies the negotiated gesture CID / rawXY mode and extra diverts, then invokes the Engine's wake callback to replay saved DPI, Smart Shift, haptic / force and wheel settings. A failed acknowledgement requests a full reconnect instead. Only broadcasts from the slot the listener is bound to count, since a receiver carries every paired device on one handle. This path adds no periodic polling.
+
+The log shows `Found WIRELESS_DEVICE_STATUS @0x..` at connect (or `... (0x1D4B) absent` for a device without it), then `Device re-linked (0x1D4B ...)` and `Device wake — replaying saved device settings` on each wake.
 
 ### Configuration
 
@@ -189,6 +200,15 @@ Two pages accessible from a slim sidebar in [`ui/qml/Main.qml`](ui/qml/Main.qml)
 - **Right panel** — device-aware mouse view. MX Master and MX Anywhere family devices get clickable hotspot dots on the image; unsupported layouts fall back to a generic device card with an experimental "try another supported map" picker.
 - **Add profile** — combo box at the bottom lists known apps (Chrome, Edge, VS Code, VLC, etc.). Click `+` to create a per-app profile.
 
+### Custom shortcut recorder
+
+[`ui/qml/KeyCaptureDialog.qml`](ui/qml/KeyCaptureDialog.qml) has two deliberately separate input modes:
+
+- **Record keys** (default) — the field is read-only and every key press becomes the shortcut. Held modifiers show as a `Ctrl + …` hint until a non-modifier key lands.
+- **Type instead** — a plain text field, so shifted characters such as `+` can be typed without the Shift press replacing the shortcut being written.
+
+On Windows the Super key can't be recorded through Qt alone: the shell acts on the `LWIN`/`RWIN` key-up, so pressing it opens the Start menu and takes focus away from the dialog. While recording, [`core/key_capture.py`](core/key_capture.py) installs a `WH_KEYBOARD_LL` hook that swallows *only* those two virtual keys (injected events are always passed through, so mouse-fired shortcuts keep working) and reports their pressed state to the backend, which folds it into the recorded combo as `Qt.MetaModifier`. The guard is released when the dialog closes, when the mode switches to typing, when the app loses focus, and on `aboutToQuit` — a leaked hook could otherwise swallow the Windows key app-wide. Every other platform gets a no-op guard.
+
 ### Point & scroll
 
 - **DPI slider** — 200 to the device max with quick presets (400, 800, 1000, 1600, 2400, 4000, 6000, 8000). Reads the current DPI from the device on startup.
@@ -211,9 +231,12 @@ mouser/
 ├── packaging/linux/             # 69-mouser-logitech.rules + install-linux-permissions.sh
 ├── .github/workflows/
 │   ├── ci.yml                   # CI checks (compile, tests, QML lint)
+│   ├── codeql.yml               # CodeQL vulnerability scan
+│   ├── pr-security.yml          # Blocks sensitive PRs until the owner adds `security-approved`
 │   └── release.yml              # Automated release builds (Windows / macOS arm64+intel / Linux)
 ├── README.md / README_CN.md / readme_mac_osx.md / CONTRIBUTING_DEVICES.md / DEVELOPMENT.md
 ├── requirements.txt
+├── requirements-release.txt     # Pinned, hash-checked dependencies for release builds
 │
 ├── core/                        # Backend logic
 │   ├── accessibility.py         # macOS Accessibility trust checks
@@ -223,6 +246,7 @@ mouser/
 │   ├── device_layouts.py        # Device-family layout registry for QML overlays
 │   ├── engine.py                # Core engine — wires hook ↔ simulator ↔ config
 │   ├── hid_gesture.py           # HID++ 2.0 gesture button + SmartShift (0x2110/0x2111)
+│   ├── key_capture.py           # Windows-key guard for the shortcut recorder
 │   ├── key_simulator.py         # Platform-specific action simulator
 │   ├── linux_permissions.py     # hidraw / event / uinput permission report
 │   ├── log_setup.py             # Rotating file log + stdout redirection
@@ -246,7 +270,7 @@ mouser/
 │       ├── Main.qml             # App shell (sidebar + page stack + tray toast)
 │       ├── DevicePage.qml        # Merged mouse diagram + profile manager
 │       ├── ScrollPage.qml       # DPI slider + scroll/SmartShift toggles
-│       ├── KeyCaptureDialog.qml # Custom shortcut recorder
+│       ├── KeyCaptureDialog.qml # Custom shortcut recorder (record / type modes)
 │       ├── HotspotDot.qml       # Interactive button overlay on mouse image
 │       ├── ActionChip.qml       # Selectable action pill
 │       ├── AppIcon.qml          # File-icon helper for known apps
@@ -336,8 +360,47 @@ $s.Save()
 
 ## Debugging tips
 
+### macOS memory growth
+
+Start with the log: every run writes `[Memory] footprint=… rss=… py_heap_blocks=… threads=… uptime=…`
+at startup and every 10 minutes, and `[DeviceHook] PyObjC <version>` when the event tap starts.
+A `footprint` that climbs while `py_heap_blocks` stays flat means native (Foundation/Quartz/IOKit)
+memory, not Python objects. PyObjC <= 13.0 leaks every event an event-tap callback returns; the
+tap entry point works around that (`_TapReturnBox` in `core/device_hook_macos.py`), so a build that
+regresses it will show steady growth while scrolling.
+
+Use the standard-library-only diagnostic tool against a running packaged or source
+instance. Find its PID in Activity Monitor, then take a baseline and another sample
+after a period of normal use (replace `12345` with that PID):
+
+```bash
+python3 tools/macos_memory_report.py 12345 --output /tmp/mouser-before.json
+# Continue using the mouse, then sample the same process again.
+python3 tools/macos_memory_report.py 12345 --baseline /tmp/mouser-before.json --output /tmp/mouser-after.json
+```
+
+The JSON reports contain the footprint in bytes, process start time and executable
+path, and aggregate counts/bytes for `CGEvent`, `CGSEventAppendix`, `HIDEvent`,
+`IOHIDManager`, `GPProcessMonitor`, and `NSXPCConnection`. The second report also
+contains deltas. Reports from different process instances are rejected; take a new
+baseline after restarting Mouser. Existing output files are never overwritten.
+
+This invokes Apple's `footprint` and `heap -s`, which can take several minutes and
+temporarily pause the target. Run it manually when investigating, rather than as a
+background poller. If macOS denies inspection, the tool reports an error; do not
+disable SIP to collect a report. A snapshot spans both commands, so it is not an
+atomic measurement. Heap inspection can itself affect timing and memory.
+
+Attach the reports to a memory issue along with Mouser version/commit, macOS
+version, mouse model/connection, elapsed usage time, and whether that interval
+involved movement, scrolling, remapped clicks, or reconnects. Review the executable
+path before sharing. No event payloads, heap contents, or configuration are saved.
+Object growth helps distinguish event retention from reconnect or app-monitor
+growth; counts alone do not prove a particular leak or validate a fix.
+
 - **Thread dump:** `kill -USR1 $(pgrep -f main_qml.py)` triggers `_dump_threads` and prints all stack traces to the terminal — useful for cross-thread freezes without an attached debugger.
 - **Startup timing:** `_t0`–`_t8` markers in `main_qml.py` log per-phase startup costs (env setup, PySide6 imports, core imports). Watch for regressions when adding heavy imports.
 - **HID transport override:** `--hid-backend=iokit|hidapi|auto` lets you isolate transport-specific bugs (e.g. Bolt receivers, BLE quirks).
 - **Logs:** `~/Library/Logs/Mouser/mouser.log`, `%APPDATA%\Mouser\logs\mouser.log`, or `$XDG_STATE_HOME/Mouser/logs/mouser.log`. Stdout is redirected through the rotating file handler; stderr is preserved so logging-handler errors don't recurse.
+- **Memory growth:** the log carries a `[Memory] footprint=… rss=… py_heap_blocks=… threads=… uptime=…` line at startup and every 10 minutes (`core/memory_monitor.py`). If `footprint` climbs while `py_heap_blocks` stays flat, the leak is native (Foundation/Quartz/IOKit), not Python objects. Ask reporters to attach the log; see `MEMORY_LEAK_PLAN.md`.
 - **Linux permissions:** [`core/linux_permissions.py`](core/linux_permissions.py) emits a `LinuxPermissionReport` describing which `/dev/hidraw*`, `/dev/input/event*`, and `/dev/uinput` nodes are blocked. Mouser surfaces this via the UI banner and the log.

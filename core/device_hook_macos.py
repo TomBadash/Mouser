@@ -9,7 +9,7 @@ import threading
 import time
 
 from core.device_hook_base import BaseDeviceHook, HidGestureListener
-from core.device_hook_types import DeviceEvent
+from core.device_hook_types import DeviceEvent, hscroll_event_type
 
 try:
     import objc
@@ -42,11 +42,32 @@ def _autoreleased(fn):
 _BTN_MIDDLE = 2
 _BTN_BACK = 3
 _BTN_FORWARD = 4
+# Quartz other-button number -> per-button slide-gesture owner name (the config
+# button keys back/forward/middle map to).
+_BTN_TO_GESTURE_OWNER = {
+    _BTN_MIDDLE: "middle",
+    _BTN_BACK: "xbutton1",
+    _BTN_FORWARD: "xbutton2",
+}
 _SCROLL_INVERT_MARKER = 0x4D4F5553
 _INJECTED_EVENT_MARKER = 0x4D4F5554
 _SHIFT_WHEEL_HSCROLL_MARKER = 0x4D4F5556
 _kCGEventTapDisabledByTimeout = 0xFFFFFFFE
 _kCGEventTapDisabledByUserInput = 0xFFFFFFFF
+
+
+class _TapReturnBox:
+    # PyObjC (pyobjc-framework-Quartz <= 13.0) never Py_DECREFs the value an
+    # event-tap callback returns -- `m_CGEventTapCallBack` in its
+    # Modules/_callbacks.m converts the result and forgets it -- so each
+    # passed-through event's CGEventRef proxy, and its CGEvent, would live
+    # forever (issues #233, #265, #314). 13.1 added the missing Py_CLEAR.
+    # Returning this one long-lived box instead (PyObjC unwraps
+    # `__pyobjc_object__`) puts the stray reference on the box, and the event
+    # is freed once the next one replaces it. On a fixed PyObjC the box is
+    # simply a harmless one-event holder, so this can stay until the minimum
+    # supported PyObjC is 13.1.
+    __slots__ = ("__pyobjc_object__",)
 
 
 class DeviceHook(BaseDeviceHook):
@@ -62,24 +83,15 @@ class DeviceHook(BaseDeviceHook):
         self._tap_source = None
         self.ignore_trackpad = True
         self._wake_observer = None
+        self._screens_wake_observer = None
         self._session_resign_observer = None
         self._session_activate_observer = None
+        self._last_resume_at = 0.0
         self._init_dispatch_queue(maxsize=512)
         self._dispatch_thread = None
         self._first_event_logged = False
-
-    def _negate_scroll_axis(self, cg_event, axis):
-        for field_name in (
-            f"kCGScrollWheelEventDeltaAxis{axis}",
-            f"kCGScrollWheelEventFixedPtDeltaAxis{axis}",
-            f"kCGScrollWheelEventPointDeltaAxis{axis}",
-        ):
-            field = getattr(Quartz, field_name, None)
-            if field is None:
-                continue
-            value = Quartz.CGEventGetIntegerValueField(cg_event, field)
-            if value:
-                Quartz.CGEventSetIntegerValueField(cg_event, field, -value)
+        self._tap_return_box = _TapReturnBox()
+        self._tap_return_box.__pyobjc_object__ = None
 
     def _post_shift_hscroll_event(self, cg_event):
         """Translate Shift+vertical-wheel into a horizontal scroll event.
@@ -211,9 +223,24 @@ class DeviceHook(BaseDeviceHook):
         while self._running:
             try:
                 event = self._dispatch_queue.get(timeout=0.05)
-                self._dispatch(event)
             except queue.Empty:
                 continue
+            # Action execution downstream of _dispatch creates Quartz
+            # CGEvent / NSEvent objects (key_simulator). This worker runs on
+            # its own thread, which has no NSAutoreleasePool, so without an
+            # explicit pool every autoreleased Foundation temporary produced
+            # while injecting a keystroke or mouse click leaks for the process
+            # lifetime -- the memory-growth-per-click reported in #233. The
+            # CGEventTap callback is already wrapped (@_autoreleased); this
+            # covers the second thread that touches Foundation objects.
+            with objc.autorelease_pool():
+                self._dispatch(event)
+
+    def _tap_callback_entry(self, proxy, event_type, cg_event, refcon):
+        result = self._event_tap_callback(proxy, event_type, cg_event, refcon)
+        box = self._tap_return_box
+        box.__pyobjc_object__ = result
+        return None if result is None else box
 
     @_autoreleased
     def _event_tap_callback(self, proxy, event_type, cg_event, refcon):
@@ -227,6 +254,9 @@ class DeviceHook(BaseDeviceHook):
                     f"(type=0x{event_type:X}), re-enabling",
                     flush=True,
                 )
+                # A pending owner-gesture release may have been dropped while
+                # the tap was disabled -- abort it so the cursor can't freeze.
+                self.abort_button_gesture("tap_disabled")
                 Quartz.CGEventTapEnable(self._tap, True)
                 return cg_event
 
@@ -254,10 +284,36 @@ class DeviceHook(BaseDeviceHook):
             # Logitech to another machine while Mouser keeps running on
             # this one.
             if not self._should_intercept_events():
+                hg = self._hid_gesture
+                if hg is not None:
+                    try:
+                        hg.wake_connect()
+                    except Exception:
+                        pass
                 return cg_event
 
             mouse_event = None
             should_block = False
+
+            # ── Per-button slide gestures (back/forward/middle) ──────────
+            # Motion while an owner button is held feeds the shared recognizer
+            # and is swallowed (return None) so the cursor freezes during the
+            # gesture. Fast None-check when no owner is armed.
+            if (
+                self._button_gesture_active_owner is not None
+                and event_type in (
+                    Quartz.kCGEventMouseMoved,
+                    Quartz.kCGEventOtherMouseDragged,
+                )
+            ):
+                dx = Quartz.CGEventGetIntegerValueField(
+                    cg_event, Quartz.kCGDeviceEventDeltaX
+                )
+                dy = Quartz.CGEventGetIntegerValueField(
+                    cg_event, Quartz.kCGDeviceEventDeltaY
+                )
+                self.sample_button_gesture(dx, dy, "os_motion")
+                return None
 
             if (
                 event_type
@@ -290,6 +346,12 @@ class DeviceHook(BaseDeviceHook):
                         self._debug_callback(f"OtherMouseDown btn={btn}")
                     except Exception:
                         pass
+                owner = _BTN_TO_GESTURE_OWNER.get(btn)
+                if (owner is not None and self.is_button_gesture_owner(owner)
+                        and self.arm_button_gesture(owner)):
+                    # Armed as a gesture pad -- swallow the press; motion feeds
+                    # the recognizer and the release resolves it.
+                    return None
                 if btn == _BTN_MIDDLE:
                     mouse_event = DeviceEvent(DeviceEvent.MIDDLE_DOWN)
                     should_block = DeviceEvent.MIDDLE_DOWN in self._blocked_events
@@ -309,6 +371,12 @@ class DeviceHook(BaseDeviceHook):
                         self._debug_callback(f"OtherMouseUp btn={btn}")
                     except Exception:
                         pass
+                owner = _BTN_TO_GESTURE_OWNER.get(btn)
+                if (owner is not None
+                        and self._button_gesture_active_owner == owner):
+                    # owner-button up while armed -> resolve and swallow.
+                    self.release_button_gesture(owner)
+                    return None
                 if btn == _BTN_MIDDLE:
                     mouse_event = DeviceEvent(DeviceEvent.MIDDLE_UP)
                     should_block = DeviceEvent.MIDDLE_UP in self._blocked_events
@@ -362,13 +430,10 @@ class DeviceHook(BaseDeviceHook):
                         )
                         if v_fixed != 0 and self._post_shift_hscroll_event(cg_event):
                             return None
-                if h_delta != 0:
-                    if h_delta > 0:
-                        mouse_event = DeviceEvent(DeviceEvent.HSCROLL_RIGHT, abs(h_delta))
-                        should_block = DeviceEvent.HSCROLL_RIGHT in self._blocked_events
-                    else:
-                        mouse_event = DeviceEvent(DeviceEvent.HSCROLL_LEFT, abs(h_delta))
-                        should_block = DeviceEvent.HSCROLL_LEFT in self._blocked_events
+                event_type = hscroll_event_type(h_delta)
+                if event_type:
+                    mouse_event = DeviceEvent(event_type, abs(h_delta))
+                    should_block = event_type in self._blocked_events
                 if mouse_event:
                     self._enqueue_dispatch_event(mouse_event)
                     mouse_event = None
@@ -405,6 +470,40 @@ class DeviceHook(BaseDeviceHook):
         self._emit_debug("HID DPI switch button up")
         self._dispatch(DeviceEvent(DeviceEvent.DPI_SWITCH_UP))
 
+    # Give the macOS HID stack a moment to return, then replace the stale
+    # pre-sleep handle once. HidGestureListener owns all subsequent retries;
+    # queueing more force requests while it reconnects would tear down each
+    # fresh connection as soon as it opens.
+    _RESUME_RECONNECT_DELAY_S = 0.5
+    _RESUME_DEDUPE_S = 5.0
+
+    def _start_resume_recovery(self, reason):
+        # A full wake commonly raises both system-wake and screens-wake.
+        # Collapse that burst into one recovery pass.
+        now = time.monotonic()
+        if now - self._last_resume_at < self._RESUME_DEDUPE_S:
+            return False
+        self._last_resume_at = now
+        print(f"[DeviceHook] Resume detected ({reason}) — recovering")
+        threading.Thread(
+            target=self._resume_recovery_worker,
+            daemon=True,
+            name="DeviceHook-resume",
+        ).start()
+        return True
+
+    def _resume_recovery_worker(self):
+        time.sleep(self._RESUME_RECONNECT_DELAY_S)
+        if not self._running or not self._device_connected:
+            return
+        hg = self._hid_gesture
+        if hg is None:
+            return
+        try:
+            hg.force_reconnect()
+        except Exception as exc:
+            print(f"[DeviceHook] resume reconnect request failed: {exc}")
+
     def _register_wake_observer(self):
         try:
             from AppKit import NSWorkspace
@@ -413,7 +512,7 @@ class DeviceHook(BaseDeviceHook):
         notification_center = NSWorkspace.sharedWorkspace().notificationCenter()
         hg = self._hid_gesture
 
-        def _re_enable_tap_and_reconnect(reason):
+        def _re_enable_tap_and_reconnect(reason, reconnect=True):
             if self._tap and self._running:
                 Quartz.CGEventTapEnable(self._tap, True)
                 ok = Quartz.CGEventTapIsEnabled(self._tap)
@@ -422,11 +521,16 @@ class DeviceHook(BaseDeviceHook):
                     f"{'OK' if ok else 'FAILED — may need restart'}",
                     flush=True,
                 )
-            if hg:
+            if hg and reconnect:
                 hg.force_reconnect()
 
         def _on_wake(notification):
-            _re_enable_tap_and_reconnect("wake")
+            _re_enable_tap_and_reconnect("wake", reconnect=False)
+            self._start_resume_recovery("system wake")
+
+        def _on_screens_wake(notification):
+            _re_enable_tap_and_reconnect("screens wake", reconnect=False)
+            self._start_resume_recovery("screens wake")
 
         def _on_session_resign(notification):
             print("[DeviceHook] Session deactivated", flush=True)
@@ -439,6 +543,12 @@ class DeviceHook(BaseDeviceHook):
             None,
             None,
             _on_wake,
+        )
+        self._screens_wake_observer = notification_center.addObserverForName_object_queue_usingBlock_(
+            "NSWorkspaceScreensDidWakeNotification",
+            None,
+            None,
+            _on_screens_wake,
         )
         self._session_resign_observer = (
             notification_center.addObserverForName_object_queue_usingBlock_(
@@ -464,6 +574,7 @@ class DeviceHook(BaseDeviceHook):
             notification_center = NSWorkspace.sharedWorkspace().notificationCenter()
             for attr in (
                 "_wake_observer",
+                "_screens_wake_observer",
                 "_session_resign_observer",
                 "_session_activate_observer",
             ):
@@ -494,7 +605,7 @@ class DeviceHook(BaseDeviceHook):
             Quartz.kCGHeadInsertEventTap,
             Quartz.kCGEventTapOptionDefault,
             event_mask,
-            self._event_tap_callback,
+            self._tap_callback_entry,
             None,
         )
 
@@ -507,6 +618,13 @@ class DeviceHook(BaseDeviceHook):
             return False
 
         print("[DeviceHook] CGEventTap created successfully", flush=True)
+        # PyObjC <= 13.0 leaks every event the tap passes through (see
+        # _TapReturnBox); the version in the log tells a bug report whether
+        # the workaround or the upstream fix is doing the work.
+        print(
+            f"[DeviceHook] PyObjC {getattr(objc, '__version__', 'unknown')}",
+            flush=True,
+        )
 
         self._tap_source = Quartz.CFMachPortCreateRunLoopSource(None, self._tap, 0)
         Quartz.CFRunLoopAddSource(
@@ -532,6 +650,7 @@ class DeviceHook(BaseDeviceHook):
     def stop(self):
         self._unregister_wake_observer()
         self._running = False
+        self.abort_button_gesture("stop")
         self._stop_hid_listener()
         self._connected_device = None
 

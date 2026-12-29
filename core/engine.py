@@ -18,6 +18,8 @@ from core.config import (
     BUTTON_TO_EVENTS, BUTTON_HOLD_EVENTS, SWIPE_SET_FOR_TAP,
     save_config, action_haptic_enabled, button_haptic_enabled,
     WHEEL_DIVERT_OFF, coerce_wheel_divert_setting,
+    GESTURE_SWIPE_ACTION, BUTTON_GESTURE_OWNERS, BUTTON_GESTURE_DIRECTIONS,
+    button_gesture_owners, button_gesture_bindings_for, button_gesture_tap_action,
 )
 from core.logi_device_catalog import KEYBOARD_KEY_CIDS
 from core.app_detector import AppDetector
@@ -33,6 +35,49 @@ from core.actions_ring import ActionsRingController
 HSCROLL_ACTION_COOLDOWN_S = 0.35
 HSCROLL_VOLUME_COOLDOWN_S = 0.06
 _VOLUME_ACTIONS = {"volume_up", "volume_down"}
+BACKGROUND_BATTERY_POLL_INTERVAL_S = 1800
+CONNECT_BATTERY_READ_ATTEMPTS = 3
+BACKGROUND_SMART_SHIFT_POLL_INTERVAL_S = 300
+BACKGROUND_HID_POLL_IDLE_GRACE_S = 60.0
+BACKGROUND_HID_POLL_EVENT_FUZZ_S = 2.0
+
+
+def _system_idle_seconds():
+    """Return seconds since the last user input when the platform exposes it."""
+    if sys.platform == "darwin":
+        try:
+            import Quartz
+            state = getattr(Quartz, "kCGEventSourceStateCombinedSessionState", 0)
+            any_event = getattr(Quartz, "kCGAnyInputEventType", 0xFFFFFFFF)
+            return float(Quartz.CGEventSourceSecondsSinceLastEventType(
+                state, any_event
+            ))
+        except Exception:
+            return None
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            class LASTINPUTINFO(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", ctypes.c_uint),
+                    ("dwTime", ctypes.c_uint),
+                ]
+
+            last_input = LASTINPUTINFO()
+            last_input.cbSize = ctypes.sizeof(LASTINPUTINFO)
+            if not ctypes.windll.user32.GetLastInputInfo(
+                ctypes.byref(last_input)
+            ):
+                return None
+            tick_count = ctypes.windll.kernel32.GetTickCount()
+            elapsed_ms = (tick_count - last_input.dwTime) & 0xFFFFFFFF
+            return elapsed_ms / 1000.0
+        except Exception:
+            return None
+
+    return None
 
 
 class Engine:
@@ -76,14 +121,18 @@ class Engine:
         )
         self._battery_poll_stop = threading.Event()
         self._battery_poll_thread = None          # track the poller thread
+        self._last_background_hid_poll_at = None
+        self._frontend_visible = False
         self._last_connection_state = bool(self._hid_runtime_state().input_ready)
         self._wheel_divert_change_cb = None
         self._wheel_divert_active_local = False
         self._last_native_invert_target = (False, False)
+        self._wheel_invert_apply_lock = threading.Lock()
+        self._wheel_invert_apply_inflight = False
+        self._wheel_invert_apply_pending = False
+        self._wheel_invert_apply_pending_force = False
         self._last_hid_features_ready = bool(self.hid_features_ready)
         self._hid_replay_requested_this_launch = False
-        self._desktop_info_cache = None
-        self._desktop_info_ts = 0.0
         self._desktop_direction = "right"
         self._replay_inflight = False
         self._replay_pending_rerun = False
@@ -100,6 +149,9 @@ class Engine:
         self.hook.set_status_callback(self._emit_status)
         self._setup_hooks()
         self.hook.set_connection_change_callback(self._on_connection_change)
+        if hasattr(self.hook, "set_device_wake_callback"):
+            self.hook.set_device_wake_callback(self._on_device_wake)
+        self.hook.set_battery_notify_callback(self._on_hid_battery_notification)
         # Apply persisted DPI setting
         dpi = self.cfg.get("settings", {}).get("dpi", 1000)
         try:
@@ -162,12 +214,11 @@ class Engine:
         g_cross = settings.get("gesture_cross_ratio", 0.5)
 
         def _swipe_enabled(tap_key):
-            # A button's swipe set is active only when its tap is "Do Nothing"
-            # and at least one direction is mapped.
-            if mappings.get(tap_key, "none") != "none":
-                return False
-            return any(mappings.get(k, "none") != "none"
-                       for k in SWIPE_SET_FOR_TAP.get(tap_key, ()))
+            # A native control's (gesture / Sense Panel) swipe set is active when
+            # the button is in Gesture Swipe mode (action = the sentinel). Its
+            # direction actions live in "<key>_left/right/up/down" and the click
+            # routes to "<key>_tap" (wired below).
+            return mappings.get(tap_key, "none") == GESTURE_SWIPE_ACTION
 
         primary_ring = mappings.get(primary_tap_key) == "activate_actions_ring"
         self.hook.configure_gestures(
@@ -223,6 +274,23 @@ class Engine:
             if not button_sets:
                 return True  # nothing connected yet → assume present
             return any(bs is None or button_key in bs for bs in button_sets)
+
+        # Per-button slide gestures (back/forward/middle): a button is an armed
+        # owner only when its mapping is the "gesture_swipe" sentinel AND
+        # a connected device advertises that button (device-driven HID capability
+        # gate). No device connected yet -> arm nothing; _on_connection_change
+        # re-runs _setup_hooks once supported_buttons is known.
+        known_button_sets = [set(bs) for bs in button_sets if bs is not None]
+        active_button_gesture_owners = (
+            button_gesture_owners(self.cfg, set().union(*known_button_sets))
+            if known_button_sets else set()
+        )
+        if hasattr(self.hook, "configure_button_gestures"):
+            self.hook.configure_button_gestures(
+                owners=active_button_gesture_owners,
+                threshold=g_threshold, commit_window_ms=g_commit,
+                settle_ms=g_settle, cross_ratio=g_cross,
+            )
 
         has_mode_shift = _any_device_has("mode_shift")
         self.hook.divert_mode_shift = (
@@ -310,6 +378,12 @@ class Engine:
         for btn_key, action_id in mappings.items():
             if not isinstance(action_id, str):
                 continue
+            # Per-button gesture pad: the hook arms/swallows this button via
+            # configure_button_gestures; its tap and directions fire through the
+            # button_tap / button_swipe handlers registered below. Never wire a
+            # normal handler for the "gesture_swipe" sentinel itself.
+            if action_id == GESTURE_SWIPE_ACTION:
+                continue
             # Actions Ring — route through controller when mapped to the ring action.
             if action_id == "activate_actions_ring" and self._ring is not None:
                 ring = self._ring
@@ -379,6 +453,46 @@ class Engine:
                     # consuming the event so the click still passes through normally.
                     self.hook.register(evt_type, self._make_handler("none", btn_key))
 
+        # Per-owner slide-gesture routing: the hook emits a generic
+        # button_swipe_<dir> / button_tap event tagged with
+        # raw_data["gesture_owner"]. Route (owner, direction) -> the
+        # "<owner>_<direction>" binding, and (owner, tap) -> "<owner>_tap".
+        if active_button_gesture_owners:
+            owner_bindings = {
+                owner: button_gesture_bindings_for(self.cfg, owner)
+                for owner in active_button_gesture_owners
+            }
+            for direction in BUTTON_GESTURE_DIRECTIONS:
+                self.hook.register(
+                    f"button_swipe_{direction}",
+                    self._make_button_gesture_handler(owner_bindings, direction),
+                )
+            owner_tap_actions = {
+                owner: button_gesture_tap_action(self.cfg, owner)
+                for owner in active_button_gesture_owners
+            }
+            self.hook.register(
+                "button_tap", self._make_button_tap_handler(owner_tap_actions)
+            )
+
+        # Native HID++ gesture controls (thumb Gesture button, Sense Panel) in
+        # Gesture Swipe mode: their swipe directions fire through the existing
+        # "<btn>_left/right/up/down" mapping keys (wired in the loop above via
+        # BUTTON_TO_EVENTS + the recognizer enabled by _swipe_enabled). Here we
+        # route their click to the in-gesture tap action "<btn>_tap"; the raw
+        # click is swallowed so it doesn't fall through to nothing.
+        _native_click_events = {"gesture": "gesture_click",
+                                "actions_ring": "sense_click"}
+        for native_btn, click_evt in _native_click_events.items():
+            if mappings.get(native_btn) != GESTURE_SWIPE_ACTION:
+                continue
+            self.hook.block(click_evt)
+            tap_action = mappings.get(f"{native_btn}_tap", "none")
+            if tap_action != "none":
+                self.hook.register(
+                    click_evt, self._make_handler(tap_action, native_btn)
+                )
+
         # Re-enable handler for the backlight-up key. It only fires while the key
         # is actually diverted (light theme, backlight off). DOWN is left as
         # passthrough.
@@ -417,6 +531,64 @@ class Engine:
             self.hook.divert_keyboard_keys = keys
         if hasattr(self.hook, "refresh_diverts"):
             self.hook.refresh_diverts()
+
+    def _make_button_tap_handler(self, owner_tap_actions):
+        """Handler for a quick tap of a gesture-pad button: fire that owner's
+        in-gesture tap action (or nothing when it is "Do Nothing")."""
+        def handler(event):
+            try:
+                if not self._enabled:
+                    return
+                raw = event.raw_data
+                owner = raw.get("gesture_owner") if isinstance(raw, dict) else None
+                if owner is None:
+                    return
+                action_id = owner_tap_actions.get(owner, "none")
+                if action_id == "none":
+                    return
+                self._emit_debug(
+                    f"Button gesture {owner} tap -> {action_id} "
+                    f"({self._action_label(action_id)})"
+                )
+                self._dispatch_action(action_id, owner)
+            except Exception as exc:
+                print(f"[Engine] _make_button_tap_handler EXCEPTION: {exc}")
+                import traceback; traceback.print_exc()
+        return handler
+
+    def _make_button_gesture_handler(self, owner_bindings, direction):
+        """Handler for a per-button slide gesture. Reads the owning button from
+        the event tag and fires that owner's action for this direction."""
+        def handler(event):
+            try:
+                if not self._enabled:
+                    return
+                raw = event.raw_data
+                owner = raw.get("gesture_owner") if isinstance(raw, dict) else None
+                if owner is None:
+                    return
+                action_id = owner_bindings.get(owner, {}).get(direction, "none")
+                if action_id == "none":
+                    return
+                self._emit_debug(
+                    f"Button gesture {owner} swipe {direction} -> {action_id} "
+                    f"({self._action_label(action_id)})"
+                )
+                self._emit_gesture_event({
+                    "type": "mapped",
+                    "event_name": event.event_type,
+                    "action_id": action_id,
+                    "action_label": self._action_label(action_id),
+                    "gesture_owner": owner,
+                })
+                if (action_haptic_enabled(self.cfg, action_id)
+                        or button_haptic_enabled(self.cfg, owner)):
+                    self._play_haptic_async(7)  # COMPLETED
+                self._dispatch_action(action_id, owner)
+            except Exception as exc:
+                print(f"[Engine] _make_button_gesture_handler EXCEPTION: {exc}")
+                import traceback; traceback.print_exc()
+        return handler
 
     def _make_handler(self, action_id, btn_key=""):
         def handler(event):
@@ -510,18 +682,19 @@ class Engine:
         new_enabled = not settings.get("smart_shift_enabled", False)
         mode = settings.get("smart_shift_mode", "ratchet")
         threshold = settings.get("smart_shift_threshold", 25)
+        scroll_force = settings.get("scroll_force", 50)
         print(f"[Engine] toggle_smart_shift -> enabled={new_enabled}")
         settings["smart_shift_enabled"] = new_enabled
         save_config(self.cfg)
         if self._smart_shift_read_cb:
             try:
-                self._smart_shift_read_cb({"mode": mode, "enabled": new_enabled, "threshold": threshold})
+                self._smart_shift_read_cb({"mode": mode, "enabled": new_enabled, "threshold": threshold, "scroll_force": scroll_force})
             except Exception:
                 pass
         hg = self.hook._hid_gesture
         if hg:
             def _write():
-                ok = hg.set_smart_shift(mode, new_enabled, threshold)
+                ok = hg.set_smart_shift(mode, new_enabled, threshold, scroll_force)
                 print(f"[Engine] toggle_smart_shift device write -> {'OK' if ok else 'FAILED'}")
             threading.Thread(target=_write, daemon=True, name="ToggleSmartShift").start()
 
@@ -535,19 +708,20 @@ class Engine:
         current_mode = settings.get("smart_shift_mode", "ratchet")
         new_mode = "freespin" if current_mode == "ratchet" else "ratchet"
         threshold = settings.get("smart_shift_threshold", 25)
+        scroll_force = settings.get("scroll_force", 50)
         print(f"[Engine] switch_scroll_mode -> {new_mode}")
         settings["smart_shift_mode"] = new_mode
         settings["smart_shift_enabled"] = False
         save_config(self.cfg)
         if self._smart_shift_read_cb:
             try:
-                self._smart_shift_read_cb({"mode": new_mode, "enabled": False, "threshold": threshold})
+                self._smart_shift_read_cb({"mode": new_mode, "enabled": False, "threshold": threshold, "scroll_force": scroll_force})
             except Exception:
                 pass
         hg = self.hook._hid_gesture
         if hg:
             def _write():
-                ok = hg.set_smart_shift(new_mode, False, threshold)
+                ok = hg.set_smart_shift(new_mode, False, threshold, scroll_force)
                 print(f"[Engine] switch_scroll_mode device write -> {'OK' if ok else 'FAILED'}")
             threading.Thread(target=_write, daemon=True, name="SwitchScrollMode").start()
 
@@ -591,6 +765,91 @@ class Engine:
             def _write():
                 hg.set_dpi(new_dpi)
             threading.Thread(target=_write, daemon=True, name="CycleDPI").start()
+
+    def _schedule_wheel_invert_apply(self, *, force: bool = False) -> None:
+        """Run ``_apply_wheel_invert_setting`` on a worker thread.
+
+        Callers are HID listener-thread callbacks, and the apply blocks until
+        that same listener services the queued write -- doing it inline
+        deadlocks until the request times out. Only one worker runs at a
+        time, so a burst of wake/connect notifications cannot stack threads
+        that would each sit on ``_wheel_divert_call_lock`` for the full
+        timeout.
+
+        A request arriving while one is in flight is coalesced into a re-run
+        rather than dropped, mirroring ``_request_saved_settings_replay``. A
+        wake means the firmware forgot its state, so silently discarding one
+        is the very failure this path exists to prevent: the in-flight write
+        may already have landed before the device power-cycled again.
+        """
+        hg = getattr(self.hook, "_hid_gesture", None)
+        if hg is None or not hasattr(hg, "request_wheel_native_invert"):
+            return
+        with self._wheel_invert_apply_lock:
+            if self._wheel_invert_apply_inflight:
+                self._wheel_invert_apply_pending = True
+                self._wheel_invert_apply_pending_force |= bool(force)
+                return
+            self._wheel_invert_apply_inflight = True
+
+        def _run():
+            run_force = force
+            try:
+                while True:
+                    try:
+                        self._apply_wheel_invert_setting(force=run_force)
+                    except Exception as exc:
+                        print(f"[Engine] wheel invert apply failed: {exc}")
+                    # Clear the in-flight flag in the same critical section
+                    # that finds no pending re-run, so a request landing
+                    # between the two cannot be lost by either side.
+                    with self._wheel_invert_apply_lock:
+                        if not self._wheel_invert_apply_pending:
+                            self._wheel_invert_apply_inflight = False
+                            return
+                        run_force = self._wheel_invert_apply_pending_force
+                        self._wheel_invert_apply_pending = False
+                        self._wheel_invert_apply_pending_force = False
+            except BaseException:
+                self._release_wheel_invert_apply_slot()
+                raise
+
+        try:
+            threading.Thread(
+                target=_run, daemon=True, name="WheelInvertApply"
+            ).start()
+        except Exception as exc:
+            # Thread.start() can fail outright under handle/memory pressure.
+            # Leaving the flag set would wedge every later wake AND every
+            # reconnect replay for the life of the process, silently.
+            self._release_wheel_invert_apply_slot()
+            print(f"[Engine] wheel invert worker did not start: {exc}")
+
+    def _release_wheel_invert_apply_slot(self) -> None:
+        """Give up the in-flight claim without discarding a coalesced request.
+
+        Only ``_inflight`` is cleared. A caller that coalesced into this
+        worker between the claim and its death was told its request would
+        run, so clearing ``_pending`` here would eat that wake -- the exact
+        loss this path exists to prevent. Leaving the flag set is harmless
+        while no worker exists, and the next scheduler call starts one that
+        consumes it, so the state self-heals.
+        """
+        with self._wheel_invert_apply_lock:
+            self._wheel_invert_apply_inflight = False
+
+    def _on_device_wake(self) -> None:
+        """The device re-linked after power-saving sleep.
+
+        The device may have lost reporting or saved settings without dropping
+        the HID handle, so no connection edge exists to replay them. The
+        listener re-arms diverts before invoking this callback; reconcile the
+        Engine-owned settings as well and force the wheel write past its
+        cached-value fast path.
+        """
+        print("[Engine] Device wake — replaying saved device settings")
+        self._schedule_wheel_invert_apply(force=True)
+        self._request_saved_settings_replay()
 
     def _apply_wheel_invert_setting(self, *, force: bool = False) -> None:
         settings = self.cfg.get("settings", {})
@@ -790,12 +1049,11 @@ class Engine:
             print("[Engine] cycle_desktops only supported on macOS")
             return
 
-        # Get desktop info (cached for 5 seconds to avoid subprocess per press)
-        now = time.time()
-        if self._desktop_info_cache is None or (now - self._desktop_info_ts) > 5.0:
-            self._desktop_info_cache = self._get_macos_desktop_info()
-            self._desktop_info_ts = now
-        desktop_count, current = self._desktop_info_cache
+        # Resolve the active display and space on every press.  The cursor can
+        # move between displays without changing the foreground application;
+        # caching this tuple would reuse the previous display for a few
+        # seconds and incorrectly skip a valid switch on the new display.
+        desktop_count, current = self._get_macos_desktop_info()
 
         # Only one desktop — nothing to cycle
         if desktop_count <= 1:
@@ -826,7 +1084,6 @@ class Engine:
             execute_action("space_left")
 
         self._desktop_direction = direction
-        self._desktop_info_cache = (desktop_count, next_pos)
 
     def _make_hscroll_handler(self, action_id):
         def handler(event):
@@ -1091,6 +1348,7 @@ class Engine:
             "mode": settings.get("smart_shift_mode", "ratchet"),
             "enabled": settings.get("smart_shift_enabled", False),
             "threshold": settings.get("smart_shift_threshold", 25),
+            "scroll_force": settings.get("scroll_force", 50),
         }
 
     def _run_saved_settings_replay(self):
@@ -1109,6 +1367,7 @@ class Engine:
         saved_ss = saved_ss_state["mode"]
         ss_enabled = saved_ss_state["enabled"]
         ss_threshold = saved_ss_state["threshold"]
+        ss_scroll_force = saved_ss_state["scroll_force"]
 
         # Phase A: apply Smart Shift immediately so the physical wheel mode
         # converges before the settled replay.
@@ -1116,7 +1375,7 @@ class Engine:
             if not hasattr(hg, "set_smart_shift"):
                 replay_ok = False
             else:
-                if not hg.set_smart_shift(saved_ss, ss_enabled, ss_threshold):
+                if not hg.set_smart_shift(saved_ss, ss_enabled, ss_threshold, ss_scroll_force):
                     replay_ok = False
                 if self._smart_shift_read_cb:
                     try:
@@ -1154,7 +1413,7 @@ class Engine:
         if saved_ss and getattr(hg, "smart_shift_supported", False):
             if not hasattr(hg, "set_smart_shift"):
                 replay_ok = False
-            elif hg.set_smart_shift(saved_ss, ss_enabled, ss_threshold):
+            elif hg.set_smart_shift(saved_ss, ss_enabled, ss_threshold, ss_scroll_force):
                 if self._smart_shift_read_cb:
                     try:
                         self._smart_shift_read_cb(saved_ss_state)
@@ -1179,7 +1438,7 @@ class Engine:
                         pass
             if retry_smart_shift and getattr(hg, "smart_shift_supported", False):
                 if not hasattr(hg, "set_smart_shift") or not hg.set_smart_shift(
-                    saved_ss, ss_enabled, ss_threshold
+                    saved_ss, ss_enabled, ss_threshold, ss_scroll_force
                 ):
                     replay_ok = False
                 elif self._smart_shift_read_cb:
@@ -1227,11 +1486,18 @@ class Engine:
             self._replay_inflight = True
         if startup_fallback:
             self._emit_status("Using startup fallback to replay saved device settings")
-        threading.Thread(
-            target=self._replay_saved_settings_worker,
-            daemon=True,
-            name="SavedSettingsReplay",
-        ).start()
+        try:
+            threading.Thread(
+                target=self._replay_saved_settings_worker,
+                daemon=True,
+                name="SavedSettingsReplay",
+            ).start()
+        except Exception as exc:
+            # Match the wheel-replay contract: a transient thread creation
+            # failure must not wedge every later reconnect/wake replay.
+            with self._replay_lock:
+                self._replay_inflight = False
+            print(f"[Engine] saved-settings replay worker did not start: {exc}")
 
     def _on_connection_change(self, connected):
         connection_changed = connected != self._last_connection_state
@@ -1246,18 +1512,12 @@ class Engine:
                 with self._lock:
                     self.hook.reset_bindings()
                     self._setup_hooks(defer_wheel_invert=True)
-                # This callback runs ON the HID listener thread. The native
-                # wheel-invert write blocks until that same thread services the
-                # queued request from its main loop, so applying it here would
-                # deadlock until the request times out. Defer it to a worker so
-                # the listener can return to its loop and complete the write.
-                hg = getattr(self.hook, "_hid_gesture", None)
-                if hg is not None and hasattr(hg, "request_wheel_native_invert"):
-                    threading.Thread(
-                        target=self._apply_wheel_invert_setting,
-                        daemon=True,
-                        name="WheelInvertApply",
-                    ).start()
+                # Deferred to a worker (see _schedule_wheel_invert_apply):
+                # this callback runs ON the HID listener thread and the write
+                # blocks on that same thread. force=True because the device
+                # may have power-cycled while disconnected, so the firmware
+                # invert bits are unknown even when every cached value matches.
+                self._schedule_wheel_invert_apply(force=True)
             self._battery_poll_stop.set()
             if self._battery_poll_thread is not None:
                 self._battery_poll_thread.join(timeout=5)
@@ -1277,29 +1537,71 @@ class Engine:
                 name="BatteryPoll",
             )
             self._battery_poll_thread.start()
-        if hid_features_ready and hid_features_changed:
+        # A reconnect edge replays even when hid-ready did not flip: the
+        # listener's asleep path reports the disconnect while keeping its
+        # device info, and the later sleep-timeout cleanup clears it without
+        # another callback, so the engine never observes hid-ready go False.
+        # The device power-cycled in between and lost DPI / SmartShift.
+        if hid_features_ready and (
+            hid_features_changed or (connected and connection_changed)
+        ):
             self._request_saved_settings_replay()
+
+    def _background_hid_poll_allowed(self, now):
+        if not self._frontend_visible:
+            return False
+        idle_seconds = _system_idle_seconds()
+        if idle_seconds is None:
+            return True
+        if idle_seconds >= BACKGROUND_HID_POLL_IDLE_GRACE_S:
+            return False
+
+        last_poll_at = self._last_background_hid_poll_at
+        if last_poll_at is None:
+            return True
+
+        seconds_since_poll = max(0.0, now - last_poll_at)
+        if seconds_since_poll <= BACKGROUND_HID_POLL_EVENT_FUZZ_S:
+            return True
+
+        return idle_seconds < (
+            seconds_since_poll - BACKGROUND_HID_POLL_EVENT_FUZZ_S
+        )
+
+    def _record_background_hid_poll(self, now):
+        self._last_background_hid_poll_at = now
+
+    def set_frontend_visible(self, visible):
+        self._frontend_visible = bool(visible)
 
     def _battery_poll_loop(self, stop_event):
         """Read battery and smart shift mode periodically until disconnected."""
-        _battery_poll_interval = 300   # seconds between battery reads
-        _ss_poll_interval = 15         # seconds between scroll-mode reads
+        _battery_poll_interval = BACKGROUND_BATTERY_POLL_INTERVAL_S
+        _ss_poll_interval = BACKGROUND_SMART_SHIFT_POLL_INTERVAL_S
         _last_battery = time.time() - _battery_poll_interval  # fire immediately
         _last_ss = time.time() - _ss_poll_interval            # fire immediately
         _last_ss_mode = None
+        _connect_reads_left = CONNECT_BATTERY_READ_ATTEMPTS
 
         while not stop_event.is_set():
             now = time.time()
             hg = self.hook._hid_gesture
             if hg and hg.connected_device is not None:
-                if now - _last_battery >= _battery_poll_interval:
+                if _connect_reads_left > 0 or (
+                    now - _last_battery >= _battery_poll_interval
+                    and self._background_hid_poll_allowed(now)
+                ):
                     _last_battery = now
-                    levels = hg.read_all_batteries()
+                    self._record_background_hid_poll(now)
+                    readings = hg.read_all_batteries()
+                    _connect_reads_left = (
+                        0 if readings else _connect_reads_left - 1
+                    )
                     if stop_event.is_set():
                         return
-                    if levels and self._battery_read_cb:
+                    if readings and self._battery_read_cb:
                         try:
-                            self._battery_read_cb(levels)
+                            self._battery_read_cb(readings)
                         except Exception:
                             pass
 
@@ -1307,8 +1609,10 @@ class Engine:
                     not self._replay_inflight
                     and now - _last_ss >= _ss_poll_interval
                     and hg.smart_shift_supported
+                    and self._background_hid_poll_allowed(now)
                 ):
                     _last_ss = now
+                    self._record_background_hid_poll(now)
                     ss_mode = hg.read_smart_shift()
                     if stop_event.is_set():
                         return
@@ -1327,8 +1631,22 @@ class Engine:
                 return
 
     def set_battery_callback(self, cb):
-        """Register ``cb(levels: dict)`` invoked with {device_type: level} (0-100)."""
+        """Register ``cb(readings)`` invoked when batteries are read.
+
+        ``readings`` is ``{device_type: (level, charging)}`` for the devices
+        that reported: every one that answered a poll, or the single one behind
+        an unsolicited notification. ``level`` is 0-100, or -1 when the device
+        is charging without saying how full it is.
+        """
         self._battery_read_cb = cb
+
+    def _on_hid_battery_notification(self, level, charging, device_type="mouse"):
+        """Forward an unsolicited HID++ battery event to the UI (instant)."""
+        if self._battery_read_cb:
+            try:
+                self._battery_read_cb({device_type: (level, charging)})
+            except Exception:
+                pass
 
     def set_connection_change_callback(self, cb):
         """Register ``cb(connected: bool)`` invoked on device connect/disconnect."""
@@ -1387,20 +1705,23 @@ class Engine:
         print("[Engine] No HID++ connection — DPI not applied")
         return False
 
-    def set_smart_shift(self, mode, smart_shift_enabled=False, threshold=25):
+    def set_smart_shift(self, mode, smart_shift_enabled=False, threshold=25, scroll_force=50):
         """Send Smart Shift settings to device.
         mode: 'ratchet' or 'freespin' (fixed mode when smart_shift_enabled=False)
         smart_shift_enabled: True to enable auto SmartShift
-        threshold: 1-50 sensitivity when SmartShift is enabled"""
-        print(f"[Engine] set_smart_shift({mode}, enabled={smart_shift_enabled}, threshold={threshold}) called")
+        threshold: 1-50 sensitivity when SmartShift is enabled
+        scroll_force: 1-100 ratchet firmness (% of max force, enhanced devices only)"""
+        scroll_force = max(1, min(100, int(scroll_force)))
+        print(f"[Engine] set_smart_shift({mode}, enabled={smart_shift_enabled}, threshold={threshold}, scroll_force={scroll_force}) called")
         settings = self.cfg.setdefault("settings", {})
         settings["smart_shift_mode"] = mode
         settings["smart_shift_enabled"] = smart_shift_enabled
         settings["smart_shift_threshold"] = threshold
+        settings["scroll_force"] = scroll_force
         save_config(self.cfg)
         hg = self.hook._hid_gesture
         if hg:
-            result = hg.set_smart_shift(mode, smart_shift_enabled, threshold)
+            result = hg.set_smart_shift(mode, smart_shift_enabled, threshold, scroll_force)
             print(f"[Engine] set_smart_shift -> {'OK' if result else 'FAILED'}")
             return result
         print("[Engine] set_smart_shift: No HID++ connection — not applied")
@@ -1535,6 +1856,12 @@ class Engine:
                 hg.play_haptic_immediate(waveform_id)
             else:
                 hg.queue_haptic_waveform(waveform_id)
+
+    @property
+    def smart_shift_force_supported(self):
+        """True only on enhanced SmartShift (0x2111) devices that support scroll_force control."""
+        hg = self.hook._hid_gesture
+        return hg.smart_shift_force_supported if hg else False
 
     def reload_mappings(self):
         """

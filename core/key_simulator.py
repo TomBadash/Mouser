@@ -273,6 +273,9 @@ if sys.platform == "win32":
     VK_F = 0x46
     VK_D = 0x44
 
+    VK_OEM_PLUS = 0xBB    # '=/+' main-row key (Ctrl+= zooms in)
+    VK_OEM_MINUS = 0xBD   # '-/_' main-row key (Ctrl+- zooms out)
+
     class KEYBDINPUT(Structure):
         _fields_ = [
             ("wVk", c_ushort),
@@ -420,10 +423,21 @@ if sys.platform == "win32":
     def _is_extended(vk):
         return vk in _EXTENDED_VKS
 
+    _MapVirtualKeyW = None
+
+    def _vk_to_scan(vk):
+        global _MapVirtualKeyW
+        if _MapVirtualKeyW is None:
+            _MapVirtualKeyW = ctypes.windll.user32.MapVirtualKeyW
+            _MapVirtualKeyW.argtypes = [c_ulong, c_ulong]
+            _MapVirtualKeyW.restype = c_ulong
+        return _MapVirtualKeyW(vk, 0)
+
     def _make_key_input(vk, flags=0):
         inp = INPUT()
         inp.type = INPUT_KEYBOARD
         inp.union.ki.wVk = vk
+        inp.union.ki.wScan = _vk_to_scan(vk)
         inp.union.ki.dwFlags = flags
         inp.union.ki.dwExtraInfo = ctypes.pointer(c_ulong(0))
         return inp
@@ -710,6 +724,16 @@ if sys.platform == "win32":
             "keys": [VK_END],
             "category": "Navigation",
         },
+        "zoom_in": {
+            "label": "Zoom In",
+            "keys": [VK_CONTROL, VK_OEM_PLUS],
+            "category": "Navigation",
+        },
+        "zoom_out": {
+            "label": "Zoom Out",
+            "keys": [VK_CONTROL, VK_OEM_MINUS],
+            "category": "Navigation",
+        },
         "switch_scroll_mode": {
             "label": "Switch Scroll Mode (Ratchet / Free Spin)",
             "keys": [],               # handled by Engine, not key_simulator
@@ -862,6 +886,7 @@ if sys.platform == "win32":
 elif sys.platform == "darwin":
     _INJECTED_EVENT_MARKER = 0x4D4F5554
     import ctypes
+    import functools
 
     try:
         import Quartz
@@ -875,6 +900,33 @@ elif sys.platform == "darwin":
     except ImportError:
         _AppKit = None
         _APPKIT_OK = False
+
+    try:
+        import objc as _objc
+    except ImportError:
+        _objc = None
+
+    def _autoreleased(fn):
+        """Run ``fn`` inside an NSAutoreleasePool.
+
+        Key/mouse injection creates Quartz CGEvent and AppKit NSEvent objects.
+        These executors are called from several threads that have no pool of
+        their own -- the mouse-hook dispatch worker, the HID gesture thread,
+        the Actions Ring, and the safety-release timers. Without a pool the
+        autoreleased Foundation temporaries those calls produce never drain
+        and accumulate for the process lifetime (issue #233: memory grows with
+        every click). Wrapping each entry point guarantees a pool regardless of
+        which thread invokes it.
+        """
+        if _objc is None:
+            return fn
+
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            with _objc.autorelease_pool():
+                return fn(*args, **kwargs)
+
+        return wrapper
 
     # CGKeyCode values used on macOS
     kVK_Command = 0x37
@@ -937,6 +989,7 @@ elif sys.platform == "darwin":
     MOUSEEVENTF_WHEEL  = 0x0800
     MOUSEEVENTF_HWHEEL = 0x01000
 
+    @_autoreleased
     def inject_scroll(flags, delta):
         """Inject a scroll event on macOS using CGEvent."""
         if not _QUARTZ_OK:
@@ -1010,9 +1063,11 @@ elif sys.platform == "darwin":
                 pass
             Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
 
+    @_autoreleased
     def inject_mouse_down(action_id):
         _inject_mac_mouse(action_id, True)
 
+    @_autoreleased
     def inject_mouse_up(action_id):
         _inject_mac_mouse(action_id, False)
 
@@ -1027,6 +1082,7 @@ elif sys.platform == "darwin":
         kVK_Control: Quartz.kCGEventFlagMaskControl if _QUARTZ_OK else 0,
     }
 
+    @_autoreleased
     def send_key_combo(keys, hold_ms=50):
         """Press and release a combination of CGKeyCodes."""
         if not _QUARTZ_OK:
@@ -1491,6 +1547,7 @@ elif sys.platform == "darwin":
         "f9": kVK_F9, "f10": kVK_F10, "f11": kVK_F11, "f12": kVK_F12,
     })
 
+    @_autoreleased
     def execute_action(action_id):
         if action_id.startswith("custom:"):
             keys = _parse_custom_combo(action_id, _KEY_NAME_TO_CODE)
@@ -1551,6 +1608,8 @@ elif sys.platform == "linux":
     KEY_8 = 9
     KEY_9 = 10
     KEY_0 = 11
+    KEY_MINUS = 12
+    KEY_EQUAL = 13
     KEY_A = 30; KEY_B = 48; KEY_C = 46; KEY_D = 32; KEY_E = 18
     KEY_F = 33; KEY_G = 34; KEY_H = 35; KEY_I = 23; KEY_J = 36
     KEY_K = 37; KEY_L = 38; KEY_M = 50; KEY_N = 49; KEY_O = 24
@@ -1586,6 +1645,7 @@ elif sys.platform == "linux":
         KEY_PAGEUP, KEY_PAGEDOWN, KEY_HOME, KEY_END,
         KEY_0, KEY_1, KEY_2, KEY_3, KEY_4,
         KEY_5, KEY_6, KEY_7, KEY_8, KEY_9,
+        KEY_MINUS, KEY_EQUAL,
         KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H, KEY_I,
         KEY_J, KEY_K, KEY_L, KEY_M, KEY_N, KEY_O, KEY_P, KEY_Q, KEY_R,
         KEY_S, KEY_T, KEY_U, KEY_V, KEY_W, KEY_X, KEY_Y, KEY_Z,
@@ -1854,6 +1914,16 @@ elif sys.platform == "linux":
         "end": {
             "label": "End",
             "keys": [KEY_END],
+            "category": "Navigation",
+        },
+        "zoom_in": {
+            "label": "Zoom In",
+            "keys": [KEY_LEFTCTRL, KEY_EQUAL],
+            "category": "Navigation",
+        },
+        "zoom_out": {
+            "label": "Zoom Out",
+            "keys": [KEY_LEFTCTRL, KEY_MINUS],
             "category": "Navigation",
         },
         "switch_scroll_mode": {
