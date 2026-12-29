@@ -14,8 +14,8 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from simulated_mouse import (  # noqa: E402
-    BOLT, DIRECT, DPI_SWITCH, GESTURE, M720_GESTURE, MODE_SHIFT, PRECISION, MouserRig,
-    SimulatedMouse,
+    BATTERY, BOLT, DIRECT, DPI_SWITCH, GESTURE, M720_GESTURE, MODE_SHIFT, NAME,
+    PRECISION, UNIFYING, MouserRig, SimulatedMouse,
 )
 
 MODELS = {
@@ -188,6 +188,28 @@ class SimulatedMouseTests(unittest.TestCase):
                 mouse.wake()
                 self.expect(rig, lambda: mouse.dpi == 1600, "DPI not restored")
                 self.assertTrue(rig.connected)
+
+    def test_other_gaming_mice_connect_as_basic_mice(self):
+        """#57, #71, #93, #105, #106, #107, #127: no button control either."""
+        for name, pid, slot in (
+            ("G203 LIGHTSYNC Gaming Mouse", 0xC092, DIRECT),
+            ("G703 LIGHTSPEED Wireless Gaming Mouse w/ HERO", 0xC539, 1),
+        ):
+            with self.subTest(name):
+                mouse = SimulatedMouse.g502(name=name, pid=pid, slot=slot)
+                rig = self.rig(mouse, dpi=1600)
+                device = rig.engine.connected_device
+                self.assertEqual(device.display_name, name)
+                self.assertEqual(set(device.supported_buttons),
+                                 {"middle", "xbutton1", "xbutton2"})
+                self.expect(rig, lambda: mouse.dpi == 1600, "DPI not applied")
+
+    def test_a_mouse_without_dpi_or_button_control_is_left_alone(self):
+        mouse = SimulatedMouse("Basic", [0x0001, NAME, BATTERY], [],
+                               pid=UNIFYING, slot=1)
+        rig = MouserRig(mouse)
+        with rig:
+            self.assertFalse(rig.wait_for(lambda: rig.connected, timeout=1))
 
     def test_g502_does_not_displace_a_mouse_with_button_control(self):
         g502 = SimulatedMouse.g502()

@@ -766,6 +766,15 @@ class RuntimeSupportedButtonTests(unittest.TestCase):
         self.assertEqual(info.capability_inventory.hscroll_cids, (0x005B, 0x005D))
         self.assertNotIn("mode_shift", info.supported_buttons)
 
+    def test_names_reported_behind_a_receiver(self):
+        for name, key in (("MX Master 4 Special Edition", "mx_master_4"),   # #344
+                          ("Signature Plus M750 L", "m750")):               # #203
+            with self.subTest(name):
+                self.assertEqual(
+                    resolve_device(product_id=0xC548, product_name=name).key, key)
+        self.assertIn("dpi_switch", resolve_device(
+            product_name="Signature Plus M750 L").supported_buttons)
+
     def test_mx_ergo_issue_22_maps_the_precision_button(self):
         info = build_connected_device_info(
             product_id=0xB01D,

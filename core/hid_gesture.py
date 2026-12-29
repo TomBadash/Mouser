@@ -925,8 +925,6 @@ BT_DEV_IDX     = 0xFF        # device-index for direct Bluetooth
 # Known Logi Bolt receiver PID.
 # Source: https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/base_usb.py
 BOLT_RECEIVER_PID = 0xC548
-# Lightspeed receivers of the G502 LIGHTSPEED and G502 X (same source).
-LIGHTSPEED_RECEIVER_PIDS = (0xC539, 0xC547)
 FEAT_IROOT     = 0x0000
 FEAT_REPROG_V4 = 0x1B04      # Reprogrammable Controls V4
 FEAT_ADJ_DPI   = 0x2201      # Adjustable DPI
@@ -1666,20 +1664,12 @@ class HidGestureListener:
                 return p[0]
         return None
 
-    def _connects_without_reprog(self, pid, device_spec):
+    def _connects_without_reprog(self):
         """True for a mouse without REPROG_V4 that is still worth connecting
-        to, for its DPI (issue #231). Call right after the REPROG_V4 lookup."""
-        if not self._feature_lookup_answered:
-            return False
-        flagged = getattr(device_spec, "connect_without_reprog", False)
-        if not flagged and pid not in LIGHTSPEED_RECEIVER_PIDS:
-            return False
-        if self._find_feature(FEAT_ADJ_DPI, timeout_ms=400) is None:
-            return False
-        if flagged:
-            return True
-        spec = resolve_device(product_name=self._query_device_name())
-        return getattr(spec, "connect_without_reprog", False)
+        to, for its DPI: the G series (issue #231). Its buttons stay with the
+        OS hook. Call right after the REPROG_V4 lookup."""
+        return (self._feature_lookup_answered
+                and self._find_feature(FEAT_ADJ_DPI, timeout_ms=400) is not None)
 
     def _query_device_name(self):
         """Query device name via HID++ feature 0x0005 (DEVICE_NAME_TYPE)."""
@@ -3513,7 +3503,7 @@ class HidGestureListener:
                 fi = None
                 if dpi_only_idx is None:
                     fi = self._find_feature(FEAT_REPROG_V4, timeout_ms=probe_ms)
-                    if fi is None and self._connects_without_reprog(pid, device_spec):
+                    if fi is None and self._connects_without_reprog():
                         if awaiting_cached and any(
                             other is not candidate_info
                             and _candidate_matches_cache(other, cached_candidate)
