@@ -231,7 +231,25 @@ jobs:
           chmod +x dist/Mouser/install-linux-permissions.sh
 
       - name: Create archive
-        run: cd dist && zip -r -y ../Mouser-Linux.zip Mouser
+        # Without -y, the links to the Qt libraries are stored as real files.
+        # Some unpackers write a link as a small text file, and then Mouser
+        # stops at start with "libQt6DBus.so.6: file too short" (#146).
+        run: |
+          rm -f Mouser-Linux.zip
+          cd dist && zip -r ../Mouser-Linux.zip Mouser
+
+      - name: Smoke test the archive with an unpacker that ignores links
+        run: |
+          python -c "import sys, zipfile; zipfile.ZipFile('Mouser-Linux.zip').extractall(sys.argv[1])" "$RUNNER_TEMP/unpacked"
+          cd "$RUNNER_TEMP/unpacked/Mouser"
+          chmod +x Mouser
+          set +e
+          QT_QPA_PLATFORM=offscreen timeout --kill-after=5s 15s ./Mouser
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ] && [ "$status" -ne 124 ] && [ "$status" -ne 137 ]; then
+            exit "$status"
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
