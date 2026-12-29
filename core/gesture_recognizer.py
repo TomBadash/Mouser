@@ -36,6 +36,10 @@ flick in the locked direction fires again, while the return strokes between
 flicks only re-arm it — they can never fire, not even the opposite swipe.
 A pause (`settle_ms`) clears the lock so a different direction can be used.
 
+Directions passed as ``repeat`` behave like a slider instead, for actions such
+as the volume: they fire again for every further stretch of movement, and moving
+back fires the opposite direction when it repeats too.
+
 The class has no Qt / HID / platform imports so it is unit-tested directly
 and shared unchanged by the macOS, Windows and Linux hooks.
 """
@@ -58,6 +62,12 @@ _REFRACTORY_S = 0.09
 _TURN_HYST = 4.0
 
 _MIN_SAMPLES = 4
+
+# A repeating direction fires again every this many swipe distances. One swipe
+# distance is only a few millimetres, which would make the slider too fast.
+_REPEAT_STEP = 3
+
+_OPPOSITE = {LEFT: RIGHT, RIGHT: LEFT, UP: DOWN, DOWN: UP}
 
 
 def _axis_of(direction):
@@ -95,6 +105,7 @@ class GestureRecognizer:
         self._cross_ratio = 0.5
         self._dir_eps = 7.5
         self._min_return = 22.5
+        self._repeat = frozenset()
 
         self._reset_hold()
 
@@ -108,6 +119,11 @@ class GestureRecognizer:
             self._cross_ratio = min(2.0, max(0.05, float(cross_ratio)))
             self._dir_eps = max(5.0, self._commit_distance * 0.15)
             self._min_return = max(14.0, self._commit_distance * 0.45)
+
+    def set_repeat(self, directions):
+        """Choose the directions that keep firing while the motion continues."""
+        with self._lock:
+            self._repeat = frozenset(directions or ())
 
     def begin(self):
         """Gesture button pressed — discard any prior state, start fresh."""
@@ -285,6 +301,10 @@ class GestureRecognizer:
         pos = self._cx if axis == "x" else self._cy
         off = self._cy if axis == "x" else self._cx
 
+        if self._locked_direction() in self._repeat:
+            self._step_repeat(pos, now, fires, debugs)
+            return
+
         if sign * pos < sign * self._latch_extreme - _TURN_HYST:
             self._latch_extreme = pos
             self._latch_off_at_turn = off
@@ -328,6 +348,23 @@ class GestureRecognizer:
         self._latch_turn_t = now
         self._latch_return_seen = False
 
+    def _step_repeat(self, pos, now, fires, debugs):
+        step = self._commit_distance * _REPEAT_STEP
+        while abs(pos - self._latch_anchor) >= step:
+            sign = 1 if pos > self._latch_anchor else -1
+            direction = self._locked_direction()
+            if sign != self._lock_sign:
+                direction = _OPPOSITE[direction]
+                if direction not in self._repeat:
+                    # Nothing to do on the way back; start counting from here.
+                    self._latch_anchor = pos
+                    return
+                self._lock_sign = sign
+            self._latch_anchor += sign * step
+            moved = sign * step
+            seg = (moved, 0.0) if self._lock_axis == "x" else (0.0, moved)
+            self._record_fire(direction, now, *seg, fires, debugs)
+
     def _evaluate_leg(self, leg_x, leg_y):
         abs_x = abs(leg_x)
         abs_y = abs(leg_y)
@@ -351,6 +388,10 @@ class GestureRecognizer:
     def _fire(self, direction, now, seg_x, seg_y, fires, debugs):
         if (now - self._last_fire_t) < _REFRACTORY_S:
             return False
+        self._record_fire(direction, now, seg_x, seg_y, fires, debugs)
+        return True
+
+    def _record_fire(self, direction, now, seg_x, seg_y, fires, debugs):
         self._last_fire_t = now
         self._fired_any = True
         self._hold_fired.append(direction)
@@ -362,7 +403,6 @@ class GestureRecognizer:
             "dx": seg_x,
             "dy": seg_y,
         })
-        return True
 
     def _emit_swipe(self, direction):
         if self._on_swipe is None:

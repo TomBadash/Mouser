@@ -208,11 +208,19 @@ class Engine:
             # routes to "<key>_tap" (wired below).
             return mappings.get(tap_key, "none") == GESTURE_SWIPE_ACTION
 
+        def _repeating_directions(button):
+            # Holding the button and moving is a volume slider, not one step.
+            return {
+                direction for direction in BUTTON_GESTURE_DIRECTIONS
+                if mappings.get(f"{button}_{direction}") in _VOLUME_ACTIONS
+            }
+
         primary_ring = mappings.get(primary_tap_key) == "activate_actions_ring"
         self.hook.configure_gestures(
             enabled=_swipe_enabled(primary_tap_key),
             threshold=g_threshold, commit_window_ms=g_commit,
             settle_ms=g_settle, cross_ratio=g_cross,
+            repeat=_repeating_directions(primary_tap_key),
         )
         if hasattr(self.hook, "set_gesture_os_passthrough"):
             self.hook.set_gesture_os_passthrough(
@@ -226,6 +234,7 @@ class Engine:
                 enabled=_swipe_enabled(thumb_tap_key),
                 threshold=g_threshold, commit_window_ms=g_commit,
                 settle_ms=g_settle, cross_ratio=g_cross,
+                repeat=_repeating_directions(thumb_tap_key),
             )
             if hasattr(self.hook, "set_thumb_os_passthrough"):
                 self.hook.set_thumb_os_passthrough(
@@ -262,6 +271,10 @@ class Engine:
                 owners=active_button_gesture_owners,
                 threshold=g_threshold, commit_window_ms=g_commit,
                 settle_ms=g_settle, cross_ratio=g_cross,
+                repeat={
+                    owner: _repeating_directions(owner)
+                    for owner in active_button_gesture_owners
+                },
             )
 
         # Divert the mode shift and DPI switch (MX Vertical) controls when any
