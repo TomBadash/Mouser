@@ -1,363 +1,350 @@
-# Mouser — 罗技鼠标按键映射工具
+<div align="center">
 
-<p align="center">
-  <img src="images/logo_icon.png" width="128" alt="Mouser logo" />
-</p>
+<img src="images/logo_icon.png" width="120" alt="Mouser logo" />
 
-中文文档｜[English README](README.md)
+# Mouser
 
-一个轻量、开源、**完全本地运行** 的 **Logitech Options+** 替代品，用于对罗技 HID++ 鼠标进行按键 / 手势重映射。当前对 **MX Master** 与 **MX Anywhere** 系列体验最佳，并对更多罗技型号提供识别与通用回退 UI。
+**让罗技鼠标的每个按键都按你的想法工作。**
 
-**零遥测，零云端，无需罗技账号。**
+免费、开源的 Logitech Options+ 替代品，完全在你的电脑上运行。<br />
+无需账号，没有云端，没有遥测。
 
----
+[![Latest release](https://img.shields.io/github/v/release/TomBadash/Mouser?style=flat-square&color=00d4aa&label=release)](https://github.com/TomBadash/Mouser/releases/latest)
+[![Total downloads](https://img.shields.io/github/downloads/TomBadash/Mouser/total?style=flat-square&color=00d4aa&label=downloads)](https://github.com/TomBadash/Mouser/releases)
+[![GitHub stars](https://img.shields.io/github/stars/TomBadash/Mouser?style=flat-square&color=00d4aa&label=stars)](https://github.com/TomBadash/Mouser/stargazers)
+[![Contributors](https://img.shields.io/github/contributors/TomBadash/Mouser?style=flat-square&color=00d4aa)](https://github.com/TomBadash/Mouser/graphs/contributors)
+[![MIT license](https://img.shields.io/github/license/TomBadash/Mouser?style=flat-square&color=00d4aa)](LICENSE)
+<br />
+[![Tests](https://img.shields.io/github/actions/workflow/status/TomBadash/Mouser/ci.yml?branch=master&style=flat-square&label=tests)](https://github.com/TomBadash/Mouser/actions/workflows/ci.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/TomBadash/Mouser/codeql.yml?branch=master&style=flat-square&label=CodeQL)](https://github.com/TomBadash/Mouser/actions/workflows/codeql.yml)
+![Windows, macOS and Linux](https://img.shields.io/badge/works%20on-Windows%20%7C%20macOS%20%7C%20Linux-475569?style=flat-square)
+![Bluetooth, Logi Bolt and Unifying](https://img.shields.io/badge/connects%20by-Bluetooth%20%7C%20Bolt%20%7C%20Unifying-475569?style=flat-square)
+[![Sponsor](https://img.shields.io/badge/sponsor-%E2%9D%A4-ea4aaa?style=flat-square)](https://github.com/sponsors/TomBadash)
 
-## 目录
+[English](README.md) · **简体中文**
 
-- [下载与运行](#下载与运行)
-- [截图](#截图)
-- [功能特性](#功能特性)
-- [设备支持范围](#设备支持范围)
-- [默认映射](#默认映射)
-- [可用动作](#可用动作)
-- [从源码构建](#从源码构建)
-- [已知限制](#已知限制)
-- [路线图](#路线图)
-- [贡献指南](#贡献指南)
-- [致谢](#致谢)
-- [许可证](#许可证)
+[下载](#下载) · [开始使用](#开始使用) · [功能](#功能) · [支持的鼠标](#支持的鼠标) · [帮助](#帮助) · [参与贡献](#参与贡献)
 
----
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/mouse-dark.webp" />
+  <img src="docs/images/mouse-light.webp" width="860" alt="Mouser 主窗口：MX Master 3S 的每个按键旁都标有当前动作，左侧是应用配置" />
+</picture>
 
-## 下载与运行
+</div>
 
-> **无需安装。** 下载 → 解压 → 双击运行即可。
+## 下载
 
-<p align="center">
-  <a href="https://github.com/TomBadash/Mouser/releases/latest">
-    <img src="https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-Windows.zip?style=for-the-badge&color=00d4aa&logo=windows&label=Windows&displayAssetName=false" alt="Windows Downloads" />
-  </a>
-  <a href="https://github.com/TomBadash/Mouser/releases/latest">
-    <img src="https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-macOS.zip?style=for-the-badge&color=00d4aa&logo=apple&label=macOS%20Apple%20Silicon&displayAssetName=false" alt="macOS Apple Silicon Downloads" />
-  </a>
-  <a href="https://github.com/TomBadash/Mouser/releases/latest">
-    <img src="https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-macOS-intel.zip?style=for-the-badge&color=00d4aa&logo=apple&label=macOS%20Intel&displayAssetName=false" alt="macOS Intel Downloads" />
-  </a>
-  <a href="https://github.com/TomBadash/Mouser/releases/latest">
-    <img src="https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-Linux.zip?style=for-the-badge&color=00d4aa&logo=linux&label=Linux&displayAssetName=false" alt="Linux Downloads" />
-  </a>
-  <br />
-  <img src="https://img.shields.io/github/downloads/TomBadash/Mouser/total?style=for-the-badge&color=00d4aa&label=Total%20Downloads%20(all%20versions)" alt="Downloads" />
-</p>
+选择你的系统，点击后立即开始下载。
 
-1. 打开 [**最新 Release 页面**](https://github.com/TomBadash/Mouser/releases/latest)。
-2. 下载对应平台的 zip：
-   - **Windows** — `Mouser-Windows.zip`
-   - **macOS（Apple Silicon）** — `Mouser-macOS.zip`
-   - **macOS（Intel）** — `Mouser-macOS-intel.zip`
-   - **Linux** — `Mouser-Linux.zip`
-3. 解压到任意目录（桌面、文档、`/Applications` 等均可）。
-4. 运行可执行文件：`Mouser.exe`、`Mouser.app` 或 `./Mouser`。
+<div align="center">
 
-完成。程序启动后会立即在托盘 / 菜单栏放置图标，并开始接管按键映射。
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-00a88a?style=for-the-badge)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-Windows.zip)
+[![Download for Mac with Apple Silicon](https://img.shields.io/badge/Download-Mac%20(Apple%20Silicon)-00a88a?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-macOS.zip)
+[![Download for Mac with Intel](https://img.shields.io/badge/Download-Mac%20(Intel)-00a88a?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-macOS-intel.zip)
+[![Download for Linux](https://img.shields.io/badge/Download-Linux-00a88a?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-Linux.zip)
 
-### 首次启动会看到什么
+</div>
 
-- 设置窗口打开后会进入设备感知的 **鼠标与配置（Mouse & Profiles）** 页。
-- 系统托盘出现一个图标（Windows / Linux 在时钟旁，macOS 在菜单栏）。
-- 关闭窗口不会退出程序，Mouser 会继续在托盘运行。要完全退出，请右键托盘图标 → **Quit Mouser**。
-- Mouser 会记住语言和启动行为，下次启动自动恢复。
+无需安装：解压后打开 Mouser 即可。
 
-### 首次运行注意事项
+> [!TIP]
+> **不确定 Mac 是哪种芯片？** 打开苹果菜单 → **关于本机**。显示“芯片：Apple M…”就选 Apple Silicon，显示“处理器：Intel”就选 Intel。
 
-- **Windows SmartScreen** 首次可能弹警告：点击 **More info** → **Run anyway**。
-- **必须退出 Logitech Options+**。两者都会争夺 HID++ 访问权，请先退出 Options+ 再启动 Mouser。
-- **macOS** 会请求 **辅助功能（Accessibility）** 权限，以便事件流（CGEventTap）能拦截鼠标事件。完整步骤请见 [readme_mac_osx.md](readme_mac_osx.md)。
-- **Linux** 需要读取 `/dev/hidraw*`、`/dev/input/event*` 以及写入 `/dev/uinput`。解压后请运行一次随包附带的辅助脚本：
-  ```bash
-  cd /path/to/extracted/Mouser
-  ./install-linux-permissions.sh
-  ```
-  之后重新插拔鼠标并重启 Mouser。
-- 配置文件自动保存到：
-  - `%APPDATA%\Mouser\config.json`（Windows）
-  - `~/Library/Application Support/Mouser/config.json`（macOS）
-  - `~/.config/Mouser/config.json`（Linux）
-- 日志按 5 × 5 MB 自动滚动，保存于 `%APPDATA%\Mouser\logs`、`~/Library/Logs/Mouser` 或 `$XDG_STATE_HOME/Mouser/logs`。
-
----
-
-## 截图
-
-| 鼠标与配置 | 指针与滚动 |
+| | 系统要求 |
 |---|---|
-| <img src="images/Screenshot_mouse.png" alt="Mouser — Mouse & Profiles page" /> | <img src="images/Screenshot_settings.png" alt="Mouser — Point & Scroll settings" /> |
+| **Windows** | Windows 10 或 11 |
+| **Mac** | macOS 14 (Sonoma) 或更高版本 |
+| **Linux** | glibc 2.43 或更高版本的较新发行版，例如 Ubuntu 26.04。较旧的发行版请[从源码运行](#从源码运行)。 |
 
----
+更新说明和旧版本见 [Releases 页面](https://github.com/TomBadash/Mouser/releases)。
 
-## 功能特性
+## 开始使用
 
-### 按键重映射
+**1. 退出 Logitech Options+。** 两个程序会争抢鼠标的控制权，同一时间只能运行一个。
 
-- **重映射任意可编程按键** — 中键、手势键、后退、前进、模式切换（Mode Shift）、DPI 切换（MX Vertical）以及水平滚轮。
-- **鼠标按键互映** — 任意按键都可绑定为左键 / 右键 / 中键 / 后退 / 前进。
-- **按应用 Profile** — 切换前台应用时（如 Chrome → VS Code）自动切换映射。
-- **自定义快捷键** — 在 UI 中直接录制任意组合键（例如 `Ctrl+Shift+P`）。
-- **40+ 内置动作** — 导航、浏览器、编辑、媒体、滚动模式、DPI 等动作，会按平台自适配标签。
+**2. 打开 Mouser。** 第一次打开时，系统可能需要你确认：
 
-### 设备控制
+<details>
+<summary><b>Windows</b>：“Windows 已保护你的电脑”</summary>
 
-- **DPI / 指针速度** — 滑块从 200 到设备上限（MX Master 为 8000），含快速预设；并提供可绑定到按键的 `Cycle DPI Presets` 动作。
-- **Smart Shift** — 切换罗技“棘轮 ↔ 自由滚动”模式（HID++ `0x2111`），支持灵敏度阈值和可绑定的 `Toggle SmartShift` 动作。
-- **滚动模式切换** — 将按键绑定为滚动模式切换，无需打开 UI 即可切换；默认绑定到 mode shift 按键。
-- **滚动方向反转** — 垂直 / 水平方向可独立反转。
-- **手势键 + 方向滑动** — 轻点为一个动作，上 / 下 / 左 / 右四个方向滑动各自绑定不同动作。
+<br />
 
-### 跨平台
+1. 右键点击 zip 文件，选择**全部解压缩**，然后打开解压出的文件夹。
+2. 双击 `Mouser.exe`。
+3. 如果出现蓝色的 SmartScreen 窗口，点击**更多信息**，再点击**仍要运行**。出现这个窗口是因为 Mouser 没有代码签名。
 
-- **Windows、macOS、Linux** — 各平台原生 hook（`WH_MOUSE_LL`、`CGEventTap`、`evdev` + `uinput`）。
-- **macOS Intel 与 Apple Silicon 原生构建** — 分别提供 `Mouser-macOS-intel.zip` 与 `Mouser-macOS.zip`；菜单栏 App 以 `LSUIElement` 方式运行（不在 Dock 中显示）。
-- **可调窗口大小** — 主窗口默认 1060 × 700，最小 920 × 620；鼠标示意图与控件会随窗口尺寸自适应排布。
-- **开机自启** — Windows 注册表 / macOS 用户级 LaunchAgent，并提供独立的 **启动时最小化（Start minimized）** 选项，可直接启动到托盘。
-- **单实例守护** — 重复启动会将已运行的窗口置前，而不会创建第二个实例。
+</details>
 
-### 智能连接
+<details>
+<summary><b>Mac</b>：无法打开 Mouser，以及辅助功能权限</summary>
 
-- **蓝牙与 Logi Bolt** — 三个平台都支持两种连接方式；UI 实时显示当前连接类型（仅在确认接收器 PID 时才显示 `Logi Bolt`）。
-- **自动重连** — Mouser 监听断电 / 上电循环，无需重启即可重新绑定 HID++ 与系统鼠标 hook；每次重连（包括从睡眠唤醒）都会回放 SmartShift 设置。
-- **实时连接状态** — UI 显示 Connected / Not Connected 徽标、设备型号和当前布局。
-- **设备感知 UI** — MX Master 与 MX Anywhere 系列提供带可点击热区的交互示意图；其他型号使用通用回退卡片，并支持实验性的布局覆盖选择器。
+<br />
 
-### 多语言 UI
+1. 解压后把 `Mouser.app` 移到**应用程序**文件夹。
+2. 打开它。如果被 macOS 拦截，进入**系统设置 → 隐私与安全性**，向下滚动并点击**仍要打开**。被拦截是因为 Mouser 没有经过 Apple 公证。
+3. 在**系统设置 → 隐私与安全性 → 辅助功能**中允许 Mouser。没有这项权限，macOS 不允许 Mouser 更改按键功能。
 
-- **English / 简体中文 / 繁體中文** — 在应用内即时切换，无需重启。
-- 语言偏好会保存到 `config.json`，下次启动自动恢复。
-- 已覆盖：导航、鼠标页、设置页、对话框、托盘 / 菜单栏、权限提示等所有主要界面。
+如果更新 Mouser 后按键失效，请在辅助功能列表中移除 Mouser，再重新添加。更多细节见 [Mac 指南（英文）](readme_mac_osx.md)。
 
-### 隐私优先
+</details>
 
-- **完全本地** — 配置为纯 JSON 文件，所有处理都在本机完成。
-- **托盘 / 菜单栏** — 安静地后台运行。
-- **零遥测、零云端、无需账号。**
+<details>
+<summary><b>Linux</b>：运行一条命令，允许访问鼠标</summary>
 
----
+<br />
 
-## 设备支持范围
+在解压出的文件夹中运行一次：
 
-| 系列 / 型号 | 识别 + HID++ 探测 | UI 支持 |
-|---|---|---|
-| MX Master 4 / 3S / 3 / 2S / MX Master | 是 | 专用的逐型号交互布局 |
-| MX Anywhere 3S / 3 / 2S | 是 | 专用的逐型号交互布局 |
-| MX Vertical | 是 | 通用回退卡片（含 DPI 切换按键支持） |
-| 其他罗技 HID++ 鼠标 | 按 PID / 名称尽力识别 | 通用回退卡片 |
+```bash
+./install-linux-permissions.sh
+```
 
-> MX Master 与 MX Anywhere 系列拥有专用的可视化覆盖层。其他设备同样可被识别、显示型号名，并可启用实验性布局覆盖；但在专用覆盖层加入前，按键热区位置可能不够精确。要为你的设备添加支持，请见 [CONTRIBUTING_DEVICES.md](CONTRIBUTING_DEVICES.md)。
+重新连接鼠标，然后用 `./Mouser` 启动。不需要以 root 身份运行。
 
----
+</details>
 
-## 默认映射
+**3. 找到 Mouser 图标。** Mouser 在后台启动，不会弹出窗口。点击时钟旁边（Windows 上可能藏在 **^** 箭头后面）或 Mac 菜单栏中的图标，如果出现菜单，选择**打开设置**。再次打开 Mouser 也会显示窗口。
 
-| 按键 | 默认动作 |
+**4. 点击鼠标图片上的圆点，选择一个动作。** 立即生效，无需保存。
+
+> [!NOTE]
+> 关闭窗口后 Mouser 仍在运行，按键继续有效。要完全退出，右键点击图标并选择**退出 Mouser**。要随电脑启动，打开**通用 → 启动 → 开机自启动**。
+
+## 功能
+
+| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | |
 |---|---|
-| 后退（XButton1） | Alt + Tab（切换窗口） |
-| 前进（XButton2） | Alt + Tab（切换窗口） |
-| 中键 | 透传（Pass-through） |
-| 手势键 | 透传 |
-| 手势滑动（上 / 下 / 左 / 右） | 透传 |
-| 模式切换（Mode shift，滚轮按压） | 切换滚动模式（棘轮 / 自由滚动） |
-| 水平滚动左 | 浏览器后退 |
-| 水平滚动右 | 浏览器前进 |
-| DPI 切换（MX Vertical） | 透传 |
+| 🖱️ **更改按键** | 为中键、后退、前进、手势、滚动模式按键和侧滚轮指定新功能。 |
+| 🪟 **按应用切换** | 后退键可以在 Chrome 中关闭标签页，在 VS Code 中复制。切换应用时，Mouser 自动切换。 |
+| 👆 **手势** | 按住按键并向上、下、左、右移动鼠标，可触发另外四个动作。几乎所有按键都支持。 |
+| ⌨️ **自定义快捷键** | 按一次组合键即可录制，然后指定给按键。 |
+| 🎯 **指针速度** | 用滑块设置 DPI，或用一个按键循环切换预设。 |
+| 🌀 **滚动** | 在逐格滚动和自由滚动之间切换，由智能切换 (SmartShift) 自动选择，或反转方向。 |
+| 📸 **截图** | 截取区域或全屏，保存到剪贴板或文件。 |
+| 🔋 **电量** | 查看电量，并在 20% 和 5% 时收到提醒。 |
+| 🌗 **外观与语言** | 浅色和深色主题。支持英文、简体中文和繁体中文。 |
 
----
+<details>
+<summary><b>可以指定给按键的全部动作</b></summary>
 
-## 可用动作
+<br />
 
-动作标签会随平台自适配。Windows 提供 `Win+D` 与 `Task View`；macOS 提供 `Mission Control`、`Show Desktop`、`App Exposé`、`Launchpad`；Linux 回退到对应桌面环境的等价动作。
-
-| 类别 | 动作 |
+| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;类别&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | 动作 |
 |---|---|
-| **Navigation（导航）** | Alt+Tab、Alt+Shift+Tab、Show Desktop、Previous Desktop、Next Desktop、Task View（Windows）、Mission Control / App Exposé / Launchpad（macOS）、Page Up / Page Down / Home / End |
-| **Browser（浏览器）** | Back、Forward、Close Tab（Ctrl+W）、New Tab（Ctrl+T）、Next Tab（Ctrl+Tab）、Previous Tab（Ctrl+Shift+Tab） |
-| **Editing（编辑）** | Copy、Paste、Cut、Undo、Select All、Save、Find |
-| **Media（媒体）** | Volume Up、Volume Down、Volume Mute、Play / Pause、Next Track、Previous Track |
-| **Scroll（滚动）** | Switch Scroll Mode（棘轮 / 自由滚动）、Toggle SmartShift、Cycle DPI Presets |
-| **Mouse（鼠标）** | Left Click、Right Click、Middle Click、Back（鼠标按键 4）、Forward（鼠标按键 5） |
-| **Custom（自定义）** | 用户定义的快捷键组合（在 UI 中录制） |
-| **Other（其他）** | Do Nothing（透传） |
+| **窗口与桌面** | 切换窗口、显示桌面、上一个或下一个桌面、任务视图 (Windows)、活动概览 (Linux)、调度中心、App Exposé、启动台和循环切换桌面 (Mac) |
+| **浏览器** | 后退、前进、新建标签页、关闭标签页、下一个或上一个标签页（Windows 和 Mac） |
+| **编辑** | 复制、粘贴、剪切、撤销、全选、保存、查找 |
+| **媒体** | 音量加、音量减、静音、播放 / 暂停、下一首或上一首 |
+| **导航** | Page Up、Page Down、Home、End、放大、缩小 |
+| **鼠标** | 左键、右键、中键、后退或前进 |
+| **滚动与指针** | 切换滚动模式、开关 SmartShift、循环切换 DPI 预设 |
+| **截图** | 区域或全屏，保存到剪贴板或文件 |
+| **其他** | 自定义快捷键、手势滑动、动作环，或保持原样 |
 
----
+</details>
 
-## 从源码构建
+<details>
+<summary><b>更改之前，各按键的默认功能</b></summary>
 
-只有在你想参与开发或运行开发版时才需要从源码构建。普通用户请直接下载 release zip — 见 [下载与运行](#下载与运行)。
+<br />
 
-### 共同前置条件
+| 按键 | 默认 |
+|---|---|
+| 后退 / 前进 | 照常后退 / 前进 |
+| 中键 | 照常中键点击 |
+| 侧滚轮 | 照常横向滚动 |
+| 手势键 | 任务视图 (Windows)、活动概览 (Linux)、App Exposé (Mac) |
+| 滚轮后方的按键 | 在逐格滚动和自由滚动之间切换 |
+| 动作环面板 (MX Master 4) | 打开动作环 |
+| DPI 键 (MX Vertical) | 保持原样 |
 
-- **Windows 10/11**、**macOS 12+（Monterey）** 或 **Linux**（X11；KDE Wayland 用于应用检测）
-- **Python 3.10+**（已在 3.14 上测试）
-- 一只支持的罗技 HID++ 鼠标（蓝牙或 USB 接收器）
-- **必须退出 Logitech Options+** — 它会与 HID++ 访问冲突
-- 已安装 `git` 与可用的构建工具链
+</details>
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/general-dark.webp" />
+  <img src="docs/images/general-light.webp" width="405" alt="通用设置：指针速度、SmartShift、滚动力度和外观" />
+</picture>
+<img src="docs/images/actions-ring.webp" width="405" alt="动作环：包含四个动作的圆形菜单" />
+
+**通用设置，以及动作环：指针周围的快捷菜单**
+
+</div>
+
+## 支持的鼠标
+
+| 鼠标 | 支持情况 |
+|---|---|
+| **MX Master 4** | ✅ 完整，包括动作环和触觉反馈（实验性） |
+| **MX Master 3S、3、2S 和初代** | ✅ 完整 |
+| **MX Anywhere 3S、3、2S 和 2** | ✅ 完整 |
+| **MX Vertical** | ✅ 完整，包括 DPI 键 |
+| **M720 Triathlon** | ✅ 完整（DPI 固定为 1000） |
+| **M585 / M590** | ✅ 完整，包括滚轮左右倾斜 |
+| **Signature M650** | 🟡 中键、后退和前进。暂无鼠标图片。 |
+| **G502 系列** | 🟡 中键、后退、前进、滚轮倾斜和 DPI。暂无鼠标图片。 |
+| **其他罗技鼠标** | 🔎 通常可以识别，支持基本按键 |
+
+“完整”表示 Mouser 会显示你的鼠标图片，并且可以点击设置它支持的每个按键。
+
+**没有你的鼠标，或者显示不对？** 不写代码也能帮忙：在 Mouser 中点击鼠标下方的 **Copy device info**，把内容粘贴到[设备请求](https://github.com/TomBadash/Mouser/issues/new?template=device_request.yml)中。
+
+## 隐私
+
+Mouser 读取你的鼠标，并把设置保存在电脑上的一个文件里。没有账号，没有统计，没有广告。它只在向 GitHub 查询是否有新版本时联网，你可以在**通用 → 检查更新**中关闭。它不会自行安装更新。
+
+## 帮助
+
+<details>
+<summary><b>打开 Mouser 后没有任何反应</b></summary>
+
+<br />
+
+它很可能已经在运行。请在时钟旁边或 Mac 菜单栏中找到它的图标，或再次打开 Mouser 来显示窗口。如果希望每次都打开窗口，请关闭**通用 → 启动 → 启动时最小化**。
+
+在 Linux 上，请从终端启动以查看错误。`GLIBC_2.43 not found` 表示你的发行版太旧，无法运行下载版，请改为[从源码运行](#从源码运行)。
+
+</details>
+
+<details>
+<summary><b>显示“未连接”</b></summary>
+
+<br />
+
+1. 确认 Logitech Options+ 已完全关闭，包括后台进程。
+2. 关闭鼠标电源再打开。
+3. 在 Linux 上，确认已运行 `install-linux-permissions.sh` 并重新连接鼠标。
+
+Mouser 不能把新鼠标与 Logi Bolt 接收器配对。请先用 [Logi Web Connect](https://logiwebconnect.com/) 配对，再打开 Mouser。
+
+</details>
+
+<details>
+<summary><b>鼠标已连接，但按键没有变化</b></summary>
+
+<br />
+
+- **Mac：** 检查[开始使用](#开始使用)中的辅助功能权限。
+- **Windows：** 以管理员身份运行的程序不会响应 Mouser，除非 Mouser 也以管理员身份运行。部分游戏也不响应。
+- 右键点击 Mouser 图标。如果菜单中显示**启用按键重映射**，请点击它。
+
+</details>
+
+<details>
+<summary><b>Linux 上应用配置不会自动切换</b></summary>
+
+<br />
+
+X11 请安装 `xdotool`，KDE Wayland 请安装 `kdotool`。GNOME 和其他 Wayland 桌面暂不支持，会一直使用默认配置。
+
+</details>
+
+<details>
+<summary><b>杀毒软件提示 Mouser 有风险</b></summary>
+
+<br />
+
+已有用户[反馈过](https://github.com/TomBadash/Mouser/issues/296)。Mouser 没有签名，又会监听鼠标按键，有些安全软件会因此报警。请只从本页面下载；如果不放心，可以阅读代码或自行构建。如果是工作电脑，请先询问 IT 部门。
+
+</details>
+
+<details>
+<summary><b>设置和日志在哪里？</b></summary>
+
+<br />
+
+**Windows**
+- 设置：`%APPDATA%\Mouser\config.json`
+- 日志：`%APPDATA%\Mouser\logs`
+
+**Mac**
+- 设置：`~/Library/Application Support/Mouser/config.json`
+- 日志：`~/Library/Logs/Mouser`
+
+**Linux**
+- 设置：`~/.config/Mouser/config.json`
+- 日志：`~/.local/state/Mouser/logs`
+
+要把设置迁移到另一台电脑，复制 `config.json` 即可。
+
+</details>
+
+<details>
+<summary><b>目前的限制</b></summary>
+
+<br />
+
+- 同一台电脑上的多只罗技鼠标共用一套按键设置。
+- 在 Windows 的部分游戏中，反转滚动可能不正常。
+- 以后的计划：更多鼠标图片、每只鼠标独立设置、设置的导出和导入、更广泛的 Wayland 支持，以及插件。
+
+</details>
+
+还没解决？[报告问题](https://github.com/TomBadash/Mouser/issues/new?template=bug_report.yml)、[提出功能建议](https://github.com/TomBadash/Mouser/issues/new?template=feature_request.yml)，或到 [Discussions](https://github.com/TomBadash/Mouser/discussions) 提问。发现安全问题请按照[安全政策](.github/SECURITY.md)报告。
+
+## 参与贡献
+
+写不写代码都能帮上忙：
+
+- ⭐ **给项目点星**，让更多人看到它。
+- 🖱️ **测试你的鼠标**，并[提交设备信息](CONTRIBUTING_DEVICES.md)。
+- 🌍 **改进翻译**，或指出不通顺的文字。
+- 🛠️ **提交 Pull Request。** [开发指南](DEVELOPMENT.md)介绍了 Mouser 的工作原理和测试方法。
+- ❤️ 如果 Mouser 帮你节省了时间，欢迎[赞助](https://github.com/sponsors/TomBadash)。
+
+### 从源码运行
+
+需要 Python 3.10 或更高版本，以及 `git`。
 
 ```bash
 git clone https://github.com/TomBadash/Mouser.git
 cd Mouser
 python -m venv .venv
-```
-
-<details>
-<summary><strong>Windows</strong></summary>
-
-```powershell
-.\.venv\Scripts\activate
-pip install -r requirements.txt
-
-# 直接从源码运行
-python main_qml.py
-
-# 或直接启动到托盘
-python main_qml.py --start-hidden
-
-# 构建便携版 zip
-build.bat                # 标准构建
-build.bat --clean        # 强制清理后重建
-```
-
-`build.bat` 会自动安装依赖、校验 `hidapi` 是否可导入，再用 PyInstaller 打包。输出位于 `dist\Mouser\`，将整个目录打包 zip 即可分发。
-
-如需源码版无控制台窗口启动，可以创建一个使用 `pythonw.exe` 的快捷方式，详见 [DEVELOPMENT.md](DEVELOPMENT.md#desktop-shortcut-windows)。
-
-</details>
-
-<details>
-<summary><strong>macOS</strong></summary>
-
-```bash
 source .venv/bin/activate
 pip install -r requirements.txt
-
-# 直接从源码运行
 python main_qml.py
-python main_qml.py --start-hidden     # 直接启动到菜单栏
-
-# 构建原生菜单栏 App Bundle
-pip install pyinstaller
-./build_macos_app.sh
 ```
 
-输出为 `dist/Mouser.app`。脚本优先使用 `images/AppIcon.icns`；若不存在，则从 `images/logo_icon.png` 生成 `.icns`。签名方式取决于是否设置了 `MOUSER_SIGN_IDENTITY`：
-
-- **未设置（默认）**：使用 `codesign --sign -` 进行 ad-hoc 签名，适合一次性本地构建，但每次重建都可能改变 bundle 的代码身份，因此 macOS 可能要求重新授予辅助功能权限。
-- **设置为代码签名身份**（可用 `security find-identity -v -p codesigning` 查看，推荐使用 SHA-1 形式）：会使用 hardened runtime 选项签名每个嵌套 `.dylib` / `.so` / `.framework`，然后用 `build_resources/Mouser.entitlements` 中的 hardened-runtime 例外权限签名外层 app。这是面向本地重复构建的开发者签名路径；稳定的 macOS 权限行为依赖相同源码、解析出的 Python 解释器、依赖版本、目标架构、签名身份、entitlements 和 timestamp 策略。
-- 这**不是** notarized 发布签名流程。公开 macOS release zip 仍保持 ad-hoc 签名，直到未来单独加入 Developer ID 签名、安全 timestamp、notarization、stapling 和 Gatekeeper 校验流程。
-- 构建时使用与目标架构一致的 Python：`arm64` Python 产出 Apple Silicon Bundle，`x86_64` Python 产出 Intel Bundle。可设置 `PYINSTALLER_TARGET_ARCH=arm64|x86_64|universal2` 来覆盖。
-- 推送 tag 后，Release CI 会自动同时发布 `Mouser-macOS.zip`（Apple Silicon）与 `Mouser-macOS-intel.zip`（Intel）。
-- 需要授予辅助功能（Accessibility）权限。完整步骤与平台差异请见 [readme_mac_osx.md](readme_mac_osx.md)。
-
-</details>
+在 Windows 上，请用 `.\.venv\Scripts\activate` 代替 `source` 那一行。在 Linux 上，还需运行一次 `./packaging/linux/install-linux-permissions.sh` 并重新连接鼠标。
 
 <details>
-<summary><strong>Linux</strong></summary>
+<summary><b>构建应用</b></summary>
 
-```bash
-source .venv/bin/activate
-pip install -r requirements.txt
+<br />
 
-# 直接从源码运行
-python main_qml.py
+- **Windows：** 运行 `build.bat`，应用生成在 `dist\Mouser\`。
+- **Mac：** 运行 `./build_macos_app.sh`，生成 `dist/Mouser.app`。
+- **Linux：** 安装 `libhidapi-dev`，然后运行 `pyinstaller Mouser-linux.spec --noconfirm`，应用生成在 `dist/Mouser/`。
 
-# 安装设备权限（仅需运行一次，之后重新插拔鼠标）
-./packaging/linux/install-linux-permissions.sh
-
-# 构建便携版
-sudo apt-get install libhidapi-dev
-pip install pyinstaller
-pyinstaller Mouser-linux.spec --noconfirm
-```
-
-辅助脚本会安装 `69-mouser-logitech.rules`、重新加载 `udev`，并尝试 `modprobe uinput`。运行成功后，请重新插拔鼠标，完全退出 Mouser，然后以普通用户方式启动 — 无需 `sudo`。在不支持 logind / `uaccess` 的发行版上，将用户加入 `input` 组是兜底方案。
-
-`xdotool` 用于 X11 的按应用 Profile 切换；`kdotool` 提供 KDE Wayland 支持。其他 Wayland 桌面环境会回退到默认 Profile。
+签名、目标架构和命令行选项见[开发指南](DEVELOPMENT.md#build-internals)。
 
 </details>
-
-> **自动化发布：** 推送 `v*` 标签会触发 [`.github/workflows/release.yml`](.github/workflows/release.yml)，CI 会构建 Windows、macOS（Apple Silicon + Intel）、Linux 产物，并上传到对应的 GitHub Release。
-
-项目结构、架构图、HID++ 手势检测、引擎与重连流程、调试用 CLI 选项（`--hid-backend=iokit|hidapi|auto`）、运行测试套件等开发者文档，请见 [DEVELOPMENT.md](DEVELOPMENT.md)（英文）。要新增设备支持，请见 [CONTRIBUTING_DEVICES.md](CONTRIBUTING_DEVICES.md)。
-
----
-
-## 已知限制
-
-- **Logi Bolt 首次配对** — Mouser 不提供鼠标与接收器的配对功能。如果 MX Master 3S 尚未与 Logi Bolt 接收器配对，请先使用 [Logi Web Connect](https://logiwebconnect.com/) 完成配对，再使用 Mouser 配置鼠标。已配对的设备无需重新配对。
-- **每设备映射尚未完全分离** — 布局覆盖按设备保存，但 Profile 中的按键映射仍是全局共享的。
-- **与 Logitech Options+ 冲突** — 两者会争夺 HID++ 访问权，运行 Mouser 前请先退出 Options+。
-- **滚动反转** 在 Windows 上使用合并后的事件注入，避免 LL hook 死锁；在主流应用中表现稳定，但在某些游戏或低级驱动中可能不正常。
-- **不需要管理员权限** — 但被注入的按键事件可能无法到达提权窗口或某些游戏；如有需要可以以提权方式运行 Mouser。
-- **Linux 应用检测有限** — X11 通过 `xdotool` 工作，KDE Wayland 通过 `kdotool` 工作；GNOME / 其他 Wayland 桌面环境仍回退到默认 Profile。
-- **Linux 设备权限** — Mouser 需要访问 `/dev/hidraw*`、`/dev/input/event*` 与 `/dev/uinput`。请使用 [`install-linux-permissions.sh`](packaging/linux/install-linux-permissions.sh) 脚本配置一次，而不是长期以 root 运行。
-
----
-
-## 路线图
-
-- [ ] **更多设备的专用覆盖层** — 为 MX Vertical 及其他罗技系列添加真实热区图与示意图素材
-- [ ] **真正的每设备配置** — 当一台机器接入多只罗技鼠标时，干净地分离各自的映射
-- [ ] **动态按键清单** — 基于发现的 `REPROG_CONTROLS_V4` 控件构建按键列表，而不是依赖当前的固定按键集合
-- [ ] **更好的滚动反转** — 探索驱动级或拦截驱动方案
-- [ ] **手势滑动调优** — 提升滑动可靠性，并改进各设备的默认值
-- [ ] **按应用 Profile 自动创建** — 检测新应用并提示创建 Profile
-- [ ] **配置导入 / 导出** — 在多台机器间共享配置
-- [ ] **托盘图标徽标** — 在托盘 tooltip 中显示当前 Profile 名
-- [ ] **更广的 Wayland 支持** — 把应用检测扩展到 X11 / KDE 之外，并在更多发行版上验证
-- [ ] **插件系统** — 允许第三方动作提供者
-
----
-
-## 贡献指南
-
-非常欢迎贡献。
-
-- **代码、修复、新功能：** Fork → 分支 → PR。开发环境、架构概览、调试选项与测试说明请见 [DEVELOPMENT.md](DEVELOPMENT.md)（英文）。
-- **新增罗技鼠标支持：** 按 [CONTRIBUTING_DEVICES.md](CONTRIBUTING_DEVICES.md) 中的 discovery dump 流程操作即可，哪怕只提交一份 dump 也很有帮助。
-- **目前需要帮助的方向：**
-  - 在更多罗技 HID++ 设备上测试
-  - 改进滚动反转
-  - 更广的 Linux / Wayland 验证
-  - UI / UX 打磨、无障碍、翻译
-
-## 支持本项目
-
-如果 Mouser 让你避开了 Logitech Options+，欢迎赞助开发：
-
-<p align="center">
-  <a href="https://github.com/sponsors/TomBadash">
-    <img src="https://img.shields.io/badge/Sponsor-❤️-ea4aaa?style=for-the-badge&logo=githubsponsors" alt="Sponsor" />
-  </a>
-</p>
-
-每一份支持都帮助项目持续推进 — 谢谢。
-
----
 
 ## 致谢
 
-- **[@andrew-sz](https://github.com/andrew-sz)** — macOS 移植：CGEventTap 鼠标 hook、Quartz 按键模拟、NSWorkspace 应用检测以及 NSEvent 媒体键支持。
-- **[@thisislvca](https://github.com/thisislvca)** — 项目重大扩展：包括 macOS 兼容性改进、多设备支持、新 UI 功能，以及对 Issue 的积极分类与跟进。
-- **[@awkure](https://github.com/awkure)** — 跨平台开机自启（Windows 注册表 + macOS LaunchAgent）、单实例守护、启动时最小化选项、MX Master 4 识别。
-- **[@hieshima](https://github.com/hieshima)** — Linux 支持（evdev + HID++ + uinput）、mode shift 按键映射、Smart Shift 开关、自定义快捷键支持、Linux 连接状态稳定化，以及 macOS CGEventTap 可靠性修复（超时自动重启、触摸板滚动过滤）。
-- **[@pavelzaichyk](https://github.com/pavelzaichyk)** — Next Tab / Previous Tab 浏览器动作、持久滚动日志、Smart Shift 增强支持（HID++ `0x2111`，含灵敏度控制与滚动模式同步）。
-- **[@nellwhoami](https://github.com/nellwhoami)** — 多语言 UI 系统（English、简体中文、繁體中文）以及 Page Up / Page Down / Home / End 导航动作。
-- **[@guilamu](https://github.com/guilamu)** — 鼠标按键互映（左 / 右 / 中 / 后退 / 前进）以及 HID++ 稳定性修复（按键卡住自动释放、连续超时后自动重连、Windows hook 异步分发队列）。
-- **[@vcanuel](https://github.com/vcanuel)** — macOS 上通过 `hidapi` 回退路径支持 Logi Bolt 接收器。
-- **[@farfromrefug](https://github.com/farfromrefug)** — 缩小 macOS Bundle 体积（Qt Quick Controls 精简、QtDBus、Qt 资源过滤）。
-- **[@MysticalMike60t](https://github.com/MysticalMike60t)** — README 结构思路（按 OS 折叠的构建小节）。
+Mouser 由所有[贡献者](https://github.com/TomBadash/Mouser/graphs/contributors)共同打造。谢谢你们。
 
----
+<details>
+<summary><b>贡献者名单</b></summary>
+
+<br />
+
+- **[@andrew-sz](https://github.com/andrew-sz)**：macOS 移植：CGEventTap 鼠标 hook、Quartz 按键模拟、NSWorkspace 应用检测以及 NSEvent 媒体键支持。
+- **[@thisislvca](https://github.com/thisislvca)**：项目重大扩展：包括 macOS 兼容性改进、多设备支持、新 UI 功能，以及对 Issue 的积极分类与跟进。
+- **[@awkure](https://github.com/awkure)**：跨平台开机自启（Windows 注册表 + macOS LaunchAgent）、单实例守护、启动时最小化选项、MX Master 4 识别。
+- **[@hieshima](https://github.com/hieshima)**：Linux 支持（evdev + HID++ + uinput）、mode shift 按键映射、Smart Shift 开关、自定义快捷键支持、Linux 连接状态稳定化，以及 macOS CGEventTap 可靠性修复（超时自动重启、触摸板滚动过滤）。
+- **[@pavelzaichyk](https://github.com/pavelzaichyk)**：Next Tab / Previous Tab 浏览器动作、持久滚动日志、Smart Shift 增强支持（HID++ `0x2111`，含灵敏度控制与滚动模式同步）。
+- **[@nellwhoami](https://github.com/nellwhoami)**：多语言 UI 系统（English、简体中文、繁體中文）以及 Page Up / Page Down / Home / End 导航动作。
+- **[@guilamu](https://github.com/guilamu)**：鼠标按键互映（左 / 右 / 中 / 后退 / 前进）以及 HID++ 稳定性修复（按键卡住自动释放、连续超时后自动重连、Windows hook 异步分发队列）。
+- **[@vcanuel](https://github.com/vcanuel)**：macOS 上通过 `hidapi` 回退路径支持 Logi Bolt 接收器。
+- **[@farfromrefug](https://github.com/farfromrefug)**：缩小 macOS Bundle 体积（Qt Quick Controls 精简、QtDBus、Qt 资源过滤）。
+- **[@MysticalMike60t](https://github.com/MysticalMike60t)**：README 结构思路（按 OS 折叠的构建小节）。
+
+其他贡献者及其详细贡献见[英文版名单](README.md#thanks)。
+
+</details>
 
 ## 许可证
 
-本项目使用 [MIT 协议](LICENSE)。
-
-**Mouser** 与罗技（Logitech）无隶属关系亦未获其背书。“Logitech”“MX Master”“Options+” 为 Logitech International S.A. 的商标。
+[MIT](LICENSE)。Mouser 是独立项目，与罗技没有隶属关系，也未获其认可。“Logitech”“MX Master”和“Options+”是 Logitech International S.A. 的商标。
