@@ -1289,7 +1289,7 @@ Item {
                         height: 62
                         radius: 10
                         color: scrollPage.theme.bgSubtle
-                        visible: backend.isMacOS
+                        visible: backend.isMacOS || backend.isWindows
 
                         RowLayout {
                             anchors {
