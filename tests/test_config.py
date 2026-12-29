@@ -85,6 +85,35 @@ class ConfigMigrationTests(unittest.TestCase):
             "switch_scroll_mode",
         )
 
+    def test_migrate_v10_renames_craft_keys_to_kbd_and_preserves_action(self):
+        cfg = {
+            "version": 10,
+            "profiles": {
+                "default": {
+                    "apps": [],
+                    "mappings": {
+                        "craft_volume_up": "zoom_in",
+                        "craft_mute": "none",
+                        "crown_tap": "play_pause",
+                    },
+                }
+            },
+            "settings": {},
+        }
+
+        migrated = config._migrate(cfg)
+        mappings = migrated["profiles"]["default"]["mappings"]
+
+        self.assertEqual(migrated["version"], config.DEFAULT_CONFIG["version"])
+        # craft_* keys renamed to kbd_* with their action preserved.
+        self.assertNotIn("craft_volume_up", mappings)
+        self.assertEqual(mappings["kbd_volume_up"], "zoom_in")
+        self.assertEqual(mappings["kbd_mute"], "none")
+        # Crown buttons are untouched by the rename.
+        self.assertEqual(mappings["crown_tap"], "play_pause")
+        # The full kbd_* default set is present after migration.
+        self.assertIn("kbd_brightness_down", mappings)
+
     def test_migrate_updates_media_player_profile_apps(self):
         cfg = {
             "version": 3,
@@ -1043,6 +1072,82 @@ class AppCatalogTests(unittest.TestCase):
         self.assertEqual(resolved["label"], "Firefox")
         self.assertEqual(resolved["path"], "/opt/firefox/firefox")
         self.assertIn("/usr/lib64/firefox/firefox", resolved["aliases"])
+
+
+class PerProfileCrownSmoothTests(unittest.TestCase):
+    def _cfg(self):
+        return {
+            "version": 13,
+            "active_profile": "default",
+            "profiles": {
+                "default": {"label": "Default", "apps": [], "mappings": {}},
+                "game": {"label": "Game", "apps": ["game.exe"], "mappings": {}},
+            },
+            "settings": {"crown_smooth": False},
+        }
+
+    def test_profile_inherits_global_when_unset(self):
+        cfg = self._cfg()
+        cfg["settings"]["crown_smooth"] = True
+        self.assertTrue(config.get_profile_crown_smooth(cfg, "game"))
+
+    def test_profile_value_overrides_global(self):
+        cfg = self._cfg()
+        cfg["settings"]["crown_smooth"] = True
+        cfg["profiles"]["game"]["crown_smooth"] = False
+        self.assertFalse(config.get_profile_crown_smooth(cfg, "game"))
+        self.assertTrue(config.get_profile_crown_smooth(cfg, "default"))
+
+    def test_set_default_profile_updates_global_fallback(self):
+        cfg = self._cfg()
+        with patch.object(config, "save_config"):
+            config.set_profile_crown_smooth(cfg, True, "default")
+        self.assertTrue(cfg["profiles"]["default"]["crown_smooth"])
+        self.assertTrue(cfg["settings"]["crown_smooth"])
+
+    def test_set_non_default_profile_leaves_global_untouched(self):
+        cfg = self._cfg()
+        with patch.object(config, "save_config"):
+            config.set_profile_crown_smooth(cfg, True, "game")
+        self.assertTrue(cfg["profiles"]["game"]["crown_smooth"])
+        self.assertFalse(cfg["settings"]["crown_smooth"])
+
+
+class BacklightDefaultsTests(unittest.TestCase):
+    def test_migrate_adds_backlight_setting(self):
+        legacy = {"version": 10, "active_profile": "default",
+                  "profiles": {"default": {"apps": [], "mappings": {}}},
+                  "settings": {}}
+        migrated = config._migrate(legacy)
+        self.assertEqual(migrated["version"], config.DEFAULT_CONFIG["version"])
+        self.assertFalse(migrated["settings"]["backlight_follow_theme"])
+
+    def test_v11_from_a_fork_build_and_from_upstream_converge(self):
+        """Both lines shipped a v11: the fork's had keyboard support and no
+        scroll force, upstream's the reverse. Neither may lose user choices."""
+        fork = {"version": 11, "active_profile": "default",
+                "profiles": {"default": {"apps": [], "mappings": {
+                    "crown_tap": "none", "kbd_mute": "zoom_in"}}},
+                "settings": {"crown_smooth": True, "backlight_follow_theme": True}}
+        upstream = {"version": 11, "active_profile": "default",
+                    "profiles": {"default": {"apps": [], "mappings": {}}},
+                    "settings": {"scroll_force": 80}}
+
+        fork = config._migrate(fork)
+        upstream = config._migrate(upstream)
+
+        self.assertEqual(fork["version"], 12)
+        mappings = fork["profiles"]["default"]["mappings"]
+        self.assertEqual(mappings["crown_tap"], "none")
+        self.assertEqual(mappings["kbd_mute"], "zoom_in")
+        self.assertTrue(fork["settings"]["crown_smooth"])
+        self.assertTrue(fork["settings"]["backlight_follow_theme"])
+        self.assertEqual(fork["settings"]["scroll_force"], 50)
+
+        self.assertEqual(upstream["version"], 12)
+        self.assertEqual(upstream["settings"]["scroll_force"], 80)
+        self.assertEqual(
+            upstream["profiles"]["default"]["mappings"]["crown_tap"], "play_pause")
 
 
 if __name__ == "__main__":

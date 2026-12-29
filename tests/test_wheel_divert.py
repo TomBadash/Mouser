@@ -25,8 +25,8 @@ from core.hid_gesture import (
     HidGestureListener,
 )
 from core.logi_devices import resolve_device
-from core.mouse_hook_base import BaseMouseHook
-from core.mouse_hook_contract import MouseHookLike
+from core.device_hook_base import BaseDeviceHook
+from core.device_hook_contract import DeviceHookLike
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -425,34 +425,34 @@ class CatalogFlagsTests(unittest.TestCase):
 
 class BaseHookFlagTests(unittest.TestCase):
     def test_default_state(self):
-        hook = BaseMouseHook()
+        hook = BaseDeviceHook()
         self.assertFalse(hook.wheel_native_invert_active)
 
     def test_configure_wheel_multipliers_is_noop(self):
         # Native-invert mode does no scroll injection, so multipliers are
         # unused. The method is retained only for shape compatibility.
-        hook = BaseMouseHook()
+        hook = BaseDeviceHook()
         hook.configure_wheel_multipliers(8, 120)
         # No exception, no state change beyond not having the old fields.
         self.assertFalse(hasattr(hook, "_wheel_residual_v"))
 
     def test_wake_callback_forwarded_to_subscriber(self):
-        hook = BaseMouseHook()
+        hook = BaseDeviceHook()
         seen = []
         hook.set_device_wake_callback(lambda: seen.append(True))
         hook._on_hid_wake()
         self.assertEqual(seen, [True])
 
     def test_wake_callback_absent_is_harmless(self):
-        BaseMouseHook()._on_hid_wake()   # must not raise
+        BaseDeviceHook()._on_hid_wake()   # must not raise
 
     def test_listener_is_started_with_the_wake_hook(self):
         # The listener is the only thing that can observe a re-link, so the
         # hook must hand it a way back in.
-        hook = BaseMouseHook()
+        hook = BaseDeviceHook()
         listener_cls = MagicMock()
         listener_cls.return_value.start.return_value = True
-        with patch("core.mouse_hook_base.HidGestureListener", listener_cls):
+        with patch("core.device_hook_base.HidGestureListener", listener_cls):
             hook._start_hid_listener()
         self.assertEqual(
             listener_cls.call_args.kwargs["on_wake"], hook._on_hid_wake
@@ -481,7 +481,7 @@ class MacOSSuppressionTests(unittest.TestCase):
 
     def setUp(self):
         try:
-            from core import mouse_hook_macos
+            from core import device_hook_macos as mouse_hook_macos
         except Exception:
             self.skipTest("macOS hook unavailable in this environment")
         self._mouse_hook_macos = mouse_hook_macos
@@ -507,7 +507,7 @@ class MacOSSuppressionTests(unittest.TestCase):
         return _get
 
     def test_os_inversion_skipped_when_native_active(self):
-        hook = self._mouse_hook_macos.MouseHook()
+        hook = self._mouse_hook_macos.DeviceHook()
         hook._running = True
         hook._tap = MagicMock(name="tap")
         hook.invert_vscroll = True
@@ -541,7 +541,7 @@ class MacOSSuppressionTests(unittest.TestCase):
         )
 
     def test_os_inversion_reinjects_when_native_inactive(self):
-        hook = self._mouse_hook_macos.MouseHook()
+        hook = self._mouse_hook_macos.DeviceHook()
         hook._running = True
         hook._tap = MagicMock(name="tap")
         hook.invert_vscroll = True
@@ -560,7 +560,7 @@ class MacOSSuppressionTests(unittest.TestCase):
         self.assertIsNone(result)
 
     def test_horizontal_inversion_reinjects(self):
-        hook = self._mouse_hook_macos.MouseHook()
+        hook = self._mouse_hook_macos.DeviceHook()
         hook._running = True
         hook._tap = MagicMock(name="tap")
         hook.invert_hscroll = True
@@ -578,7 +578,7 @@ class MacOSSuppressionTests(unittest.TestCase):
         self.assertIsNone(result)
 
     def test_both_axes_reinjected_in_single_pass(self):
-        hook = self._mouse_hook_macos.MouseHook()
+        hook = self._mouse_hook_macos.DeviceHook()
         hook._running = True
         hook._tap = MagicMock(name="tap")
         hook.invert_vscroll = True
@@ -602,7 +602,7 @@ class MacOSSuppressionTests(unittest.TestCase):
         whole tap a pass-through, so the OS-layer fallback never reinjects --
         scroll from a trackpad / generic mouse is left untouched.
         """
-        hook = self._mouse_hook_macos.MouseHook()
+        hook = self._mouse_hook_macos.DeviceHook()
         hook._running = True
         hook._tap = MagicMock(name="tap")
         hook.invert_vscroll = True
@@ -625,7 +625,7 @@ class MacOSSuppressionTests(unittest.TestCase):
         the very next event after ``_connected_device`` flips back to a
         ``ConnectedDeviceInfo`` is the one we start inverting again.
         """
-        hook = self._mouse_hook_macos.MouseHook()
+        hook = self._mouse_hook_macos.DeviceHook()
         hook._running = True
         hook._tap = MagicMock(name="tap")
         hook.invert_vscroll = True
@@ -657,10 +657,10 @@ class MacOSSuppressionTests(unittest.TestCase):
 class ProtocolConformanceTests(unittest.TestCase):
     def test_protocol_conformance(self):
         modules = []
-        for name in ("mouse_hook_macos", "mouse_hook_windows", "mouse_hook_linux"):
+        for name in ("device_hook_macos", "device_hook_windows", "device_hook_linux"):
             try:
-                mod = __import__(f"core.{name}", fromlist=["MouseHook"])
-                modules.append(mod.MouseHook)
+                mod = __import__(f"core.{name}", fromlist=["DeviceHook"])
+                modules.append(mod.DeviceHook)
             except Exception:
                 continue
         if not modules:
@@ -671,7 +671,7 @@ class ProtocolConformanceTests(unittest.TestCase):
                 inst = cls()
             except Exception:
                 inst = cls.__new__(cls)
-                BaseMouseHook.__init__(inst)
+                BaseDeviceHook.__init__(inst)
             for attr in (
                 "wheel_native_invert_active",
                 "invert_vscroll",
@@ -758,7 +758,7 @@ def _make_native_invert_engine(*, wheel_divert="auto", invert_v=False,
         cfg["settings"]["invert_hscroll"] = invert_h
 
         with (
-            patch("core.engine.MouseHook", _FakeHook),
+            patch("core.engine.DeviceHook", _FakeHook),
             patch("core.engine.AppDetector", _FakeAppDetector),
             patch("core.engine.load_config", return_value=cfg),
         ):

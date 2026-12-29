@@ -1,8 +1,8 @@
 """Portable guard for the macOS event-tap return-value leak workaround.
 
-``tests/test_mouse_hook.py::MacOSTapReturnBoxTests`` needs a real macOS with
+``tests/test_device_hook.py::MacOSTapReturnBoxTests`` needs a real macOS with
 PyObjC and is skipped on the Linux CI runners. These tests load
-``core.mouse_hook_macos`` against stub ``objc`` / ``Quartz`` modules so the
+``core.device_hook_macos`` against stub ``objc`` / ``Quartz`` modules so the
 parts that decide whether the leak can come back run everywhere:
 
 * the tap must be registered with ``_tap_callback_entry`` -- registering
@@ -40,20 +40,20 @@ class MacOSTapReturnBoxPortableTests(unittest.TestCase):
         # so both references to it (the sys.modules entry and the attribute on
         # the ``core`` package) must be back in place afterwards. Dropping the
         # entry inside patch.dict lets patcher.stop restore it.
-        self.addCleanup(self._restore_core_attribute, vars(core).get("mouse_hook_macos"))
+        self.addCleanup(self._restore_core_attribute, vars(core).get("device_hook_macos"))
         patcher = patch.dict(sys.modules, {"objc": fake_objc, "Quartz": self.quartz})
         patcher.start()
         self.addCleanup(patcher.stop)
-        sys.modules.pop("core.mouse_hook_macos", None)
-        self.module = importlib.import_module("core.mouse_hook_macos")
-        self.hook = self.module.MouseHook()
+        sys.modules.pop("core.device_hook_macos", None)
+        self.module = importlib.import_module("core.device_hook_macos")
+        self.hook = self.module.DeviceHook()
 
     @staticmethod
     def _restore_core_attribute(original):
         if original is None:
-            vars(core).pop("mouse_hook_macos", None)
+            vars(core).pop("device_hook_macos", None)
         else:
-            core.mouse_hook_macos = original
+            core.device_hook_macos = original
 
     def test_tap_is_registered_with_the_box_returning_entry(self):
         with (

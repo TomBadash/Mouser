@@ -57,7 +57,8 @@ class BatteryPayloadTests(unittest.TestCase):
             for params in ([50, 20, 0], [0, 0, 1], [0, 0, 1], [0, 0, 3], [90, 50, 0]):
                 listener._handle_battery_notification(params)
         self.assertEqual(
-            seen, [(50, False), (UNKNOWN, True), (100, True), (90, False)]
+            seen, [(50, False, "mouse"), (UNKNOWN, True, "mouse"),
+                   (100, True, "mouse"), (90, False, "mouse")]
         )
         self.assertIn("Battery event: level unknown (charging)", out.getvalue())
 
@@ -65,7 +66,7 @@ class BatteryPayloadTests(unittest.TestCase):
 class ConnectBatteryReadTests(unittest.TestCase):
     def _run(self, results, passes):
         with (
-            patch("core.engine.MouseHook"),
+            patch("core.engine.DeviceHook"),
             patch("core.engine.AppDetector"),
             patch("core.engine.load_config", return_value=copy.deepcopy(DEFAULT_CONFIG)),
         ):
@@ -75,7 +76,7 @@ class ConnectBatteryReadTests(unittest.TestCase):
         read = Mock(side_effect=results)
         engine.hook._hid_gesture = SimpleNamespace(
             connected_device=object(), smart_shift_supported=True,
-            read_battery=read, read_smart_shift=Mock(),
+            read_all_batteries=read, read_smart_shift=Mock(),
         )
         stop = Mock()
         stop.is_set.return_value = False
@@ -85,12 +86,12 @@ class ConnectBatteryReadTests(unittest.TestCase):
         return read, seen
 
     def test_reads_exactly_once_while_window_is_hidden(self):
-        read, seen = self._run([(20, False)], passes=5)
+        read, seen = self._run([{"mouse": (20, False)}], passes=5)
         read.assert_called_once_with()
-        self.assertEqual(seen, [(20, False)])
+        self.assertEqual(seen, [({"mouse": (20, False)},)])
 
     def test_retries_failed_read_a_limited_number_of_times(self):
-        read, seen = self._run([None] * 10, passes=8)
+        read, seen = self._run([{}] * 10, passes=8)
         self.assertEqual(read.call_count, CONNECT_BATTERY_READ_ATTEMPTS)
         self.assertEqual(seen, [])
 
@@ -119,7 +120,7 @@ class BackendBatteryTests(unittest.TestCase):
     @staticmethod
     def _feed(backend, *events):
         for level, charging in events:
-            backend._handleBatteryChange(level, charging)
+            backend._handleBatteryChange({"mouse": (level, charging)})
 
     def test_reported_mx_vertical_sequence_alerts_once_per_level(self):
         backend = self._backend()
@@ -189,15 +190,33 @@ class BackendBatteryTests(unittest.TestCase):
         self._feed(backend, (50, False))
         self.assertEqual(self.save.call_args.args[0]["settings"]["language"], "zh_CN")
 
+    def test_keyboard_reading_alerts_for_the_keyboard_and_keeps_the_mouse(self):
+        backend = self._backend()
+        backend._engine = SimpleNamespace(connected_devices=[
+            SimpleNamespace(device_type="mouse", key="mx_vertical",
+                            display_name="MX Vertical"),
+            SimpleNamespace(device_type="keyboard", key="craft",
+                            display_name="Craft"),
+        ])
+        backend._handleBatteryChange({"mouse": (80, False), "keyboard": (60, False)})
+        # An unsolicited notification covers one device only.
+        backend._handleBatteryChange({"keyboard": (15, False)})
+
+        self.assertEqual(self.alerts, [("Craft", 15)])
+        self.assertEqual(backend.batteryLevel, 80)
+        self.assertEqual(backend._battery_by_type["keyboard"], (15, False))
+        self.assertEqual(backend._battery_state("mx_vertical")["level"], 80)
+        self.assertEqual(backend._battery_state("craft")["level"], 15)
+
     def test_alert_text_formats_in_every_language(self):
         for lang, strings in _TRANSLATIONS.items():
             with self.subTest(lang=lang):
                 text = strings["tray.battery_low"].format(device="MX", level=5)
                 self.assertIn("MX", text)
                 self.assertIn("5%", text)
-                self.assertIn("{level}", strings["mouse.battery_charging_last"])
-                self.assertTrue(strings["mouse.battery_charging"])
-                self.assertTrue(strings["mouse.battery_charged"])
+                self.assertIn("{level}", strings["device.battery_charging_last"])
+                self.assertTrue(strings["device.battery_charging"])
+                self.assertTrue(strings["device.battery_charged"])
 
 
 @unittest.skipIf(Backend is None, "PySide6 not installed in test environment")
@@ -205,7 +224,7 @@ class BatteryBadgeTests(unittest.TestCase):
     def test_badge_text_and_low_state(self):
         app = QCoreApplication.instance() or QCoreApplication([])
         self.assertIsNotNone(app)
-        qml = (Path(__file__).parents[1] / "ui/qml/MousePage.qml").read_text("utf-8")
+        qml = (Path(__file__).parents[1] / "ui/qml/DevicePage.qml").read_text("utf-8")
         badge = qml[qml.index("id: battBadge"):qml.index("// Connection status badge")]
         visible = re.search(r"visible: (.+)", badge).group(1)
         shown = re.search(r"shownLevel:\s*(.+)", badge).group(1)
@@ -225,8 +244,9 @@ class BatteryBadgeTests(unittest.TestCase):
                 component = QQmlComponent(engine)
                 component.setData((
                     "import QtQml\nQtObject {\n"
-                    "property var backend: ({batteryLevel: %d, batteryCharging: %s,"
-                    " batteryLastKnownLevel: %d})\n"
+                    "property bool deviceConnectedHere: true\n"
+                    "property var pageDevice: ({battery: %d, batteryCharging: %s,"
+                    " batteryLastKnown: %d})\n"
                     "property var s\n"
                     "property bool vis: %s\nproperty int shown: %s\n"
                     "property string label: %s\n}"

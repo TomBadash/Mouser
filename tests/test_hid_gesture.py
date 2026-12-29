@@ -205,7 +205,7 @@ class HidEnumerationFallbackTests(unittest.TestCase):
         }
         fake_dev = _FakeHidDevice()
 
-        def fake_find_feature(feature_id, *, timeout_ms=None):
+        def fake_find_feature(feature_id, timeout_ms=2000):
             if feature_id == hid_gesture.FEAT_REPROG_V4:
                 return 0x10
             return None
@@ -367,7 +367,7 @@ class HidDiscoveryDiagnosticsTests(unittest.TestCase):
         listener, info = self._make_listener()
         fake_dev = _FakeHidDevice()
 
-        def fake_find_feature(feature_id, *, timeout_ms=None):
+        def fake_find_feature(feature_id, timeout_ms=2000):
             if feature_id == hid_gesture.FEAT_REPROG_V4:
                 return 0x10
             return None
@@ -420,7 +420,7 @@ class HidDiscoveryDiagnosticsTests(unittest.TestCase):
         }
         fake_devs = [_FakeHidDevice(), _FakeHidDevice()]
 
-        def fake_find_feature(feature_id, *, timeout_ms=None):
+        def fake_find_feature(feature_id, timeout_ms=2000):
             if feature_id == hid_gesture.FEAT_REPROG_V4:
                 return 0x10
             return None
@@ -605,8 +605,11 @@ class HidBoltReceiverTests(unittest.TestCase):
         fake_dev = _FakeHidDevice()
         divert_call_count = [0]
 
-        def fake_find_feature(feature_id, *, timeout_ms=None):
-            if feature_id == hid_gesture.FEAT_REPROG_V4:
+        def fake_find_feature(feature_id, timeout_ms=2000):
+            # Receiver: a keyboard on slot 1 (divert fails) and a mouse on slot 2
+            # (divert succeeds); the multiplexer scan only binds where divert works.
+            if (feature_id == hid_gesture.FEAT_REPROG_V4
+                    and listener._dev_idx in (1, 2)):
                 return 0x09
             return None
 
@@ -677,17 +680,16 @@ class HidBoltReceiverTests(unittest.TestCase):
         self.assertEqual(len(timeouts), 6)
         self.assertTrue(all(t >= 1500 for t in timeouts), timeouts)
 
-    def test_direct_device_probes_keep_the_short_timeout(self):
+    def test_direct_device_is_probed_on_the_direct_index_only(self):
         """Nothing rejects a wrong index on a direct device -- an MX Brio
-        never answers at all -- so each probe there costs its full wait."""
+        never answers at all -- so receiver slots are not tried there."""
         timeouts = self._probe_timeouts({
             "product_id": 0x0944, "usage_page": 0xFF00, "usage": 0x0001,
             "source": "hidapi-enumerate", "product_string": "MX Brio",
             "path": b"/dev/hidraw-test",
         })
 
-        self.assertEqual(len(timeouts), 7)
-        self.assertTrue(all(t == 400 for t in timeouts), timeouts)
+        self.assertEqual(timeouts, [2000])
 
     def test_a_late_reply_does_not_settle_discovery_on_the_next_slot(self):
         """End to end through `_request`: the mouse on slot 2 answers only
@@ -789,7 +791,7 @@ class HidBoltReceiverTests(unittest.TestCase):
         }
         fake_dev = _FakeHidDevice()
 
-        def fake_find_feature(feature_id, *, timeout_ms=None):
+        def fake_find_feature(feature_id, timeout_ms=2000):
             if feature_id == hid_gesture.FEAT_REPROG_V4:
                 return 0x09
             return None
@@ -834,7 +836,7 @@ class HidBoltReceiverTests(unittest.TestCase):
         ]
         fake_dev = _FakeHidDevice()
 
-        def fake_find_feature(feature_id, *, timeout_ms=None):
+        def fake_find_feature(feature_id, timeout_ms=2000):
             if feature_id == hid_gesture.FEAT_REPROG_V4:
                 return 0x09
             return None
@@ -1259,7 +1261,7 @@ class HidBoltReceiverTests(unittest.TestCase):
         ]
         fake_dev = _FakeHidDevice()
 
-        def fake_find_feature(feature_id, *, timeout_ms=None):
+        def fake_find_feature(feature_id, timeout_ms=2000):
             if feature_id == hid_gesture.FEAT_REPROG_V4:
                 return 0x09
             return None
@@ -1306,7 +1308,7 @@ class HidBoltReceiverTests(unittest.TestCase):
         fake_dev = _FakeHidDevice()
         call_count = [0]
 
-        def fake_find_feature(feature_id, *, timeout_ms=None):
+        def fake_find_feature(feature_id, timeout_ms=2000):
             if feature_id != hid_gesture.FEAT_REPROG_V4:
                 return None
             call_count[0] += 1
@@ -1352,7 +1354,7 @@ class HidBoltReceiverTests(unittest.TestCase):
         fake_dev = _FakeHidDevice()
         call_count = [0]
 
-        def fake_find_feature(feature_id, *, timeout_ms=None):
+        def fake_find_feature(feature_id, timeout_ms=2000):
             if feature_id != hid_gesture.FEAT_REPROG_V4:
                 return None
             call_count[0] += 1
@@ -1380,6 +1382,214 @@ class HidBoltReceiverTests(unittest.TestCase):
         self.assertEqual(listener.connected_device.transport, "USB Receiver")
 
 
+class HidMultipleBluetoothTests(unittest.TestCase):
+    """Two Bluetooth devices are separate HID interfaces (separate handles) that
+    both report on device-index 0xFF; the multiplexer must bind both, not just
+    the first interface it succeeds on."""
+
+    def test_binds_both_direct_bluetooth_devices(self):
+        listener = hid_gesture.HidGestureListener()
+        infos = [
+            {"product_id": 0xB023, "usage_page": 0xFF00, "usage": 0x0001,
+             "source": "hidapi-enumerate", "product_string": "MX Master 3",
+             "serial_number": "aa:bb:cc:dd:ee:01", "path": b"/dev/hidraw-a"},
+            {"product_id": 0xB035, "usage_page": 0xFF00, "usage": 0x0001,
+             "source": "hidapi-enumerate", "product_string": "MX Keys",
+             "serial_number": "aa:bb:cc:dd:ee:02", "path": b"/dev/hidraw-b"},
+        ]
+
+        def fake_find_feature(feature_id, timeout_ms=2000):
+            # Both devices answer REPROG_V4 on the direct index 0xFF only.
+            if (feature_id == hid_gesture.FEAT_REPROG_V4
+                    and listener._dev_idx == hid_gesture.BT_DEV_IDX):
+                return 0x09
+            return None
+
+        with (
+            patch.object(listener, "_vendor_hid_infos", return_value=infos),
+            patch.object(listener, "_find_feature", side_effect=fake_find_feature),
+            patch.object(listener, "_discover_reprog_controls", return_value=[]),
+            patch.object(listener, "_divert", return_value=True),
+            patch.object(listener, "_divert_extras"),
+            patch.object(hid_gesture, "HIDAPI_OK", True),
+            patch.object(hid_gesture, "_BACKEND_PREFERENCE", "hidapi"),
+            patch.object(hid_gesture, "_HID_API_STYLE", "hidapi"),
+            patch.object(
+                hid_gesture,
+                "_hid",
+                # A fresh handle per open(): distinct Bluetooth interfaces.
+                SimpleNamespace(device=lambda: _FakeHidDevice()),
+                create=True,
+            ),
+            patch("builtins.print"),
+        ):
+            self.assertTrue(listener._try_connect())
+
+        # Both devices bound as separate sessions on two distinct handles.
+        self.assertEqual(len(listener._sessions), 2)
+        self.assertEqual(len(listener._distinct_session_handles()), 2)
+        names = sorted(d.product_name for d in listener.connected_devices)
+        self.assertEqual(names, ["MX Keys", "MX Master 3"])
+
+    def test_skips_second_collection_of_same_bluetooth_device(self):
+        """A single BLE device exposes several 0xFF00 collections (same serial);
+        it must be bound once, not once per collection."""
+        listener = hid_gesture.HidGestureListener()
+        infos = [
+            {"product_id": 0xB023, "usage_page": 0xFF00, "usage": 0x0002,
+             "source": "hidapi-enumerate", "product_string": "MX Master 3",
+             "serial_number": "aa:bb:cc:dd:ee:01", "path": b"/dev/hidraw-a&col01"},
+            {"product_id": 0xB023, "usage_page": 0xFF00, "usage": 0x0001,
+             "source": "hidapi-enumerate", "product_string": "MX Master 3",
+             "serial_number": "aa:bb:cc:dd:ee:01", "path": b"/dev/hidraw-a&col02"},
+        ]
+
+        def fake_find_feature(feature_id, timeout_ms=2000):
+            if (feature_id == hid_gesture.FEAT_REPROG_V4
+                    and listener._dev_idx == hid_gesture.BT_DEV_IDX):
+                return 0x09
+            return None
+
+        with (
+            patch.object(listener, "_vendor_hid_infos", return_value=infos),
+            patch.object(listener, "_find_feature", side_effect=fake_find_feature),
+            patch.object(listener, "_discover_reprog_controls", return_value=[]),
+            patch.object(listener, "_divert", return_value=True),
+            patch.object(listener, "_divert_extras"),
+            patch.object(hid_gesture, "HIDAPI_OK", True),
+            patch.object(hid_gesture, "_BACKEND_PREFERENCE", "hidapi"),
+            patch.object(hid_gesture, "_HID_API_STYLE", "hidapi"),
+            patch.object(
+                hid_gesture,
+                "_hid",
+                SimpleNamespace(device=lambda: _FakeHidDevice()),
+                create=True,
+            ),
+            patch("builtins.print"),
+        ):
+            self.assertTrue(listener._try_connect())
+
+        self.assertEqual(len(listener._sessions), 1)
+
+
+class HidMultiplexerSessionTests(unittest.TestCase):
+    """Mouse (slot 1) and Craft keyboard (slot 2) on one receiver handle."""
+
+    MOUSE, KEYBOARD = 0, 1
+
+    def setUp(self):
+        self.woke = Mock()
+        self.battery = Mock()
+        self.listener = listener = hid_gesture.HidGestureListener(
+            on_wake=self.woke, on_battery=self.battery)
+        self.dev = _FakeHidDevice()
+        self.sent = []
+        listener._set_cid_reporting = Mock(
+            side_effect=lambda cid, flags: self.sent.append(cid) or object())
+        listener._divert_crown = Mock(return_value=True)
+
+        self._session(self.MOUSE, 1, "mouse", _feat_idx=9, _gesture_cid=0x00C3,
+                      _dpi_idx=5, _wireless_status_idx=4, _battery_idx=8)
+        self._session(self.KEYBOARD, 2, "keyboard", _feat_idx=7,
+                      _gesture_divert_ok=False, _crown_idx=6, _backlight_idx=3,
+                      _backlight_pref=(True, 100), _wireless_status_idx=4,
+                      _battery_idx=8,
+                      _last_controls=[{"cid": 0x00E7}],
+                      _extra_diverts={0x00E7: {"held": False},
+                                      0x00C4: {"held": False}})
+        listener._load_cursor(listener._sessions[self.MOUSE])
+        patcher = patch("builtins.print")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _session(self, key, dev_idx, device_type, **fields):
+        listener = self.listener
+        listener._reset_device_cursor(SimpleNamespace(device_type=device_type))
+        listener._dev, listener._dev_idx = self.dev, dev_idx
+        listener._session_key = key
+        for name, value in fields.items():
+            setattr(listener, name, value)
+        listener._sessions[key] = listener._snapshot_cursor()
+
+    @staticmethod
+    def _wake(dev_idx):
+        return [0x11, dev_idx, 0x04, 0x00, 0x01, 0x01, 0x01] + [0] * 13
+
+    def test_other_devices_report_does_not_derail_a_pending_request(self):
+        reply = [0x11, 0x01, 0x05, 0x30 | hid_gesture.MY_SW, 0x00, 0x03, 0xE8]
+        reports = [self._wake(2), reply]
+        with (
+            patch.object(self.listener, "_tx"),
+            patch.object(self.listener, "_rx",
+                         side_effect=lambda *_: reports.pop(0) if reports else None),
+        ):
+            response = self.listener._request(5, 3, [0, 3, 0xE8], timeout_ms=50)
+
+        self.assertIsNotNone(response)
+        self.assertEqual(response[0], 0x01)
+        self.assertEqual(self.listener._session_key, self.MOUSE)
+        sessions = self.listener._sessions
+        self.assertTrue(sessions[self.KEYBOARD]["_wake_reconfigure_pending"])
+        self.assertFalse(sessions[self.MOUSE]["_wake_reconfigure_pending"])
+
+    def test_keyboard_wake_rearms_the_keyboard_and_leaves_the_mouse_alone(self):
+        self.listener._on_report(self._wake(2))
+        self.assertTrue(self.listener._service_wake_and_diverts())
+
+        # Only the key this keyboard has; no gesture CID, no mouse control.
+        self.assertEqual(self.sent, [0x00E7])
+        self.listener._divert_crown.assert_called_once_with()
+        self.assertEqual(self.listener._pending_backlight, (True, 100))
+        self.woke.assert_not_called()
+        self.assertFalse(self.listener._reconnect_requested)
+        self.assertEqual(self.listener._session_key, self.MOUSE)
+        # Handled once, not on every loop pass.
+        self.assertFalse(self.listener._sessions[self.KEYBOARD]
+                         ["_wake_reconfigure_pending"])
+
+    def test_mouse_wake_rearms_the_mouse_and_replays_settings(self):
+        self.listener._on_report(self._wake(1))
+        self.assertTrue(self.listener._service_wake_and_diverts())
+
+        self.assertEqual(self.sent, [0x00C3])
+        self.listener._divert_crown.assert_not_called()
+        self.woke.assert_called_once_with()
+
+    def test_divert_check_covers_the_mouse_and_skips_the_keyboard(self):
+        checked = []
+        self.listener._gesture_divert_intact = lambda: (
+            checked.append(self.listener._session_key) or True)
+        self.listener._mark_divert_checks_due(reset=True)
+
+        self.assertFalse(self.listener._service_wake_and_diverts())
+        self.assertFalse(self.listener._service_wake_and_diverts())
+        self.assertEqual(checked, [self.MOUSE])
+
+        self.listener._gesture_divert_intact = lambda: False
+        self.listener._mark_divert_checks_due()
+        with self.assertRaises(IOError):
+            self.listener._service_wake_and_diverts()
+
+    def test_battery_broadcast_names_its_device(self):
+        broadcast = [0x11, 0x02, 0x08, 0x00, 55, 0, 0] + [0] * 13
+        self.listener._on_report(broadcast)
+        self.battery.assert_called_once_with(55, False, "keyboard")
+
+    def test_read_all_batteries_keeps_state_changed_during_the_reads(self):
+        def read():
+            if self.listener._session_key == self.MOUSE:
+                self.listener._held = True   # button pressed mid-read
+            return (self.listener._dev_idx * 10, False)
+
+        self.listener._read_current_battery = read
+        self.listener._apply_pending_read_battery_all()
+
+        self.assertEqual(self.listener._battery_result,
+                         {"mouse": (10, False), "keyboard": (20, False)})
+        self.assertEqual(self.listener._session_key, self.MOUSE)
+        self.assertTrue(self.listener._held)
+
+
 class HidReconnectInvariantTests(unittest.TestCase):
     def test_force_release_stale_holds_clears_gesture_and_extra_buttons(self):
         gesture_up = Mock()
@@ -1398,6 +1608,37 @@ class HidReconnectInvariantTests(unittest.TestCase):
         gesture_up.assert_called_once_with()
         extra_up.assert_called_once_with()
 
+
+class MultiDeviceFeatureFlagTests(unittest.TestCase):
+    """backlight/crown support must consider every bound device, not just the
+    live cursor (which flips between devices as reports are processed)."""
+
+    def test_backlight_supported_true_when_any_session_has_it(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._sessions = {
+            0x02: {"_backlight_idx": 0x0A, "_crown_idx": 0x12},  # keyboard
+            0x03: {"_backlight_idx": None, "_crown_idx": None},  # mouse
+        }
+        # Cursor currently points at the mouse (no backlight)…
+        listener._backlight_idx = None
+        listener._crown_idx = None
+        # …but support must still be reported from the keyboard session.
+        self.assertTrue(listener.backlight_supported)
+        self.assertTrue(listener.crown_present)
+
+    def test_backlight_supported_false_when_no_session_has_it(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._sessions = {0x03: {"_backlight_idx": None, "_crown_idx": None}}
+        listener._backlight_idx = None
+        listener._crown_idx = None
+        self.assertFalse(listener.backlight_supported)
+        self.assertFalse(listener.crown_present)
+
+    def test_single_device_falls_back_to_cursor(self):
+        listener = hid_gesture.HidGestureListener()
+        listener._sessions = {}
+        listener._backlight_idx = 0x0A
+        self.assertTrue(listener.backlight_supported)
 
 class MxMaster4ConstantTests(unittest.TestCase):
     def test_sense_panel_cid_named(self):
@@ -1694,7 +1935,7 @@ class HidReportParsingTests(unittest.TestCase):
     def test_back_button_press_does_not_overwrite_battery(self):
         events = []
         listener = hid_gesture.HidGestureListener(
-            on_battery=lambda level, charging: events.append(level))
+            on_battery=lambda level, charging, _type: events.append(level))
         listener._battery_idx = 0x08
         listener._battery_feature_id = hid_gesture.FEAT_UNIFIED_BATT
         with patch.object(sys, "platform", "darwin"):

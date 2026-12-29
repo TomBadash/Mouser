@@ -112,16 +112,16 @@ The arrows match the runtime call graph: the OS-level mouse hook feeds events in
 
 ### Mouse hook
 
-Mouser exposes a single `MouseHook` façade in [`core/mouse_hook.py`](core/mouse_hook.py) and dispatches to a per-platform implementation:
+Mouser exposes a single `DeviceHook` façade in [`core/device_hook.py`](core/device_hook.py) and dispatches to a per-platform implementation:
 
-- **Windows** — [`core/mouse_hook_windows.py`](core/mouse_hook_windows.py): `SetWindowsHookExW` with `WH_MOUSE_LL` on a dedicated background thread, plus Raw Input for extra mouse data.
-- **macOS** — [`core/mouse_hook_macos.py`](core/mouse_hook_macos.py): `CGEventTap` for interception and Quartz events for key simulation. The tap callback is wrapped with `@_autoreleased` to recycle Foundation objects every event (closing a ~1.4 GB leak that appeared under load) and the tap auto re-enables itself when the system disables it on timeout. Because action *execution* runs on other pool-less threads (the mouse-hook dispatch worker, the HID gesture thread, and the safety-release timers), the dispatch worker also wraps `_dispatch` in an autorelease pool and the [`core/key_simulator.py`](core/key_simulator.py) injection entry points are `@_autoreleased` too — otherwise the `CGEvent`/`NSEvent` objects created per click leak for the process lifetime (issue #233).
-- **Linux** — [`core/mouse_hook_linux.py`](core/mouse_hook_linux.py): `evdev` to grab the physical mouse and `uinput` to forward pass-through events through a virtual device.
-- **Stub** — [`core/mouse_hook_stub.py`](core/mouse_hook_stub.py): inert hook for unsupported platforms / smoke tests.
+- **Windows** — [`core/device_hook_windows.py`](core/device_hook_windows.py): `SetWindowsHookExW` with `WH_MOUSE_LL` on a dedicated background thread, plus Raw Input for extra mouse data.
+- **macOS** — [`core/device_hook_macos.py`](core/device_hook_macos.py): `CGEventTap` for interception and Quartz events for key simulation. The tap callback is wrapped with `@_autoreleased` to recycle Foundation objects every event (closing a ~1.4 GB leak that appeared under load) and the tap auto re-enables itself when the system disables it on timeout. Because action *execution* runs on other pool-less threads (the mouse-hook dispatch worker, the HID gesture thread, and the safety-release timers), the dispatch worker also wraps `_dispatch` in an autorelease pool and the [`core/key_simulator.py`](core/key_simulator.py) injection entry points are `@_autoreleased` too — otherwise the `CGEvent`/`NSEvent` objects created per click leak for the process lifetime (issue #233).
+- **Linux** — [`core/device_hook_linux.py`](core/device_hook_linux.py): `evdev` to grab the physical mouse and `uinput` to forward pass-through events through a virtual device.
+- **Stub** — [`core/device_hook_stub.py`](core/device_hook_stub.py): inert hook for unsupported platforms / smoke tests.
 
-Horizontal-scroll direction is decided once, in `hscroll_event_type()` ([`core/mouse_hook_types.py`](core/mouse_hook_types.py)): a positive delta is a rightward tilt on all three platforms. Each hook used to spell the comparison out itself, and Windows had it inverted for months — a wheel tilted right fired the left binding (issue #253).
+Horizontal-scroll direction is decided once, in `hscroll_event_type()` ([`core/device_hook_types.py`](core/device_hook_types.py)): a positive delta is a rightward tilt on all three platforms. Each hook used to spell the comparison out itself, and Windows had it inverted for months — a wheel tilted right fired the left binding (issue #253).
 
-The shared base + types live in [`core/mouse_hook_base.py`](core/mouse_hook_base.py), [`core/mouse_hook_contract.py`](core/mouse_hook_contract.py), and [`core/mouse_hook_types.py`](core/mouse_hook_types.py).
+The shared base + types live in [`core/device_hook_base.py`](core/device_hook_base.py), [`core/device_hook_contract.py`](core/device_hook_contract.py), and [`core/device_hook_types.py`](core/device_hook_types.py).
 
 All paths feed the same internal event model and intercept:
 
@@ -166,8 +166,8 @@ The same module owns the SmartShift integration. It prefers the enhanced feature
 Mouser handles mouse power-off / on cycles automatically:
 
 - **HID++ layer** — `HidGestureListener` detects device disconnection (read errors) and enters a reconnect loop, retrying every 2–5 seconds until the device returns. Pending SmartShift / scroll-mode settings are replayed on reconnect.
-- **Hook layer** — `MouseHook` listens for `WM_DEVICECHANGE` (Windows) and platform equivalents elsewhere, reinstalling the low-level hook when devices are added or removed.
-- **UI layer** — connection state and device identity flow from HID++ → MouseHook → Engine → Backend (cross-thread safe via Qt signals) → QML, updating the status badge, device name, and active layout in real time.
+- **Hook layer** — `DeviceHook` listens for `WM_DEVICECHANGE` (Windows) and platform equivalents elsewhere, reinstalling the low-level hook when devices are added or removed.
+- **UI layer** — connection state and device identity flow from HID++ → DeviceHook → Engine → Backend (cross-thread safe via Qt signals) → QML, updating the status badge, device name, and active layout in real time.
 
 #### Volatile device settings after a wake
 
@@ -252,14 +252,14 @@ mouser/
 │   ├── log_setup.py             # Rotating file log + stdout redirection
 │   ├── logi_device_catalog.py   # Curated Logitech specs, assets, and hotspots
 │   ├── logi_devices.py          # Known Logitech device catalog + connected-device metadata
-│   ├── mouse_hook.py            # Platform dispatcher façade
-│   ├── mouse_hook_base.py       # Shared base class
-│   ├── mouse_hook_contract.py   # Hook protocol / type stubs
-│   ├── mouse_hook_types.py      # Event enums
-│   ├── mouse_hook_windows.py    # WH_MOUSE_LL + Raw Input
-│   ├── mouse_hook_macos.py      # CGEventTap + Quartz
-│   ├── mouse_hook_linux.py      # evdev + uinput
-│   ├── mouse_hook_stub.py       # Inert hook (unsupported platforms / tests)
+│   ├── device_hook.py            # Platform dispatcher façade
+│   ├── device_hook_base.py       # Shared base class
+│   ├── device_hook_contract.py   # Hook protocol / type stubs
+│   ├── device_hook_types.py      # Event enums
+│   ├── device_hook_windows.py    # WH_MOUSE_LL + Raw Input
+│   ├── device_hook_macos.py      # CGEventTap + Quartz
+│   ├── device_hook_linux.py      # evdev + uinput
+│   ├── device_hook_stub.py       # Inert hook (unsupported platforms / tests)
 │   ├── startup.py               # Login startup (Windows registry + macOS LaunchAgent)
 │   └── version.py               # APP_VERSION / commit / build mode
 │
@@ -268,7 +268,7 @@ mouser/
 │   ├── locale_manager.py        # en / zh_CN / zh_TW translations + button/action labels
 │   └── qml/
 │       ├── Main.qml             # App shell (sidebar + page stack + tray toast)
-│       ├── MousePage.qml        # Merged mouse diagram + profile manager
+│       ├── DevicePage.qml        # Merged mouse diagram + profile manager
 │       ├── ScrollPage.qml       # DPI slider + scroll/SmartShift toggles
 │       ├── KeyCaptureDialog.qml # Custom shortcut recorder (record / type modes)
 │       ├── HotspotDot.qml       # Interactive button overlay on mouse image
@@ -363,10 +363,10 @@ $s.Save()
 ### macOS memory growth
 
 Start with the log: every run writes `[Memory] footprint=… rss=… py_heap_blocks=… threads=… uptime=…`
-at startup and every 10 minutes, and `[MouseHook] PyObjC <version>` when the event tap starts.
+at startup and every 10 minutes, and `[DeviceHook] PyObjC <version>` when the event tap starts.
 A `footprint` that climbs while `py_heap_blocks` stays flat means native (Foundation/Quartz/IOKit)
 memory, not Python objects. PyObjC <= 13.0 leaks every event an event-tap callback returns; the
-tap entry point works around that (`_TapReturnBox` in `core/mouse_hook_macos.py`), so a build that
+tap entry point works around that (`_TapReturnBox` in `core/device_hook_macos.py`), so a build that
 regresses it will show steady growth while scrolling.
 
 Use the standard-library-only diagnostic tool against a running packaged or source
