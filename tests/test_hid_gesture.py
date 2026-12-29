@@ -1853,7 +1853,13 @@ class DivertHealthCheckTests(unittest.TestCase):
 
     def test_relink_with_lost_divert_reconnects_through_the_main_loop(self):
         listener = self._make_listener(reporting_flags=0x33)
+        listener._dev = Mock()
+        listener._dev_idx = 0x02
         listener._wireless_status_idx = 0x04
+        # The re-arm is acknowledged but does not stick, so only the check
+        # that follows it can notice.
+        listener._set_cid_reporting = Mock(return_value=(
+            0x02, 0x0D, 3, hid_gesture.MY_SW, [0x01, 0xA0, 0x33]))
         listener._running = True
         events = []
         listener._on_connect = lambda: events.append("connect")
@@ -1889,14 +1895,17 @@ class DivertHealthCheckTests(unittest.TestCase):
     def test_wireless_relink_broadcast_schedules_divert_check(self):
         listener = hid_gesture.HidGestureListener()
         listener._feat_idx = 0x0D
+        listener._dev_idx = 0x02
         listener._wireless_status_idx = 0x04
         # Captured from an MX Master 4 on Bolt after a power-switch cycle.
         listener._on_report([0x11, 0x02, 0x04, 0x00, 0x01, 0x01, 0x01]
                             + [0x00] * 13)
+        self.assertTrue(listener._wake_reconfigure_pending)
         self.assertTrue(listener._divert_check_due)
 
     def test_wireless_status_without_relink_is_ignored(self):
         listener = hid_gesture.HidGestureListener()
+        listener._dev_idx = 0x02
         listener._wireless_status_idx = 0x04
         listener._on_report([0x11, 0x02, 0x04, 0x00, 0x00, 0x00, 0x00]
                             + [0x00] * 13)
@@ -1904,6 +1913,7 @@ class DivertHealthCheckTests(unittest.TestCase):
 
     def test_own_wireless_status_response_is_ignored(self):
         listener = hid_gesture.HidGestureListener()
+        listener._dev_idx = 0x02
         listener._wireless_status_idx = 0x04
         listener._on_report([0x11, 0x02, 0x04, hid_gesture.MY_SW,
                              0x01, 0x01, 0x01] + [0x00] * 13)
