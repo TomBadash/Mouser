@@ -251,7 +251,7 @@ Mouser does not pair a new mouse with a Logi Bolt receiver. Pair it first with [
 
 <br />
 
-Install `xdotool` on X11 or `kdotool` on KDE Wayland. GNOME and other Wayland desktops are not supported yet, so they always use the default profile.
+Install `xdotool` on X11 or `kdotool` on KDE Wayland. On GNOME 45 or later with Wayland, open Mouser's settings page, install the GNOME extension there, log out and back in, and press **Enable extension**. Other Wayland desktops are not supported yet, so they always use the default profile.
 
 </details>
 
