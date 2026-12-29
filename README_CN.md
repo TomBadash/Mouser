@@ -38,10 +38,21 @@
 
 <div align="center">
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows-00a88a?style=for-the-badge)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-Windows.zip)
-[![Download for Mac with Apple Silicon](https://img.shields.io/badge/Download-Mac%20(Apple%20Silicon)-00a88a?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-macOS.zip)
-[![Download for Mac with Intel](https://img.shields.io/badge/Download-Mac%20(Intel)-00a88a?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-macOS-intel.zip)
-[![Download for Linux](https://img.shields.io/badge/Download-Linux-00a88a?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-Linux.zip)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-00a88a?style=for-the-badge)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-Windows.zip)<br />
+![当前版本下载量](https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-Windows.zip?style=flat-square&color=00a88a&label=%E5%BD%93%E5%89%8D%E7%89%88%E6%9C%AC&displayAssetName=false)
+![全部版本下载量](https://img.shields.io/github/downloads/TomBadash/Mouser/Mouser-Windows.zip?style=flat-square&color=00a88a&label=%E5%85%A8%E9%83%A8%E7%89%88%E6%9C%AC&displayAssetName=false)
+
+[![Download for Mac with Apple Silicon](https://img.shields.io/badge/Download-Mac%20(Apple%20Silicon)-00a88a?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-macOS.zip)<br />
+![当前版本下载量](https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-macOS.zip?style=flat-square&color=00a88a&label=%E5%BD%93%E5%89%8D%E7%89%88%E6%9C%AC&displayAssetName=false)
+![全部版本下载量](https://img.shields.io/github/downloads/TomBadash/Mouser/Mouser-macOS.zip?style=flat-square&color=00a88a&label=%E5%85%A8%E9%83%A8%E7%89%88%E6%9C%AC&displayAssetName=false)
+
+[![Download for Mac with Intel](https://img.shields.io/badge/Download-Mac%20(Intel)-00a88a?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-macOS-intel.zip)<br />
+![当前版本下载量](https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-macOS-intel.zip?style=flat-square&color=00a88a&label=%E5%BD%93%E5%89%8D%E7%89%88%E6%9C%AC&displayAssetName=false)
+![全部版本下载量](https://img.shields.io/github/downloads/TomBadash/Mouser/Mouser-macOS-intel.zip?style=flat-square&color=00a88a&label=%E5%85%A8%E9%83%A8%E7%89%88%E6%9C%AC&displayAssetName=false)
+
+[![Download for Linux](https://img.shields.io/badge/Download-Linux-00a88a?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/TomBadash/Mouser/releases/latest/download/Mouser-Linux.zip)<br />
+![当前版本下载量](https://img.shields.io/github/downloads/TomBadash/Mouser/latest/Mouser-Linux.zip?style=flat-square&color=00a88a&label=%E5%BD%93%E5%89%8D%E7%89%88%E6%9C%AC&displayAssetName=false)
+![全部版本下载量](https://img.shields.io/github/downloads/TomBadash/Mouser/Mouser-Linux.zip?style=flat-square&color=00a88a&label=%E5%85%A8%E9%83%A8%E7%89%88%E6%9C%AC&displayAssetName=false)
 
 </div>
 
