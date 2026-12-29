@@ -160,27 +160,17 @@ Reconnect the mouse, then start Mouser with `./Mouser`. You do not need to run i
 
 </details>
 
-<table>
-<tr>
-<td width="50%" align="center">
+<div align="center">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/general-dark.webp" />
-  <img src="docs/images/general-light.webp" alt="General settings: pointer speed, SmartShift, scroll force and appearance" />
+  <img src="docs/images/general-light.webp" width="405" alt="General settings: pointer speed, SmartShift, scroll force and appearance" />
 </picture>
+<img src="docs/images/actions-ring.webp" width="405" alt="The Actions Ring: a round menu with Task View, Play / Pause, Show Desktop and Screenshot" />
 
-**Pointer speed, scrolling and themes in one place**
+**General settings, and the Actions Ring: a quick menu around your pointer**
 
-</td>
-<td width="50%" align="center">
-
-<img src="docs/images/actions-ring.webp" alt="The Actions Ring: a round menu with Task View, Play / Pause, Show Desktop and Screenshot" />
-
-**Actions Ring: a quick menu around your pointer**
-
-</td>
-</tr>
-</table>
+</div>
 
 ## Supported mice
 
@@ -264,11 +254,17 @@ This has been [reported](https://github.com/TomBadash/Mouser/issues/296). Mouser
 
 <br />
 
-| | Settings | Logs |
-|---|---|---|
-| **Windows** | `%APPDATA%\Mouser\config.json` | `%APPDATA%\Mouser\logs` |
-| **Mac** | `~/Library/Application Support/Mouser/config.json` | `~/Library/Logs/Mouser` |
-| **Linux** | `~/.config/Mouser/config.json` | `~/.local/state/Mouser/logs` |
+**Windows**
+- Settings: `%APPDATA%\Mouser\config.json`
+- Logs: `%APPDATA%\Mouser\logs`
+
+**Mac**
+- Settings: `~/Library/Application Support/Mouser/config.json`
+- Logs: `~/Library/Logs/Mouser`
+
+**Linux**
+- Settings: `~/.config/Mouser/config.json`
+- Logs: `~/.local/state/Mouser/logs`
 
 To move your setup to another computer, copy `config.json`.
 
@@ -305,23 +301,21 @@ You need Python 3.10 or later and `git`.
 git clone https://github.com/TomBadash/Mouser.git
 cd Mouser
 python -m venv .venv
-source .venv/bin/activate        # Windows: .\.venv\Scripts\activate
+source .venv/bin/activate
 pip install -r requirements.txt
 python main_qml.py
 ```
 
-On Linux, also run `./packaging/linux/install-linux-permissions.sh` once and reconnect the mouse.
+On Windows, use `.\.venv\Scripts\activate` instead of the `source` line. On Linux, also run `./packaging/linux/install-linux-permissions.sh` once and reconnect the mouse.
 
 <details>
 <summary><b>Build the app itself</b></summary>
 
 <br />
 
-| | Command | Result |
-|---|---|---|
-| **Windows** | `build.bat` | `dist\Mouser\` |
-| **Mac** | `./build_macos_app.sh` | `dist/Mouser.app` |
-| **Linux** | `sudo apt-get install libhidapi-dev`, then `pyinstaller Mouser-linux.spec --noconfirm` | `dist/Mouser/` |
+- **Windows:** run `build.bat`. The app is created in `dist\Mouser\`.
+- **Mac:** run `./build_macos_app.sh`. It creates `dist/Mouser.app`.
+- **Linux:** install `libhidapi-dev`, then run `pyinstaller Mouser-linux.spec --noconfirm`. The app is created in `dist/Mouser/`.
 
 Signing, target architecture and command-line options are in the [development guide](DEVELOPMENT.md#build-internals).
 
