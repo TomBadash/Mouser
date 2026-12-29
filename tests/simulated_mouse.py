@@ -31,7 +31,7 @@ BOLT, UNIFYING = 0xC548, 0xC52B
 DIRECT = 0xFF
 
 GESTURE, MODE_SHIFT, DPI_SWITCH = 0x00C3, 0x00C4, 0x00FD
-VIRTUAL_GESTURE = 0x00D7
+VIRTUAL_GESTURE, M720_GESTURE = 0x00D7, 0x00D0
 
 ROOT, NAME, REPROG = 0x0000, 0x0005, 0x1B04
 BATTERY, UNIFIED_BATTERY = 0x1000, 0x1004
@@ -92,6 +92,30 @@ class SimulatedMouse:
             [0x0001, NAME, 0x0003, RELINK, BATTERY, REPROG, DPI],
             [(0x0050, 0x0001), (0x0051, 0x0001), (0x0052, 0x0131),
              (0x0053, 0x0131), (0x0056, 0x0131), (DPI_SWITCH, 0x0571),
+             (VIRTUAL_GESTURE, 0x03A0)],
+            pid=pid, slot=slot)
+
+    @classmethod
+    def mx_anywhere_3(cls, *, pid=0xB025, slot=DIRECT):
+        """One button on top, and only a virtual gesture control (#142)."""
+        return cls(
+            "MX Anywhere 3",
+            [0x0001, NAME, 0x0003, RELINK, UNIFIED_BATTERY, REPROG, DPI,
+             SMART_SHIFT, HIRES_WHEEL],
+            [(0x0050, 0x0001), (0x0051, 0x0001), (0x0052, 0x0131),
+             (0x0053, 0x0131), (0x0056, 0x0131), (MODE_SHIFT, 0x0131),
+             (VIRTUAL_GESTURE, 0x03A0)],
+            pid=pid, slot=slot)
+
+    @classmethod
+    def m720(cls, *, pid=UNIFYING, slot=1):
+        """Its gesture button has a control id of its own (#156)."""
+        return cls(
+            "M720 Triathlon Multi-Device Mouse",
+            [0x0001, NAME, 0x0003, BATTERY, REPROG, HIRES_WHEEL],
+            [(0x0050, 0x0011), (0x0051, 0x0011), (0x0052, 0x0171),
+             (0x0053, 0x0171), (0x0056, 0x0171), (0x005B, 0x0171),
+             (0x005D, 0x0171), (M720_GESTURE, 0x0171),
              (VIRTUAL_GESTURE, 0x03A0)],
             pid=pid, slot=slot)
 

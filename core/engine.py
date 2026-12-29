@@ -1689,7 +1689,10 @@ class Engine:
             # Update in place instead of rebinding self.cfg: Backend shares
             # this exact dict object, and rebinding it would silently fork
             # the two config holders again (stale-copy overwrite bug).
-            self.cfg.clear()
+            # Never clear it first: HID threads read it without the lock and
+            # would see a moment with no settings.
+            for key in self.cfg.keys() - fresh_cfg.keys():
+                del self.cfg[key]
             self.cfg.update(fresh_cfg)
             self._current_profile = self.cfg.get("active_profile", "default")
             self.hook.reset_bindings()

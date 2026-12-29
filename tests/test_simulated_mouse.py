@@ -13,7 +13,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from simulated_mouse import (  # noqa: E402
-    DIRECT, DPI_SWITCH, GESTURE, MODE_SHIFT, MouserRig, SimulatedMouse,
+    DIRECT, DPI_SWITCH, GESTURE, M720_GESTURE, MODE_SHIFT, MouserRig, SimulatedMouse,
 )
 
 MODELS = {
@@ -159,6 +159,22 @@ class SimulatedMouseTests(unittest.TestCase):
                     rig.mouse.move(dx, dy)
                 self.expect(rig, lambda: action in rig.actions, "no swipe")
                 rig.mouse.release(GESTURE)
+
+    def test_m720_gesture_button(self):
+        """#156: shown as an MX Master, and its gesture button did nothing."""
+        rig = self.rig(SimulatedMouse.m720(), mappings={"gesture": "copy"})
+        device = rig.engine.connected_device
+        self.assertEqual(device.ui_layout, "m720_triathlon")
+        self.assertNotIn("mode_shift", device.supported_buttons)
+        self.expect_click(rig, M720_GESTURE, "copy")
+
+    def test_mx_anywhere_3_top_button_and_smart_shift(self):
+        """#142, #214: the button did nothing, Smart Shift was missing."""
+        rig = self.rig(SimulatedMouse.mx_anywhere_3(),
+                       mappings={"mode_shift": "copy"})
+        self.assertIn("mode_shift", rig.engine.connected_device.supported_buttons)
+        self.assertTrue(rig.engine.smart_shift_supported)
+        self.expect_click(rig, MODE_SHIFT, "copy")
 
 
 if __name__ == "__main__":
