@@ -127,7 +127,7 @@ class EngineHorizontalScrollTests(unittest.TestCase):
         listener = Mock()
         engine.hook = BaseMouseHook()
         engine.hook._hid_gesture = listener
-        for action, expected in (("copy", {0x00FD}), ("none", set())):
+        for action, expected in (("copy", {0x00FD, 0x00ED}), ("none", set())):
             cfg = copy.deepcopy(DEFAULT_CONFIG)
             cfg["profiles"]["default"]["mappings"]["mode_shift"] = "none"
             cfg["profiles"]["default"]["mappings"]["dpi_switch"] = action

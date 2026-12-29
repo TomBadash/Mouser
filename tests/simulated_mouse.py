@@ -31,6 +31,7 @@ BOLT, UNIFYING = 0xC548, 0xC52B
 DIRECT = 0xFF
 
 GESTURE, MODE_SHIFT, DPI_SWITCH = 0x00C3, 0x00C4, 0x00FD
+PRECISION = 0x00ED
 VIRTUAL_GESTURE, M720_GESTURE = 0x00D7, 0x00D0
 
 ROOT, NAME, REPROG = 0x0000, 0x0005, 0x1B04
@@ -117,6 +118,38 @@ class SimulatedMouse:
              (0x0053, 0x0171), (0x0056, 0x0171), (0x005B, 0x0171),
              (0x005D, 0x0171), (M720_GESTURE, 0x0171),
              (VIRTUAL_GESTURE, 0x03A0)],
+            pid=pid, slot=slot)
+
+    @classmethod
+    def lift(cls, *, pid=0xB031, slot=DIRECT):
+        """#34, #217."""
+        return cls(
+            "LIFT VERTICAL ERGONOMIC MOUSE",
+            [0x0001, NAME, 0x0003, RELINK, UNIFIED_BATTERY, REPROG, DPI],
+            [(0x0050, 0x0011), (0x0051, 0x0011), (0x0052, 0x0531),
+             (0x0053, 0x0531), (0x0056, 0x0531), (DPI_SWITCH, 0x0531),
+             (VIRTUAL_GESTURE, 0x03A0)],
+            pid=pid, slot=slot)
+
+    @classmethod
+    def ergo_m575(cls, *, name="ERGO M575 Trackball", pid=UNIFYING, slot=1):
+        """#95, #197, #290, #306."""
+        return cls(
+            name,
+            [0x0001, NAME, 0x0003, RELINK, UNIFIED_BATTERY, REPROG, DPI],
+            [(0x0050, 0x0011), (0x0051, 0x0011), (0x0052, 0x0571),
+             (0x0053, 0x0571), (0x0056, 0x0571), (VIRTUAL_GESTURE, 0x03A0)],
+            pid=pid, slot=slot)
+
+    @classmethod
+    def mx_ergo(cls, *, pid=UNIFYING, slot=1):
+        """No adjustable DPI, and a precision button (#22, #200)."""
+        return cls(
+            "MX Ergo Multi-Device Trackball",
+            [0x0001, NAME, 0x0003, BATTERY, REPROG],
+            [(0x0050, 0x0011), (0x0051, 0x0011), (0x0052, 0x0171),
+             (0x0053, 0x0171), (0x0056, 0x0171), (PRECISION, 0x0171),
+             (0x005B, 0x0171), (0x005D, 0x0171), (VIRTUAL_GESTURE, 0x03A0)],
             pid=pid, slot=slot)
 
     # ── what a person does to the mouse ───────────────────────────

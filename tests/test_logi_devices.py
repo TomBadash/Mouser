@@ -1,7 +1,7 @@
 import unittest
 
 from core.device_layouts import get_device_layout
-from core.logi_device_catalog import M720_BUTTONS
+from core.logi_device_catalog import M575_BUTTONS, M720_BUTTONS, MX_ERGO_BUTTONS
 from core.logi_devices import (
     DEFAULT_GESTURE_CIDS,
     GENERIC_BUTTONS,
@@ -766,7 +766,7 @@ class RuntimeSupportedButtonTests(unittest.TestCase):
         self.assertEqual(info.capability_inventory.hscroll_cids, (0x005B, 0x005D))
         self.assertNotIn("mode_shift", info.supported_buttons)
 
-    def test_mx_ergo_issue_22_reports_precision_mode_without_support_claim(self):
+    def test_mx_ergo_issue_22_maps_the_precision_button(self):
         info = build_connected_device_info(
             product_id=0xB01D,
             product_name="MX Ergo Multi-Device Trackball",
@@ -782,17 +782,14 @@ class RuntimeSupportedButtonTests(unittest.TestCase):
             discovered_features=("REPROG_V4 (0x1B04)", "BATTERY (0x1000)"),
         )
 
-        self.assertEqual(info.key, "mx_ergo_multi-device_trackball")
-        self.assertEqual(info.ui_layout, "generic_mouse")
-        self.assertEqual(info.supported_buttons, GENERIC_BUTTONS)
+        self.assertEqual(info.key, "mx_ergo")
+        self.assertEqual(info.ui_layout, "mx_ergo")
+        self.assertEqual(info.supported_buttons, MX_ERGO_BUTTONS)
         self.assertEqual(info.capability_inventory.hscroll_cids, (0x005B, 0x005D))
         self.assertNotIn("mode_shift", info.supported_buttons)
-        self.assertEqual(
-            info.capability_inventory.to_dict()["known_unsupported_controls"],
-            [{"cid": "0x00ED", "name": "precision_mode"}],
-        )
+        self.assertTrue(info.capability_inventory.dpi_switch)
 
-    def test_ergo_m575_issue_95_reports_inventory_without_support_claim(self):
+    def test_ergo_m575_issue_95_is_recognised_behind_a_receiver(self):
         info = build_connected_device_info(
             product_id=0xC52B,
             product_name="ERGO M575 Trackball",
@@ -809,13 +806,14 @@ class RuntimeSupportedButtonTests(unittest.TestCase):
             ),
         )
 
-        self.assertEqual(info.key, "ergo_m575_trackball")
-        self.assertEqual(info.ui_layout, "generic_mouse")
-        self.assertEqual(info.supported_buttons, GENERIC_BUTTONS)
+        self.assertEqual(info.key, "ergo_m575")
+        self.assertEqual(info.ui_layout, "ergo_m575")
+        self.assertEqual(info.supported_buttons, M575_BUTTONS)
         self.assertNotIn("gesture", info.supported_buttons)
         self.assertNotIn("hscroll_left", info.supported_buttons)
         self.assertTrue(info.capability_inventory.gesture_click)
         self.assertTrue(info.capability_inventory.adjustable_dpi)
+        self.assertEqual(info.dpi_max, 2000)
 
     def test_mx_anywhere_3s_solaar_controls_keep_mode_shift_and_catalog_hscroll(self):
         info = build_connected_device_info(

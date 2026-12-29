@@ -998,6 +998,7 @@ KNOWN_CID_NAMES = {
     0x00C3: "Mouse Gesture Button",
     0x00C4: "Smart Shift",
     0x00D7: "Virtual Gesture Button",
+    0x00ED: "Precision Mode",
     0x00FD: "DPI Switch",
     # MX Master 4 Sense Panel; divertable rawXY-capable control
     # used as the primary gesture source on the big pad.
