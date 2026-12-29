@@ -1327,11 +1327,13 @@ class BackendDeviceLayoutTests(unittest.TestCase):
         # QCoreApplication-only backend test suite.
         backend._showRingRequest.disconnect()
         backend._showRingRequest.connect(
-            lambda labels, interactive: emitted.append((labels, interactive))
+            lambda labels, actions, interactive:
+                emitted.append((labels, interactive, actions))
         )
         backend._onEngineShowRing(backend.actionsRingSlots, True)
         self.assertEqual(emitted[0][0][0], "ShareX screenshot")
         self.assertTrue(emitted[0][1])
+        self.assertEqual(emitted[0][2], backend.actionsRingSlots)
 
         with patch("ui.backend.save_config"):
             backend.setActionsRingSlot(0, "play_pause", "ignored")

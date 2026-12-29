@@ -585,6 +585,17 @@ class DefaultActionValidityTests(unittest.TestCase):
                     f"show a raw id on {platform}",
                 )
 
+    def test_every_action_has_a_ring_icon_and_name(self):
+        from ui.actions_ring_overlay import _ICON_DIR, RING_ICON_MAP, RING_LABEL_MAP
+
+        for platform in ("win32", "darwin", "linux"):
+            for action in self._actions_by_platform()[platform]:
+                with self.subTest(platform=platform, action=action):
+                    self.assertIn(action, RING_ICON_MAP)
+                    self.assertIn(action, RING_LABEL_MAP)
+        used = {f"{name}.svg" for name in RING_ICON_MAP.values()}
+        self.assertEqual(used, {path.name for path in _ICON_DIR.glob("*.svg")})
+
     def test_custom_shortcut_ring_label_override_preserves_readable_fallback(self):
         from core.key_simulator import custom_action_label
         from ui.actions_ring_overlay import _resolve_ring_label

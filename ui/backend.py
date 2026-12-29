@@ -277,7 +277,7 @@ class Backend(QObject):
     _updateCheckFinishedRequest = Signal(bool, bool, object)
     _updateInstallStateRequest = Signal(str, str, bool)
     _updateInstallProgressRequest = Signal(int)
-    _showRingRequest = Signal(list, bool)
+    _showRingRequest = Signal(list, list, bool)
     _hideRingRequest = Signal()
     _superKeyHeldRequest = Signal(bool)
 
@@ -2515,7 +2515,7 @@ class Backend(QObject):
             )
             for index, action_id in enumerate(slots)
         ]
-        self._showRingRequest.emit(labels, bool(interactive))
+        self._showRingRequest.emit(labels, list(slots), bool(interactive))
 
     def _onEngineHideRing(self):
         """Called from hook/timer thread — posts to Qt main thread."""
@@ -2534,8 +2534,8 @@ class Backend(QObject):
             return overlay._highlighted_sector
         return -1
 
-    @Slot(list, bool)
-    def _handleShowRing(self, labels, interactive):
+    @Slot(list, list, bool)
+    def _handleShowRing(self, labels, actions, interactive):
         """Runs on Qt main thread — create/show overlay."""
         from PySide6.QtGui import QCursor
         from ui.actions_ring_overlay import ActionsRingOverlay
@@ -2545,7 +2545,8 @@ class Backend(QObject):
             self._ring_overlay.cancelled.connect(self._onRingCancelled)
             self._ring_overlay.sector_changed.connect(self._onRingSectorChanged)
         pos = QCursor.pos()
-        self._ring_overlay.show_ring(pos.x(), pos.y(), labels, interactive=interactive)
+        self._ring_overlay.show_ring(pos.x(), pos.y(), labels, interactive=interactive,
+                                     slot_actions=actions)
         self._ring_visible = True
 
     @Slot()
