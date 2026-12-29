@@ -13,4 +13,5 @@ Fixes ship in the latest release only.
 Mouser is published only on the
 [GitHub releases page](https://github.com/TomBadash/Mouser/releases).
 Each release includes a `mouser-vX.Y.Z-update.json` file with the SHA-256 of
-every archive.
+every archive. You can also
+[check where a download was built](../CODE_SIGNING.md#check-where-a-download-was-built).

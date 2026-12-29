@@ -16,6 +16,16 @@ Windows will then show **SignPath Foundation** as the publisher of `Mouser.exe`.
 
 macOS and Linux downloads are not covered by this certificate.
 
+## Check where a download was built
+
+Starting with the first release after v3.7.5, GitHub keeps a signed record that each download, on every system, was built from this repository by the release workflow. To check a file, install the [GitHub CLI](https://cli.github.com), sign in with `gh auth login`, and run this in the folder with the zip:
+
+```bash
+gh attestation verify Mouser-Linux.zip -R TomBadash/Mouser
+```
+
+Use the name of your own zip file. The record shows where the file came from. It does not remove the warnings that Windows and macOS show.
+
 ## Team roles
 
 | Role | Who |
