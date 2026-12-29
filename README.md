@@ -67,7 +67,7 @@ There is no installer: unzip the file and open Mouser.
 | **Mac** | macOS 14 (Sonoma) or later |
 | **Linux** | A recent distribution with glibc 2.43 or later, such as Ubuntu 26.04. On an older one, [run Mouser from source](#build-from-source). |
 
-Release notes and older versions are on the [releases page](https://github.com/TomBadash/Mouser/releases).
+Release notes and older versions are on the [releases page](https://github.com/TomBadash/Mouser/releases). How releases are signed: [code signing policy](CODE_SIGNING.md).
 
 ## First steps
 
@@ -207,7 +207,7 @@ Reconnect the mouse, then start Mouser with `./Mouser`. You do not need to run i
 
 ## Your privacy
 
-Mouser reads your mouse and keeps its settings in one file on your computer. It has no account, no analytics and no ads. The only time it goes online is to ask GitHub whether there is a newer version, and you can turn that off under **General → Check for updates**. It never installs an update by itself.
+Mouser reads your mouse and keeps its settings in one file on your computer. It has no account, no analytics and no ads. The only time it goes online is to ask GitHub whether there is a newer version, and you can turn that off under **General → Check for updates**. It never installs an update by itself. The full [privacy policy](CODE_SIGNING.md#privacy-policy) is part of the code signing policy.
 
 ## Help
 
@@ -282,6 +282,28 @@ This has been [reported](https://github.com/TomBadash/Mouser/issues/296). Mouser
 - Logs: `~/.local/state/Mouser/logs`
 
 To move your setup to another computer, copy `config.json`.
+
+</details>
+
+<a id="uninstall"></a>
+<details>
+<summary><b>How do I uninstall Mouser?</b></summary>
+
+<br />
+
+1. Turn off **General → Startup → Start at login**.
+2. Right-click the Mouser icon and choose **Quit Mouser**.
+3. Delete the Mouser folder, or `Mouser.app` on a Mac.
+4. To remove your settings and logs too, delete the folders listed under "Where are my settings and logs?" above.
+
+On a Mac, also remove Mouser from **System Settings → Privacy & Security → Accessibility**.
+
+On Linux, also remove the permission rule and the app menu entry:
+
+```bash
+sudo rm /etc/udev/rules.d/69-mouser-logitech.rules
+rm -f ~/.local/share/applications/io.github.tombadash.mouser.desktop
+```
 
 </details>
 
