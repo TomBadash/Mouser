@@ -279,7 +279,10 @@ mouser/
 │       └── Theme.js             # Shared colors and constants
 │
 ├── tests/                       # unittest suite (logi_devices, hid_gesture, engine, hooks, …)
-└── images/                      # Logos, app icons, mouse diagrams, screenshots
+├── docs/images/                 # README pictures (kept out of the app bundle)
+├── scripts/                     # App icon generator
+├── tools/                       # Update manifest and memory diagnostic tools
+└── images/                      # Logos, app icons, mouse diagrams (all of it ships in the app)
 ```
 
 ## CLI flags & debug overrides
