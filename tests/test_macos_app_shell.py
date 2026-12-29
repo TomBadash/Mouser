@@ -454,6 +454,19 @@ class MacOSQuitAndAccessibilityTests(unittest.TestCase):
         root_window.hide.assert_called_once()
         event.ignore.assert_called_once()
 
+    def test_quit_filter_blocks_app_quit_before_the_window_is_loaded(self):
+        event = MagicMock()
+        event.type.return_value = main_qml.QEvent.Type.Quit
+        event_filter = main_qml._MacOSQuitToTrayFilter(None)
+
+        self.assertTrue(event_filter.eventFilter(None, event))
+        event.ignore.assert_called_once()
+
+        root_window = MagicMock()
+        event_filter.set_root_window(root_window)
+        self.assertTrue(event_filter.eventFilter(None, event))
+        root_window.hide.assert_called_once()
+
     def test_quit_filter_allows_explicit_tray_quit(self):
         root_window = MagicMock()
         event = MagicMock()

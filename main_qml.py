@@ -564,6 +564,9 @@ class _MacOSQuitToTrayFilter(QObject):
     def allow_quit(self) -> None:
         self._allow_quit = True
 
+    def set_root_window(self, root_window) -> None:
+        self._root_window = root_window
+
     def eventFilter(self, watched, event):  # noqa: N802 - Qt override
         if self._allow_quit:
             return False
@@ -573,7 +576,8 @@ class _MacOSQuitToTrayFilter(QObject):
             if _macos_current_quit_is_system_session_event():
                 self.allow_quit()
                 return False
-            self._root_window.hide()
+            if self._root_window is not None:
+                self._root_window.hide()
             if hasattr(event, "ignore"):
                 event.ignore()
             return True
@@ -1235,31 +1239,49 @@ def main():
         app._mouser_screenshot_controller = screenshot_controller
         set_screenshot_action_handler(screenshot_controller.request_action)
 
-    # ── QML Engine ─────────────────────────────────────────────
-    qml_engine = QQmlApplicationEngine()
-    qml_engine.addImageProvider("appicons", AppIconProvider(ROOT))
-    qml_engine.addImageProvider("systemicons", SystemIconProvider())
-    qml_engine.rootContext().setContextProperty("backend", backend)
-    qml_engine.rootContext().setContextProperty("uiState", ui_state)
-    qml_engine.rootContext().setContextProperty("lm", locale_mgr)
-    qml_engine.rootContext().setContextProperty("launchHidden", launch_hidden)
-    qml_engine.rootContext().setContextProperty("appVersion", APP_VERSION)
-    qml_engine.rootContext().setContextProperty("appBuildMode", APP_BUILD_MODE)
-    qml_engine.rootContext().setContextProperty("appCommit", APP_COMMIT_DISPLAY)
-    qml_engine.rootContext().setContextProperty(
-        "appLaunchPath", _runtime_launch_path().replace("\\", "/"))
+    # ── Settings window ────────────────────────────────────────
+    # The window's QML is a large share of the app's memory, so a hidden start
+    # leaves it unloaded until the window is first opened. It then stays loaded.
+    window = {"qml_engine": None, "root": None}
 
-    qml_path = os.path.join(ROOT, "ui", "qml", "Main.qml")
-    qml_engine.load(QUrl.fromLocalFile(qml_path))
-    _t8 = _time.perf_counter()
+    def load_main_window():
+        """Create the hidden or visible settings window. False if QML fails."""
+        if window["root"] is not None:
+            return True
+        qml_engine = QQmlApplicationEngine()
+        qml_engine.addImageProvider("appicons", AppIconProvider(ROOT))
+        qml_engine.addImageProvider("systemicons", SystemIconProvider())
+        context = qml_engine.rootContext()
+        context.setContextProperty("backend", backend)
+        context.setContextProperty("uiState", ui_state)
+        context.setContextProperty("lm", locale_mgr)
+        context.setContextProperty("launchHidden", launch_hidden)
+        context.setContextProperty("appVersion", APP_VERSION)
+        context.setContextProperty("appBuildMode", APP_BUILD_MODE)
+        context.setContextProperty("appCommit", APP_COMMIT_DISPLAY)
+        context.setContextProperty(
+            "appLaunchPath", _runtime_launch_path().replace("\\", "/"))
+        qml_engine.load(QUrl.fromLocalFile(os.path.join(ROOT, "ui", "qml", "Main.qml")))
+        if not qml_engine.rootObjects():
+            print("[Mouser] FATAL: Failed to load QML")
+            return False
 
-    if not qml_engine.rootObjects():
-        print("[Mouser] FATAL: Failed to load QML")
-        sys.exit(1)
-
-    root_window = qml_engine.rootObjects()[0]
+        root_window = qml_engine.rootObjects()[0]
+        window["qml_engine"] = qml_engine
+        window["root"] = root_window
+        root_window.visibilityChanged.connect(_on_window_visibility_changed)
+        # The window was created before this handler was connected, so its
+        # initial visibility transition may already have fired with no listener.
+        # Reconcile the engine's frontend-visible flag now.
+        _on_window_visibility_changed(root_window.visibility())
+        if _MACOS_QUIT_FILTER is not None:
+            _MACOS_QUIT_FILTER.set_root_window(root_window)
+        return True
 
     def show_main_window():
+        if not load_main_window():
+            return
+        root_window = window["root"]
         # Promote BEFORE show so the window registers with WindowServer's
         # foreground-app surfaces (Dock + Cmd+Tab + Mission Control) at
         # creation time on macOS. visibilityChanged below also catches the
@@ -1303,14 +1325,9 @@ def main():
             # user actually sees it (covers initial launch + tray clicks).
             _activate_macos_window()
 
-    root_window.visibilityChanged.connect(_on_window_visibility_changed)
-    # The window was created before this handler was connected, so its initial
-    # visibility transition may already have fired with no listener. Reconcile
-    # the engine's frontend-visible flag now.
-    _on_window_visibility_changed(root_window.visibility())
     if sys.platform == "darwin":
         global _MACOS_QUIT_FILTER
-        _MACOS_QUIT_FILTER = _MacOSQuitToTrayFilter(root_window, app)
+        _MACOS_QUIT_FILTER = _MacOSQuitToTrayFilter(None, app)
         app.installEventFilter(_MACOS_QUIT_FILTER)
         app.commitDataRequest.connect(
             lambda *_: _allow_macos_session_quit_if_requested(_MACOS_QUIT_FILTER)
@@ -1318,6 +1335,12 @@ def main():
         app.saveStateRequest.connect(
             lambda *_: _allow_macos_session_quit_if_requested(_MACOS_QUIT_FILTER)
         )
+
+    if launch_hidden:
+        _on_window_visibility_changed(QWindow.Visibility.Hidden)
+    elif not load_main_window():
+        sys.exit(1)
+    _t8 = _time.perf_counter()
 
     def _on_second_instance_activate():
         _drain_local_activate_socket(single_server.nextPendingConnection())
@@ -1327,7 +1350,7 @@ def main():
 
     print(f"[Startup] QApp create:      {(_t6-_t5)*1000:7.1f} ms")
     print(f"[Startup] Engine create:    {(_t7-_t6)*1000:7.1f} ms")
-    print(f"[Startup] QML load:         {(_t8-_t7)*1000:7.1f} ms")
+    print(f"[Startup] {'UI (window later):' if launch_hidden else 'QML load:         '}{(_t8-_t7)*1000:7.1f} ms")
     print(f"[Startup] TOTAL to window:  {(_t8-_t0)*1000:7.1f} ms")
 
     # ── Accessibility check (macOS) ──────────────────────────────
