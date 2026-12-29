@@ -587,6 +587,93 @@ class HidRequestReplyMatchingTests(unittest.TestCase):
         self.assertGreaterEqual(time.monotonic() - start, 0.2)
 
 
+class HidExtraDivertUpdateTests(unittest.TestCase):
+    """Issue #340: a button mapped while the mouse is connected must be
+    diverted right away, not at the next start."""
+
+    MODE_SHIFT, DPI_SWITCH, THUMB = 0x00C4, 0x00FD, 0x00C3
+
+    def _listener(self, *cids):
+        listener = hid_gesture.HidGestureListener(
+            extra_diverts={cid: {} for cid in cids})
+        listener._feat_idx = 0x0A
+        listener._extra_divert_acks = set(cids)
+        listener._set_cid_reporting = Mock(return_value=object())
+        return listener
+
+    def _writes(self, listener):
+        return [c.args for c in listener._set_cid_reporting.call_args_list]
+
+    def _sync(self, listener):
+        with patch("builtins.print"):
+            listener._sync_extra_diverts()
+
+    def test_newly_mapped_button_is_diverted_and_fires(self):
+        listener = self._listener()
+        pressed = Mock()
+        listener.set_extra_diverts({self.DPI_SWITCH: {"on_down": pressed}})
+        listener._set_cid_reporting.assert_not_called()   # listener thread only
+        self._sync(listener)
+        self.assertEqual(self._writes(listener),
+                         [(self.DPI_SWITCH, hid_gesture._DIVERT_BUTTON_ONLY)])
+        with patch("builtins.print"):
+            listener._on_report([0x11, 0xFF, 0x0A, 0x00, 0x00, self.DPI_SWITCH]
+                                + [0x00] * 14)
+        pressed.assert_called_once_with()
+
+    def test_unmapped_button_gets_its_native_function_back(self):
+        listener = self._listener(self.DPI_SWITCH)
+        listener.set_extra_diverts({})
+        self._sync(listener)
+        self.assertEqual(self._writes(listener),
+                         [(self.DPI_SWITCH, hid_gesture._UNDIVERT_BUTTON)])
+        self.assertEqual(listener._extra_diverts, {})
+
+    def test_same_buttons_write_nothing(self):
+        listener = self._listener(self.DPI_SWITCH)
+        listener.set_extra_diverts({self.DPI_SWITCH: {}})
+        self._sync(listener)
+        self.assertEqual(self._writes(listener), [])
+
+    def test_thumb_button_is_left_alone(self):
+        listener = self._listener()
+        listener._thumb_button_cid = self.THUMB
+        listener._extra_diverts[self.THUMB] = {"held": False}
+        listener.set_extra_diverts({self.MODE_SHIFT: {}})
+        self._sync(listener)
+        self.assertIn(self.THUMB, listener._extra_diverts)
+        self.assertNotIn(self.THUMB, [w[0] for w in self._writes(listener)])
+
+    def test_change_waits_until_the_button_is_released(self):
+        listener = self._listener(self.DPI_SWITCH)
+        listener._extra_diverts[self.DPI_SWITCH]["held"] = True
+        listener.set_extra_diverts({})
+        self._sync(listener)
+        self.assertEqual(self._writes(listener), [])
+        listener._extra_diverts[self.DPI_SWITCH]["held"] = False
+        self._sync(listener)
+        self.assertEqual(len(self._writes(listener)), 1)
+
+    def test_a_failed_divert_is_retried_on_the_next_connection(self):
+        listener = self._listener(self.MODE_SHIFT)
+        listener._set_cid_reporting.return_value = None
+        with patch("builtins.print"):
+            listener._divert_extras()
+        self.assertNotIn(self.MODE_SHIFT, listener._extra_diverts)
+        listener._reset_extra_diverts()
+        self.assertIn(self.MODE_SHIFT, listener._extra_diverts)
+
+    def test_a_failed_divert_is_retried_after_a_wake(self):
+        listener = self._listener(self.MODE_SHIFT)
+        listener._extra_diverts.clear()
+        listener._dev = Mock()
+        listener._wake_reconfigure_pending = True
+        with patch("builtins.print"):
+            listener._consume_wake_reconfiguration()
+        self._sync(listener)
+        self.assertIn(self.MODE_SHIFT, listener._extra_diverts)
+
+
 class HidLivenessPingTests(unittest.TestCase):
     """A resumed Windows box can leave our HID handle open against a device
     stack it has already replaced: reads never fail, they just never return

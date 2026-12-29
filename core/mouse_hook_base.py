@@ -578,6 +578,13 @@ class BaseMouseHook:
             }
         return extra
 
+    def apply_extra_diverts(self):
+        """Hand changed ``divert_*`` flags to a listener that is already
+        running; a new one reads them when it starts."""
+        update = getattr(self._hid_gesture, "set_extra_diverts", None)
+        if update is not None:
+            update(self._build_extra_diverts())
+
     def _start_hid_listener(self):
         platform_module = getattr(self.__class__, "_platform_module", None)
         listener_cls = getattr(platform_module, "HidGestureListener", HidGestureListener)

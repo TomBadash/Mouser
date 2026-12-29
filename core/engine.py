@@ -245,10 +245,6 @@ class Engine:
                 ring_suppressed_swipes.update(swipe_keys)
         if not defer_wheel_invert:
             self._apply_wheel_invert_setting()
-        # Divert mode shift CID only when the device has the button and
-        # at least one profile maps it to an action.  When no device is
-        # connected yet, assume the button exists (safe: if the device
-        # turns out not to have it, the divert simply has no effect).
         device = getattr(self, "connected_device", None)
         device_buttons = getattr(device, "supported_buttons", None)
 
@@ -268,24 +264,20 @@ class Engine:
                 settle_ms=g_settle, cross_ratio=g_cross,
             )
 
-        has_mode_shift = device_buttons is None or "mode_shift" in device_buttons
-        self.hook.divert_mode_shift = (
-            has_mode_shift
-            and any(
-                pdata.get("mappings", {}).get("mode_shift", "none") != "none"
+        # Divert the mode shift and DPI switch (MX Vertical) controls when any
+        # profile maps them. The catalog is not consulted: with a layout picked
+        # by hand it can miss a button the device has, and firmware without the
+        # control just rejects the request.
+        def _mapped_in_any_profile(button):
+            return any(
+                pdata.get("mappings", {}).get(button, "none") != "none"
                 for pdata in self.cfg.get("profiles", {}).values()
             )
-        )
 
-        # Divert DPI switch CID (0x00FD) on MX Vertical when mapped.
-        has_dpi_switch = device_buttons is None or "dpi_switch" in device_buttons
-        self.hook.divert_dpi_switch = (
-            has_dpi_switch
-            and any(
-                pdata.get("mappings", {}).get("dpi_switch", "none") != "none"
-                for pdata in self.cfg.get("profiles", {}).values()
-            )
-        )
+        self.hook.divert_mode_shift = _mapped_in_any_profile("mode_shift")
+        self.hook.divert_dpi_switch = _mapped_in_any_profile("dpi_switch")
+        if hasattr(self.hook, "apply_extra_diverts"):
+            self.hook.apply_extra_diverts()
 
         # Actions Ring controller — create/recreate on every hook setup so
         # profile switches pick up the new slot list automatically.
