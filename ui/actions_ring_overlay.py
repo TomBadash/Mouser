@@ -179,11 +179,14 @@ class ActionsRingOverlay(QWidget):
         center_x: int,
         center_y: int,
         slot_labels: list[str],
-        ring_diameter: int = 220,
+        ring_diameter: int | None = None,
         interactive: bool = False,
     ) -> None:
         n = len(slot_labels)
         self._slot_labels = list(slot_labels)
+        if ring_diameter is None:
+            # Narrower sectors need a longer arc to hold the same label.
+            ring_diameter = 220 if n <= 4 else 300
         self._ring_diameter = ring_diameter
         self._highlighted_sector = -1
         self._target_sector = -1
@@ -363,6 +366,9 @@ class ActionsRingOverlay(QWidget):
         # labels (word-wrapped, vertically centered in sector)
         painter.setFont(self._label_font)
         max_label_w = outer_r - inner_r - 4
+        if n > 4:
+            chord = 2 * self._label_radius(n) * math.sin(math.pi / n)
+            max_label_w = min(max_label_w, chord - 4)
         wrap_flags = Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap
         for i in range(n):
             reveal = self._sector_reveal[i] if i < len(self._sector_reveal) else 1.0
@@ -455,13 +461,18 @@ class ActionsRingOverlay(QWidget):
         dy = local.y() - self._center.y()
         return angle_to_sector(dx, dy, len(self._slot_labels))
 
+    def _label_radius(self, num_sectors: int) -> float:
+        inner_r = DEAD_ZONE_RADIUS + _INNER_GAP
+        outer_r = self._ring_diameter / 2.0
+        # Many sectors: further out, where they are wide enough for the text.
+        share = 0.5 if num_sectors <= 4 else 0.62
+        return inner_r + (outer_r - inner_r) * share
+
     def _content_position(self, sector_index: int, num_sectors: int) -> QPointF:
         sector_span = 360.0 / num_sectors
         mid_angle_deg = sector_index * sector_span
         mid_angle_rad = math.radians(mid_angle_deg)
-        inner_r = DEAD_ZONE_RADIUS + _INNER_GAP
-        outer_r = self._ring_diameter / 2.0
-        mid_r = (inner_r + outer_r) / 2.0
+        mid_r = self._label_radius(num_sectors)
         x = self._center.x() + mid_r * math.sin(mid_angle_rad)
         y = self._center.y() - mid_r * math.cos(mid_angle_rad)
         return QPointF(x, y)

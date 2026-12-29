@@ -1394,7 +1394,7 @@ LOGI_DEVICE_LAYOUTS = {
                 0.385,
                 label_side="right",
                 label_off_x=120,
-                label_off_y=-120,
+                label_off_y=-40,
             ),
             _hotspot(
                 "xbutton1",
@@ -1418,7 +1418,7 @@ LOGI_DEVICE_LAYOUTS = {
             ),
             _hotspot(
                 "hscroll_left",
-                "Horizontal scroll left",
+                "Scroll left",
                 "mapping",
                 0.45,
                 0.20,
@@ -1428,7 +1428,7 @@ LOGI_DEVICE_LAYOUTS = {
             ),
             _hotspot(
                 "hscroll_right",
-                "Horizontal scroll right",
+                "Scroll right",
                 "mapping",
                 0.55,
                 0.20,

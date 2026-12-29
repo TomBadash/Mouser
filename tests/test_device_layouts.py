@@ -140,12 +140,12 @@ class DeviceLayoutTests(unittest.TestCase):
         self.assertEqual(hotspots["xbutton2"]["label"], "Forward button")
 
         left = hotspots["hscroll_left"]
-        self.assertEqual(left["label"], "Horizontal scroll left")
+        self.assertEqual(left["label"], "Scroll left")
         self.assertEqual(left["summaryType"], "mapping")
         self.assertFalse(left.get("isHScroll", False))
 
         right = hotspots["hscroll_right"]
-        self.assertEqual(right["label"], "Horizontal scroll right")
+        self.assertEqual(right["label"], "Scroll right")
         self.assertEqual(right["summaryType"], "mapping")
         self.assertFalse(right.get("isHScroll", False))
 

@@ -37,6 +37,15 @@ Item {
         return 0
     }
 
+    // Slots go clockwise from the top.
+    function slotDirection(slotIndex, slotCount) {
+        var keys = ["top", "top_right", "right", "bottom_right",
+                    "bottom", "bottom_left", "left", "top_left"]
+        if (slotCount !== 4 && slotCount !== 8)
+            return (s["ring.slot_prefix"] || "Slot ") + (slotIndex + 1)
+        return s["ring.dir_" + keys[slotIndex * (8 / slotCount)]]
+    }
+
     function rebuildSlot(slotIndex, newActionId, customLabel) {
         backend.setActionsRingSlot(slotIndex, newActionId, customLabel || "")
     }
@@ -312,6 +321,106 @@ Item {
 
             Item { width: 1; height: 16 }
 
+            // ── Ring Layout Card (4 vs 8 Sectors) ────────────────────
+            Rectangle {
+                width: parent.width - 72
+                anchors.horizontalCenter: parent.horizontalCenter
+                height: ringLayoutContent.implicitHeight + 40
+                radius: Theme.radius
+                color: actionsRingConfig.theme.bgCard
+                border.width: 1
+                border.color: actionsRingConfig.theme.border
+
+                Column {
+                    id: ringLayoutContent
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: parent.top
+                        margins: 20
+                    }
+                    spacing: 12
+
+                    Row {
+                        width: parent.width
+
+                        Text {
+                            text: s["ring.layout"] || "Ring Layout"
+                            font { family: uiState.fontFamily; pixelSize: 16; bold: true }
+                            color: actionsRingConfig.theme.textPrimary
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - layoutButtonsRow.width
+                        }
+
+                        Row {
+                            id: layoutButtonsRow
+                            spacing: 8
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            Repeater {
+                                model: [4, 8]
+
+                                delegate: Rectangle {
+                                    id: sizeOption
+                                    required property int modelData
+                                    readonly property bool current:
+                                        backend.actionsRingSlotCount === modelData
+                                    width: Math.max(88, sizeText.implicitWidth + 28)
+                                    height: 38
+                                    radius: 10
+                                    color: current
+                                           ? actionsRingConfig.theme.accent
+                                           : sizeMouse.containsMouse
+                                             ? actionsRingConfig.theme.bgCardHover
+                                             : actionsRingConfig.theme.bgSubtle
+                                    border.width: 1
+                                    border.color: current
+                                                  ? actionsRingConfig.theme.accent
+                                                  : actionsRingConfig.theme.border
+
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: sizeText.text
+
+                                    Text {
+                                        id: sizeText
+                                        anchors.centerIn: parent
+                                        text: s["ring.sectors_" + sizeOption.modelData]
+                                        font {
+                                            family: uiState.fontFamily
+                                            pixelSize: 12
+                                            bold: sizeOption.current
+                                        }
+                                        color: sizeOption.current
+                                               ? actionsRingConfig.theme.bgSidebar
+                                               : actionsRingConfig.theme.textPrimary
+                                    }
+
+                                    MouseArea {
+                                        id: sizeMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: backend.setActionsRingSlotCount(
+                                                       sizeOption.modelData)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: s["ring.layout_desc"]
+                              || "Select the number of action sectors in the radial menu"
+                        font { family: uiState.fontFamily; pixelSize: 12 }
+                        color: actionsRingConfig.theme.textSecondary
+                        wrapMode: Text.WordWrap
+                        width: parent.width
+                    }
+                }
+            }
+
+            Item { width: 1; height: 16 }
+
             // ── Ring Slot Editor Card ────────────────────────────────
             Rectangle {
                 width: parent.width - 72
@@ -355,7 +464,7 @@ Item {
                     }
 
                     Repeater {
-                        model: 4
+                        model: backend.actionsRingSlotCount
 
                         delegate: RowLayout {
                             id: slotRow
@@ -365,9 +474,10 @@ Item {
                             spacing: 12
 
                             Text {
-                                text: (s["ring.slot_prefix"] || "Slot ")
-                                      + (slotRow.slotIndex + 1)
-                                Layout.preferredWidth: 60
+                                text: actionsRingConfig.slotDirection(
+                                          slotRow.slotIndex,
+                                          backend.actionsRingSlotCount)
+                                Layout.preferredWidth: 90
                                 font {
                                     family: uiState.fontFamily
                                     pixelSize: 12

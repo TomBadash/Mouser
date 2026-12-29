@@ -192,16 +192,12 @@ class BackendDeviceLayoutTests(unittest.TestCase):
             engine=_FakeEngine(device_connected=True, connected_device=device)
         )
 
-        hscroll_hotspots = [
-            hotspot
-            for hotspot in backend.deviceHotspots
-            if hotspot.get("isHScroll")
-        ]
+        hotspots = {h["buttonKey"]: h for h in backend.deviceHotspots}
 
-        self.assertEqual(len(hscroll_hotspots), 1)
-        self.assertEqual(hscroll_hotspots[0]["buttonKey"], "hscroll_left")
-        self.assertEqual(hscroll_hotspots[0]["summaryType"], "hscroll")
-        self.assertTrue(hscroll_hotspots[0]["isHScroll"])
+        # The wheel tilts both ways: one label for each side.
+        for key in ("hscroll_left", "hscroll_right"):
+            self.assertEqual(hotspots[key]["summaryType"], "mapping")
+            self.assertFalse(hotspots[key].get("isHScroll"))
 
     def test_update_checks_disabled_do_not_start_timer(self):
         cfg = copy.deepcopy(DEFAULT_CONFIG)
@@ -1764,6 +1760,41 @@ class BackendListPropertyMemoizationTests(unittest.TestCase):
         backend.deviceLayoutChanged.emit()
         self.assertIs(backend.knownApps, first)
 
+    def test_ring_size_keeps_the_main_directions(self):
+        backend = self._build()
+        settings = backend._cfg["settings"]
+        settings["actions_ring_slots"] = ["copy", "custom:ctrl+1", "cut", "undo"]
+        settings["actions_ring_slot_labels"] = ["", "One", "", ""]
+
+        with patch("ui.backend.save_config"):
+            backend.setActionsRingSlotCount(8)
+            self.assertEqual(backend.actionsRingSlotCount, 8)
+            self.assertEqual(backend.actionsRingSlots, [
+                "copy", "none", "custom:ctrl+1", "none", "cut", "none", "undo", "none"])
+            self.assertEqual(backend.actionsRingSlotLabels[2], "One")
+
+            backend.setActionsRingSlot(1, "custom:ctrl+2", "Two")
+            backend.setActionsRingSlotCount(4)
+            self.assertEqual(backend.actionsRingSlots,
+                             ["copy", "custom:ctrl+1", "cut", "undo"])
+            self.assertEqual(backend.actionsRingSlotLabels, ["", "One", "", ""])
+
+            # A click by mistake does not lose the other four.
+            backend.setActionsRingSlotCount(8)
+            self.assertEqual(backend.actionsRingSlots[1], "custom:ctrl+2")
+            self.assertEqual(backend.actionsRingSlotLabels[1], "Two")
+
+    def test_ring_size_repairs_short_lists_and_refuses_other_sizes(self):
+        backend = self._build()
+        backend._cfg["settings"]["actions_ring_slots"] = ["copy"]
+        backend._cfg["settings"]["actions_ring_slot_labels"] = []
+        with patch("ui.backend.save_config"):
+            backend.setActionsRingSlotCount(16)
+            self.assertEqual(backend.actionsRingSlots, ["copy"])
+            backend.setActionsRingSlotCount(8)
+        self.assertEqual(backend.actionsRingSlots, ["copy"] + ["none"] * 7)
+        self.assertEqual(backend.actionsRingSlotLabels, [""] * 8)
+
 
 @unittest.skipIf(Backend is None, "PySide6 not installed in test environment")
 class BackendGnomeFocusTests(unittest.TestCase):
@@ -1876,3 +1907,4 @@ class BackendGnomeFocusTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

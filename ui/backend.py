@@ -397,6 +397,7 @@ class Backend(QObject):
         self._ring_overlay = None  # created lazily on first show
         self._ring_visible = False  # thread-safe flag (avoids Qt isVisible() off main thread)
         self._ring_edit_profile = ""  # profile targeted by the ring editor (per-app mode)
+        self._ring_diagonals = {}
 
         # List-property cache invalidation. Each notify signal maps to the
         # subset of caches that depends on it; reads after the next emit
@@ -802,6 +803,48 @@ class Backend(QObject):
             str(labels[i]).strip() if i < len(labels) else ""
             for i in range(len(slots))
         ]
+
+    @Property(int, notify=mappingsChanged)
+    def actionsRingSlotCount(self):
+        return max(4, len(self.actionsRingSlots))
+
+    @Slot(int)
+    def setActionsRingSlotCount(self, count):
+        """Switch the ring between 4 and 8 actions.
+
+        Slots go clockwise from the top, so the four main directions are every
+        second slot of eight. They keep their place in both layouts.
+        """
+        if count not in (4, 8):
+            return
+        slots = list(self.actionsRingSlots)
+        labels = list(self.actionsRingSlotLabels)
+        if len(slots) == count:
+            return
+        old_count = 8 if len(slots) > 4 else 4
+        slots = (slots + ["none"] * old_count)[:old_count]
+        labels = (labels + [""] * old_count)[:old_count]
+        pairs = list(zip(slots, labels))
+        if self.actionsRingUseGlobal:
+            target, key = self._cfg.setdefault("settings", {}), None
+        else:
+            target = self._ring_slots_target_mappings()
+            key = self._ring_edit_profile or self._cfg.get("active_profile", "default")
+        if old_count == count:
+            pass  # an unusual number of slots, only filled up or cut
+        elif count == 4:
+            # Remembered until Mouser closes, so a click by mistake can be undone.
+            self._ring_diagonals[key] = pairs[1::2]
+            pairs = pairs[::2]
+        else:
+            diagonals = self._ring_diagonals.pop(key, [("none", "")] * 4)
+            pairs = [pair for both in zip(pairs, diagonals) for pair in both]
+        target["actions_ring_slots"] = [slot for slot, _ in pairs]
+        target["actions_ring_slot_labels"] = [label for _, label in pairs]
+        save_config(self._cfg)
+        self.mappingsChanged.emit()
+        if self._engine:
+            self._engine.reload_mappings()
 
     @Property(bool, notify=hidFeaturesReadyChanged)
     def hapticSupported(self):
