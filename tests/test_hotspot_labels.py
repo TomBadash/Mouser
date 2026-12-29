@@ -1,6 +1,9 @@
 """Labels around the mouse picture must not cover it in a narrow window (#351)."""
 
+import json
 import os
+import subprocess
+import sys
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -8,9 +11,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PySide6.QtCore import QObject, Property, QUrl, Slot
     from PySide6.QtQml import QQmlComponent, QQmlEngine
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtGui import QGuiApplication
 except ModuleNotFoundError:
-    QApplication = None
+    QGuiApplication = None
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -49,50 +52,70 @@ Item {
 """
 
 
-@unittest.skipIf(QApplication is None, "PySide6 not installed in test environment")
+def measure():
+    """Return each label's position and width for several window widths."""
+    class UiState(QObject):
+        darkMode = Property(bool, lambda self: False, constant=True)
+        fontFamily = Property(str, lambda self: "", constant=True)
+
+    class Locale(QObject):
+        strings = Property("QVariantMap", lambda self: {}, constant=True)
+
+        @Slot(str, result=str)
+        def trButton(self, text):
+            return text
+
+        @Slot(str, result=str)
+        def trAction(self, text):
+            return text
+
+    app = QGuiApplication([])
+    engine = QQmlEngine()
+    ui_state, locale = UiState(), Locale()
+    engine.rootContext().setContextProperty("uiState", ui_state)
+    engine.rootContext().setContextProperty("lm", locale)
+    component = QQmlComponent(engine)
+    component.setData(
+        SCENE, QUrl.fromLocalFile(os.path.join(ROOT, "ui", "qml", "Scene.qml")))
+    scene = component.create()
+    if scene is None:
+        raise RuntimeError(component.errorString())
+    result = {}
+    for width in (1180, 740, 600):
+        scene.setProperty("width", width)
+        result[width] = {
+            side: [scene.findChild(QObject, side).property(name)
+                   for name in ("labelX", "labelWidth")]
+            for side in ("left", "right")
+        }
+    del scene, component, engine, app
+    return result
+
+
+@unittest.skipIf(QGuiApplication is None, "PySide6 not installed in test environment")
 class HotspotLabelTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        class UiState(QObject):
-            darkMode = Property(bool, lambda self: False, constant=True)
-            fontFamily = Property(str, lambda self: "", constant=True)
-
-        class Locale(QObject):
-            strings = Property("QVariantMap", lambda self: {}, constant=True)
-
-            @Slot(str, result=str)
-            def trButton(self, text):
-                return text
-
-            @Slot(str, result=str)
-            def trAction(self, text):
-                return text
-
-        cls.app = QApplication.instance() or QApplication([])
-        cls.engine = QQmlEngine()
-        cls.context = (UiState(), Locale())
-        cls.engine.rootContext().setContextProperty("uiState", cls.context[0])
-        cls.engine.rootContext().setContextProperty("lm", cls.context[1])
-
     def test_labels_stay_beside_the_mouse(self):
-        component = QQmlComponent(self.engine)
-        base = QUrl.fromLocalFile(os.path.join(ROOT, "ui", "qml", "Scene.qml"))
-        component.setData(SCENE, base)
-        scene = component.create()
-        self.assertIsNotNone(scene, component.errorString())
-        for width in (1180, 740, 600):
+        # Text needs a QGuiApplication. Other tests in this process may already
+        # have created a plain QCoreApplication, and there can be only one.
+        run = subprocess.run(
+            [sys.executable, os.path.abspath(__file__), "--measure"],
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        measured = json.loads(run.stdout.splitlines()[-1])
+        self.assertEqual(len(measured), 3)
+        for width, labels in measured.items():
             with self.subTest(width=width):
-                scene.setProperty("width", width)
-                left_edge, right_edge = width / 2 - 130, width / 2 + 130
-                right = scene.findChild(QObject, "right")
-                left = scene.findChild(QObject, "left")
-                self.assertGreaterEqual(right.property("labelX"), right_edge)
-                self.assertLessEqual(
-                    right.property("labelX") + right.property("labelWidth"), width)
-                self.assertGreaterEqual(left.property("labelX"), 0)
-                self.assertLessEqual(
-                    left.property("labelX") + left.property("labelWidth"), left_edge)
+                middle = int(width) / 2
+                x, label_width = labels["right"]
+                self.assertGreaterEqual(x, middle + 130)
+                self.assertLessEqual(x + label_width, int(width))
+                x, label_width = labels["left"]
+                self.assertGreaterEqual(x, 0)
+                self.assertLessEqual(x + label_width, middle - 130)
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if "--measure" in sys.argv:
+        print(json.dumps(measure()), flush=True)
+    else:
+        unittest.main()
