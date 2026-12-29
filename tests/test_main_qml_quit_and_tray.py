@@ -22,7 +22,7 @@ import main_qml
 app = QCoreApplication([])
 if {guarded}:
     from core.mouse_hook_linux import MouseHook
-keep = main_qml._install_quit_signals(app)
+main_qml._install_quit_signals(app)
 if {guarded}:
     hook = MouseHook()
     hook._cleanup_evdev = lambda: print("released", flush=True)

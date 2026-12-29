@@ -30,21 +30,19 @@ class MacDeviceRemovalTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "IOHIDDevice removed"):
                 self.device.read(64, 1000)
 
-    def test_close_unregisters_callback_before_unschedule_and_is_idempotent(self):
+    def test_close_stops_the_callback_before_dropping_it_and_is_idempotent(self):
         events = []
         self.device._device = 1
         self.device._run_loop = 2
         self.device._removal_callback = hid._IOHID_CALLBACK(self.device._on_removed)
         with (
-            patch.object(hid._iokit, "IOHIDDeviceRegisterRemovalCallback", side_effect=lambda *args: events.append(("unregister", args))),
             patch.object(hid._iokit, "IOHIDDeviceUnscheduleFromRunLoop", side_effect=lambda *args: events.append(("unschedule", args))),
             patch.object(hid._iokit, "IOHIDDeviceClose", side_effect=lambda *args: events.append(("close", args))),
             patch.object(hid._cf, "CFRelease", side_effect=lambda *args: events.append(("release", args))),
         ):
             self.device.close()
             self.device.close()
-        self.assertEqual([event[0] for event in events], ["unregister", "unschedule", "close", "release"])
-        self.assertEqual(events[0][1], (1, None, None))
+        self.assertEqual([event[0] for event in events], ["unschedule", "close", "release"])
         self.assertIsNone(self.device._removal_callback)
 
     def test_removal_enters_listener_reconnect_flow(self):

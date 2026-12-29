@@ -1073,14 +1073,12 @@ def _install_quit_signals(app):
 
     Python runs signal handlers only between bytecodes, so while Qt's loop
     waits in C a SIGTERM would do nothing until the session manager gives up
-    and kills the process. The wakeup socket makes Qt return to Python.
+    and kills the process. The wakeup pipe makes Qt return to Python.
     A second signal ends the process at once, in case closing hangs.
     """
-    import socket
-
-    reader, writer = socket.socketpair()
-    reader.setblocking(False)
-    writer.setblocking(False)
+    reader, writer = os.pipe()
+    os.set_blocking(reader, False)
+    os.set_blocking(writer, False)
 
     def _on_signal(signum, _frame):
         signal.signal(signum, signal.SIG_DFL)
@@ -1088,18 +1086,17 @@ def _install_quit_signals(app):
 
     for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(signum, _on_signal)
-    signal.set_wakeup_fd(writer.fileno(), warn_on_full_buffer=False)
+    signal.set_wakeup_fd(writer, warn_on_full_buffer=False)
 
     def _drain(*_args):
         try:
-            reader.recv(64)
+            os.read(reader, 64)
         except OSError:
             pass
 
-    notifier = QSocketNotifier(reader.fileno(), QSocketNotifier.Read, app)
+    notifier = QSocketNotifier(reader, QSocketNotifier.Read, app)
     notifier.activated.connect(_drain)
-    # The sockets must live as long as the app.
-    return notifier, reader, writer
+    return notifier
 
 
 def _tray_tooltip(backend, tr) -> str:
@@ -1221,7 +1218,7 @@ def main():
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     if sys.platform.startswith("linux"):
         # Before the engine: the evdev crash guard calls the handler it replaces.
-        _quit_signals = _install_quit_signals(app)  # noqa: F841 (keeps it alive)
+        _install_quit_signals(app)
 
     if sys.platform == "darwin":
         # SIGUSR1 thread dump (useful for debugging on macOS)
