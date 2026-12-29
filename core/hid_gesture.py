@@ -925,6 +925,8 @@ BT_DEV_IDX     = 0xFF        # device-index for direct Bluetooth
 # Known Logi Bolt receiver PID.
 # Source: https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/base_usb.py
 BOLT_RECEIVER_PID = 0xC548
+# Lightspeed receivers of the G502 LIGHTSPEED and G502 X (same source).
+LIGHTSPEED_RECEIVER_PIDS = (0xC539, 0xC547)
 FEAT_IROOT     = 0x0000
 FEAT_REPROG_V4 = 0x1B04      # Reprogrammable Controls V4
 FEAT_ADJ_DPI   = 0x2201      # Adjustable DPI
@@ -1221,6 +1223,7 @@ class HidGestureListener:
         self._last_battery_event = None
         self._connected_device_info = None
         self._last_controls = []   # REPROG_V4 controls from last connection
+        self._feature_lookup_answered = False
         self._consecutive_request_timeouts = 0
         self._wireless_status_idx = None    # feature index of 0x1D4B
         # Divert health check (see _maybe_verify_divert).
@@ -1655,11 +1658,28 @@ class HidGestureListener:
         hi = (feature_id >> 8) & 0xFF
         lo = feature_id & 0xFF
         resp = self._request(0x00, 0, [hi, lo, 0x00], timeout_ms=timeout_ms)
+        # Tells "the device says it has no such feature" from "no answer".
+        self._feature_lookup_answered = resp is not None
         if resp:
             _, _, _, _, p = resp
             if p and p[0] != 0:
                 return p[0]
         return None
+
+    def _connects_without_reprog(self, pid, device_spec):
+        """True for a mouse without REPROG_V4 that is still worth connecting
+        to, for its DPI (issue #231). Call right after the REPROG_V4 lookup."""
+        if not self._feature_lookup_answered:
+            return False
+        flagged = getattr(device_spec, "connect_without_reprog", False)
+        if not flagged and pid not in LIGHTSPEED_RECEIVER_PIDS:
+            return False
+        if self._find_feature(FEAT_ADJ_DPI, timeout_ms=400) is None:
+            return False
+        if flagged:
+            return True
+        spec = resolve_device(product_name=self._query_device_name())
+        return getattr(spec, "connect_without_reprog", False)
 
     def _query_device_name(self):
         """Query device name via HID++ feature 0x0005 (DEVICE_NAME_TYPE)."""
@@ -2636,8 +2656,13 @@ class HidGestureListener:
         """
         if not self._wake_reconfigure_pending:
             return False
-        if self._dev is None or self._feat_idx is None:
+        if self._dev is None:
             return False
+        if self._feat_idx is None:
+            # No diverted buttons to restore (G502), only settings to replay.
+            self._wake_reconfigure_pending = False
+            self._notify_wake()
+            return True
         if (self._held or getattr(self, "_native_hold", False)
                 or any(info["held"] for info in self._extra_diverts.values())):
             return False
@@ -3322,9 +3347,19 @@ class HidGestureListener:
         }
         skip_cooled = bool(cooled) and len(cooled) < len(infos)
 
-        for info in infos:
+        # A mouse without REPROG_V4 is only tried after every other interface,
+        # and not while the mouse used last, one that has it, is still listed:
+        # that one may just be asleep.
+        awaiting_cached = (
+            cached_candidate is not None
+            and (cached_device or {}).get("feat_idx_reprog") is not None
+        )
+        attempts = [(info, None) for info in infos]
+
+        for info, dpi_only_idx in attempts:     # grows while it is iterated
             cand_key = _candidate_cooldown_key(info)
-            if skip_cooled and cand_key in cooled:
+            candidate_info = info
+            if dpi_only_idx is None and skip_cooled and cand_key in cooled:
                 print(
                     "[HidGesture] Skipping recently-incompatible interface "
                     f"PID=0x{int(info.get('product_id', 0) or 0):04X} "
@@ -3469,16 +3504,34 @@ class HidGestureListener:
                 )
             else:
                 idx_order = default_idx_order
+            if dpi_only_idx is not None:
+                idx_order = (dpi_only_idx,)
             reprog_found = False
             hidpp_name = None
             for idx in idx_order:
                 self._dev_idx = idx
-                fi = self._find_feature(FEAT_REPROG_V4, timeout_ms=probe_ms)
-                if fi is not None:
+                fi = None
+                if dpi_only_idx is None:
+                    fi = self._find_feature(FEAT_REPROG_V4, timeout_ms=probe_ms)
+                    if fi is None and self._connects_without_reprog(pid, device_spec):
+                        if awaiting_cached and any(
+                            other is not candidate_info
+                            and _candidate_matches_cache(other, cached_candidate)
+                            for other in infos
+                        ):
+                            print("[HidGesture] Leaving this mouse alone: the one "
+                                  "used last is still listed")
+                        else:
+                            attempts.append((candidate_info, idx))
+                if fi is not None or dpi_only_idx is not None:
                     reprog_found = True
                     self._feat_idx = fi
-                    print(f"[HidGesture] Found REPROG_V4 @0x{fi:02X}  "
-                          f"PID=0x{pid:04X} devIdx=0x{idx:02X}")
+                    if fi is None:
+                        print(f"[HidGesture] No REPROG_V4, connecting for DPI only  "
+                              f"PID=0x{pid:04X} devIdx=0x{idx:02X}")
+                    else:
+                        print(f"[HidGesture] Found REPROG_V4 @0x{fi:02X}  "
+                              f"PID=0x{pid:04X} devIdx=0x{idx:02X}")
                     # Query actual device name via HID++ (resolves
                     # USB receivers that report a generic PID/name).
                     hidpp_name = self._query_device_name()
@@ -3652,7 +3705,7 @@ class HidGestureListener:
                             f"[HidGesture] THUMB_WHEEL @0x{tw_fi:02X} "
                             f"divertedRes={self._thumbwheel_multiplier}"
                         )
-                    if self._divert():
+                    if fi is None or self._divert():
                         # Install BEFORE _divert_extras so it lands in the
                         # same setCidReporting round. Pass the live REPROG_V4
                         # controls so the helper can refuse to divert CIDs the
@@ -3710,7 +3763,7 @@ class HidGestureListener:
                                     "name": hidpp_name or product,
                                     "dev_idx": int(idx),
                                     "transport": actual_transport,
-                                    "feat_idx_reprog": int(fi),
+                                    "feat_idx_reprog": fi,
                                 },
                             )
                         except Exception as exc:

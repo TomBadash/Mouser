@@ -152,6 +152,13 @@ class SimulatedMouse:
              (0x005B, 0x0171), (0x005D, 0x0171), (VIRTUAL_GESTURE, 0x03A0)],
             pid=pid, slot=slot)
 
+    @classmethod
+    def g502(cls, *, name="G502 HERO Gaming Mouse", pid=0xC08B, slot=DIRECT):
+        """A gaming mouse without REPROG_V4 (#231)."""
+        return cls(
+            name, [0x0001, NAME, 0x0003, RELINK, UNIFIED_BATTERY, DPI,
+                   HIRES_WHEEL, 0x8100, 0x8110], [], pid=pid, slot=slot)
+
     # ── what a person does to the mouse ───────────────────────────
     def _forget(self):
         self.dpi = self.default_dpi
@@ -362,26 +369,27 @@ class _Handle:
 class _Bus:
     """Stands in for the ``hid`` module."""
 
-    def __init__(self, mouse):
-        self._mouse = mouse
+    def __init__(self, *mice):
+        self._mice = mice
 
-    def _path(self):
-        return f"sim-{self._mouse.pid:04x}-{self._mouse.path_number}".encode()
+    @staticmethod
+    def _path(mouse):
+        return f"sim-{mouse.pid:04x}-{mouse.path_number}".encode()
 
     def find(self, path):
-        return self._mouse if self._mouse.present and path == self._path() else None
+        for mouse in self._mice:
+            if mouse.present and path == self._path(mouse):
+                return mouse
+        return None
 
     def enumerate(self, _vendor=0, _product=0):
-        mouse = self._mouse
-        if not mouse.present:
-            return []
         return [{
-            "path": self._path(), "vendor_id": LOGITECH, "product_id": mouse.pid,
+            "path": self._path(mouse), "vendor_id": LOGITECH, "product_id": mouse.pid,
             "usage_page": 0xFF00 if mouse.slot != DIRECT else 0xFF43,
             "usage": 2,
             "product_string": mouse.name if mouse.slot == DIRECT else "USB Receiver",
             "transport": "Bluetooth" if mouse.slot == DIRECT else None,
-        }]
+        } for mouse in self._mice if mouse.present]
 
     def device(self):
         return _Handle(self)
@@ -448,8 +456,9 @@ class _NoAppDetector:
 class MouserRig:
     """Mouser running against a simulated mouse. Use as a context manager."""
 
-    def __init__(self, mouse, *, mappings=None, **settings):
+    def __init__(self, mouse, *, others=(), mappings=None, **settings):
         self.mouse = mouse
+        self.others = others                # more mice on the same computer
         self.cfg = copy.deepcopy(DEFAULT_CONFIG)
         self.cfg["settings"].update(settings)
         self.cfg["profiles"]["default"]["mappings"].update(mappings or {})
@@ -465,7 +474,7 @@ class MouserRig:
             self.cache = {"candidate": candidate, "device": device}
 
         replacements = [
-            (hid_gesture, "_hid", _Bus(self.mouse)),
+            (hid_gesture, "_hid", _Bus(self.mouse, *self.others)),
             (hid_gesture, "HIDAPI_OK", True),
             (hid_gesture, "_HID_API_STYLE", "hidapi"),
             (hid_gesture, "_BACKEND_PREFERENCE", "hidapi"),
