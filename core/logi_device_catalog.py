@@ -563,6 +563,7 @@ LOGI_DEVICE_SPECS = (
 LOGI_DEVICE_LAYOUTS = {
     # The picture is from above, so the side keys and the thumb gesture button are
     # hidden under the edge: their dots mark where to reach for them.
+    # The 1-2-3 (Easy-Switch) button has no dot: the mouse does not report it.
     "m720_triathlon": _layout(
         "m720_triathlon",
         "M720 Triathlon Multi-Device Mouse",
