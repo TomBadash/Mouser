@@ -265,6 +265,7 @@ DEFAULT_CONFIG = {
     },
     "settings": {
         "start_minimized": True,
+        "hide_menu_bar_icon": False,  # macOS
         "start_at_login": False,
         "hscroll_threshold": 0.1,
         "invert_hscroll": False,  # swap horizontal scroll directions

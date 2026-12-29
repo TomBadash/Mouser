@@ -1,3 +1,4 @@
+import threading
 import copy
 import unittest
 from types import SimpleNamespace
@@ -304,6 +305,20 @@ class EngineHorizontalScrollTests(unittest.TestCase):
         self.assertEqual(len(battery_threads), 1)
         first_thread.join.assert_not_called()
         self.assertIs(engine._battery_poll_thread, first_thread)
+
+    def test_closing_while_the_mouse_connects_does_not_raise(self):
+        engine = self._make_engine()
+        real_start = threading.Thread.start
+
+        def close_before_start(thread):
+            if thread.name == "BatteryPoll":
+                engine.stop()
+            real_start(thread)
+
+        with patch.object(threading.Thread, "start", close_before_start):
+            engine._on_connection_change(True)
+        self.assertFalse(engine._battery_poll_thread.is_alive()
+                         and not engine._battery_poll_stop.is_set())
 
     def test_start_applies_saved_dpi_without_reading_device_dpi(self):
         engine = self._make_engine()

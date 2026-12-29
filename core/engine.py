@@ -1537,13 +1537,16 @@ class Engine:
                 pass
         if connected and connection_changed:
             self._battery_poll_stop = threading.Event()
-            self._battery_poll_thread = threading.Thread(
+            poller = threading.Thread(
                 target=self._battery_poll_loop,
                 args=(self._battery_poll_stop,),
                 daemon=True,
                 name="BatteryPoll",
             )
-            self._battery_poll_thread.start()
+            # Published once it runs: stop() joins it from another thread, and
+            # joining a thread that has not started raises.
+            poller.start()
+            self._battery_poll_thread = poller
         # A reconnect edge replays even when hid-ready did not flip: the
         # listener's asleep path reports the disconnect while keeping its
         # device info, and the later sleep-timeout cleanup clears it without
