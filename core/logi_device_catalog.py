@@ -108,8 +108,8 @@ M590_BUTTONS = (
     "hscroll_right",
 )
 
-# Logitech Lift: the usual three buttons plus the DPI button behind the wheel
-# (CID 0x00FD, as on the MX Vertical).
+# Logitech Lift and Signature Plus M750: the usual three buttons plus the DPI
+# button behind the wheel (CID 0x00FD, as on the MX Vertical).
 LIFT_BUTTONS = (
     "middle",
     "xbutton1",
@@ -213,6 +213,7 @@ LOGI_DEVICE_SPECS = (
             "MX Master 4 for Mac",
             "MX Master 4 for Business",
             "MX_Master_4",
+            "MX Master 4 Special Edition",
         ),
         "ui_layout": "mx_master_4",
         "image_asset": "logitech-mice/mx_master_4/mouse.png",
@@ -456,6 +457,16 @@ LOGI_DEVICE_SPECS = (
         "dpi_min": 400,
         "dpi_max": 4000,
     },
+    # From the device dump in issue #203.
+    {
+        "key": "m750",
+        "display_name": "Signature Plus M750",
+        "aliases": ("Signature Plus M750 L", "Logitech Signature Plus M750"),
+        "ui_layout": "m750",
+        "image_asset": "icons/mouse-simple.svg",
+        "supported_buttons": LIFT_BUTTONS,
+        "dpi_max": 4000,
+    },
     {
         "key": "ergo_m575",
         "display_name": "ERGO M575 Trackball",
@@ -498,7 +509,6 @@ LOGI_DEVICE_SPECS = (
         "ui_layout": "g502",
         "image_asset": "icons/mouse-simple.svg",
         "supported_buttons": G502_BUTTONS,
-        "connect_without_reprog": True,
         "dpi_min": 100,
         "dpi_max": 25600,
     },
@@ -513,7 +523,6 @@ LOGI_DEVICE_SPECS = (
         "ui_layout": "g502",
         "image_asset": "icons/mouse-simple.svg",
         "supported_buttons": G502_BUTTONS,
-        "connect_without_reprog": True,
         "dpi_min": 100,
         "dpi_max": 25600,
     },
@@ -529,7 +538,6 @@ LOGI_DEVICE_SPECS = (
         "ui_layout": "g502",
         "image_asset": "icons/mouse-simple.svg",
         "supported_buttons": G502_BUTTONS,
-        "connect_without_reprog": True,
         "dpi_min": 100,
         "dpi_max": 25600,
     },
@@ -546,7 +554,6 @@ LOGI_DEVICE_SPECS = (
         "ui_layout": "g502",
         "image_asset": "icons/mouse-simple.svg",
         "supported_buttons": G502_BUTTONS,
-        "connect_without_reprog": True,
         "dpi_min": 200,
         "dpi_max": 12000,
     },
@@ -662,7 +669,12 @@ LOGI_DEVICE_LAYOUTS = {
         ),
         "hotspots": [],
     },
-    # No artwork yet for these three either: the window lists their buttons.
+    # No artwork yet for these either: the window lists their buttons.
+    "m750": _button_list_layout(
+        "m750",
+        "Signature Plus M750",
+        "Middle click, back, forward and the DPI button can be remapped.",
+    ),
     "lift": _button_list_layout(
         "lift",
         "Logitech Lift",

@@ -128,9 +128,6 @@ class LogiDeviceSpec:
     # Optional second thumb-area control to divert as a button-only extra
     # (no rawXY) alongside the active gesture CID.
     thumb_button_cid: int | None = None
-    # The device has no REPROG_CONTROLS_V4, so connect for its DPI and leave
-    # the buttons to the OS hook (G502 family).
-    connect_without_reprog: bool = False
 
     def matches(self, product_id=None, product_name=None) -> bool:
         if product_id is not None and int(product_id) in self.product_ids:
