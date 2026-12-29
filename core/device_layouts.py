@@ -162,24 +162,29 @@ GENERIC_MOUSE_BUTTONS_LAYOUT = {
     ],
 }
 
-# Tecknet TK-MS029: the asset is a real top-down photo of the mouse cropped to
-# its body (382x594).  Coordinates were measured on that photo: wheel centre
-# (380, 180), and the two halves of the DPI rocker under the wheel at
-# (379, 266) and (379, 284) -- only 18 px apart on a 594 px tall photo, which is
-# why those two dots are drawn smaller (dotScale) instead of covering the rocker.
-# The side scroll wheel is horizontal scroll (AC Pan), not a button, so it gets
-# no hotspot.
+# Tecknet TK-MS029: the asset is a three-quarter view of the mouse that shows
+# the main wheel, the side scroll wheel and both side buttons -- the top-down
+# photo only shows the wheel and the (device-local) DPI button, so the side
+# buttons had nowhere to sit on it.  Coordinates were measured on the 1200x680
+# asset: main wheel centre (700, 228), side scroll wheel (295, 265), front
+# side button (835, 305) and rear side button (705, 370).
+#
+# Button set mirrors the MX Master 3S layout minus its gesture button (this
+# mouse has none): wheel click, back/forward, and horizontal scroll from the
+# side wheel.  The side wheel reports AC Pan, which macOS delivers as a plain
+# horizontal scroll event, so it is remapped through the same OS hook path as
+# the buttons.
 TECKNET_MS029_LAYOUT = {
     "key": "tecknet_ms029",
     "label": "Tecknet MS029",
     "image_asset": "tecknet-mice/ms029/mouse.png",
-    "image_width": 270,
-    "image_height": 420,
+    "image_width": 460,
+    "image_height": 261,
     "interactive": True,
     "manual_selectable": True,
     "note": (
-        "Plain HID mouse: the wheel click and the two halves of the rocker "
-        "under the wheel are remapped through the OS mouse hook. No gesture "
+        "Plain HID mouse: the wheel click, the two side buttons and the side "
+        "scroll wheel are remapped through the OS mouse hook. No gesture "
         "button, no software DPI, no battery."
     ),
     "hotspots": [
@@ -187,35 +192,45 @@ TECKNET_MS029_LAYOUT = {
             "buttonKey": "middle",
             "label": "Middle button",
             "summaryType": "mapping",
-            "normX": 0.5812,
-            "normY": 0.2003,
+            "normX": 0.5833,
+            "normY": 0.3353,
             "labelSide": "right",
-            "labelOffX": 130,
+            "labelOffX": 150,
             "labelOffY": -60,
         },
         {
-            # Upper half of the rocker reports HID button 5 -> xbutton2.
+            # Front side button reports HID button 5 -> xbutton2.
             "buttonKey": "xbutton2",
-            "label": "Upper rocker button",
+            "label": "Forward button",
             "summaryType": "mapping",
-            "normX": 0.5772,
-            "normY": 0.359,
+            "normX": 0.6958,
+            "normY": 0.4485,
             "labelSide": "right",
-            "labelOffX": 130,
-            "labelOffY": 30,
-            "dotScale": 0.55,
+            "labelOffX": 120,
+            "labelOffY": -20,
         },
         {
-            # Lower half of the rocker reports HID button 4 -> xbutton1.
+            # Rear side button reports HID button 4 -> xbutton1.
             "buttonKey": "xbutton1",
-            "label": "Lower rocker button",
+            "label": "Back button",
             "summaryType": "mapping",
-            "normX": 0.5772,
-            "normY": 0.3902,
+            "normX": 0.5875,
+            "normY": 0.5441,
             "labelSide": "right",
-            "labelOffX": 130,
-            "labelOffY": 80,
-            "dotScale": 0.55,
+            "labelOffX": 140,
+            "labelOffY": 60,
+        },
+        {
+            # Side scroll wheel: AC Pan, surfaces as horizontal scroll.
+            "buttonKey": "hscroll_left",
+            "label": "Horizontal scroll",
+            "summaryType": "hscroll",
+            "normX": 0.2458,
+            "normY": 0.3897,
+            "labelSide": "left",
+            "labelOffX": -170,
+            "labelOffY": -40,
+            "isHScroll": True,
         },
     ],
 }

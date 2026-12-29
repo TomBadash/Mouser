@@ -6,9 +6,9 @@ existing config button key (``dpi_switch``). The mapping only applies while the
 connected device advertises that button, so the same number on any other mouse
 stays a pass-through.
 
-No shipped profile claims ``dpi_switch`` today (the Tecknet TK-MS029 rocker is
-buttons 4/5, verified on hardware), so the tests build a synthetic profile to
-exercise the machinery.
+No shipped profile claims ``dpi_switch`` today (the Tecknet TK-MS029 side
+buttons are buttons 4/5 and its DPI is on-device only, verified on hardware),
+so the tests build a synthetic profile to exercise the machinery.
 """
 
 import importlib
@@ -268,7 +268,8 @@ class LinuxExtraButtonTests(unittest.TestCase):
 
         self.assertEqual(device.key, "tecknet_ms029")
         self.assertEqual(
-            device.supported_buttons, ("middle", "xbutton1", "xbutton2")
+            device.supported_buttons,
+            ("middle", "xbutton1", "xbutton2", "hscroll_left", "hscroll_right"),
         )
         self.assertEqual(device.source, "evdev")
 

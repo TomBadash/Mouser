@@ -24,8 +24,8 @@ Item {
     property string labelSide: "right"    // "left" or "right"
     property real labelOffX: 120          // x offset for annotation
     property real labelOffY: -30          // y offset for annotation
-    // Per-hotspot dot size.  Controls that sit a few pixels apart (a rocker
-    // under the wheel, for instance) get < 1 so their dots stay distinguishable.
+    // Per-hotspot dot size.  Controls that sit a few pixels apart (two side
+    // buttons, for instance) get < 1 so their dots stay distinguishable.
     property real dotScale: 1.0
 
     // ── Computed centre ───────────────────────────────────────

@@ -824,7 +824,7 @@ _LAYOUT_BUTTONS = {
     # Plain HID mice (no HID++) gained from core/device_profiles.py: middle,
     # back, forward and an optional extra top button reported as dpi_switch.
     "generic_mouse_buttons": ("middle", "xbutton1", "xbutton2", "dpi_switch"),
-    "tecknet_ms029": ("middle", "xbutton1", "xbutton2"),
+    "tecknet_ms029": ("middle", "xbutton1", "xbutton2", "hscroll_left", "hscroll_right"),
 }
 
 

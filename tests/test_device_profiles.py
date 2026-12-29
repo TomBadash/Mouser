@@ -73,13 +73,16 @@ class DeviceProfileRegistryTests(unittest.TestCase):
 
     def test_tecknet_profile_advertises_only_buttons_the_mouse_sends(self):
         # Verified against the TK-MS029 report descriptor: 5 button bits, where
-        # the two halves of the DPI rocker are buttons 4 and 5 (xbutton1/2).
-        # There is no sixth button event, so dpi_switch must not be claimed.
+        # buttons 4 and 5 are the two side buttons (xbutton1/2), plus one AC
+        # Pan usage for the side scroll wheel (hscroll).  There is no sixth
+        # button event, so dpi_switch must not be claimed, and the mouse has no
+        # gesture button.
         self.assertEqual(
             TECKNET_MS029_PROFILE.buttons,
-            ("middle", "xbutton1", "xbutton2"),
+            ("middle", "xbutton1", "xbutton2", "hscroll_left", "hscroll_right"),
         )
         self.assertNotIn("dpi_switch", TECKNET_MS029_PROFILE.buttons)
+        self.assertNotIn("gesture", TECKNET_MS029_PROFILE.buttons)
         self.assertEqual(TECKNET_MS029_PROFILE.dpi_max, 4800)
         self.assertEqual(TECKNET_MS029_PROFILE.ui_layout, "tecknet_ms029")
 
@@ -107,7 +110,7 @@ class ProfileToDeviceInfoTests(unittest.TestCase):
         self.assertEqual(info.ui_layout, "tecknet_ms029")
         self.assertEqual(
             info.supported_buttons,
-            ("middle", "xbutton1", "xbutton2"),
+            ("middle", "xbutton1", "xbutton2", "hscroll_left", "hscroll_right"),
         )
 
     def test_device_info_has_no_hidpp_capabilities(self):

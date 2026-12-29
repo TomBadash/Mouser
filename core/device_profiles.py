@@ -18,9 +18,10 @@ Design rules (see docs/teknet-port.md):
 * The Logitech catalog is *not* rewritten.  ``resolve_device_profile`` only
   answers questions about non-HID++ mice.
 * Profiles never claim a button the mouse cannot send.  A profile with
-  ``supports_dpi=False`` gets no software DPI control even if it has a DPI
-  rocker (the rocker halves are then plain OS buttons, so they are listed as
-  ``xbutton1``/``xbutton2`` and reported through the ordinary mouse hook).
+  ``supports_dpi=False`` gets no software DPI control even if the mouse has a
+  DPI control on its body (that control then never reaches the host, and the
+  buttons the mouse does report -- e.g. its side buttons -- are listed as
+  ``xbutton1``/``xbutton2`` and go through the ordinary mouse hook).
 * Matching is conservative: exact vendor + product id first, then vendor +
   name pattern.  Name alone never matches across vendors, so an unrelated
   device that happens to share a word is never hijacked.
@@ -94,21 +95,22 @@ def _normalize_name(value) -> str:
     return " ".join(str(value).strip().lower().replace("_", " ").split())
 
 
-TECKNET_BUTTONS = ("middle", "xbutton1", "xbutton2")
+TECKNET_BUTTONS = ("middle", "xbutton1", "xbutton2", "hscroll_left", "hscroll_right")
 
 # Tecknet TK-MS029 (BEKEN radio, verified on hardware).  Its HID report
 # descriptor exposes exactly five button bits and one AC Pan usage:
 #
 #   button 1 = left, 2 = right, 3 = wheel click,
-#   button 4 = lower half of the rocker under the wheel,
-#   button 5 = upper half of the same rocker,
+#   button 4 = rear side button (below the side wheel),
+#   button 5 = front side button (below the side wheel),
 #   AC Pan   = the side scroll wheel (horizontal scroll, no button).
 #
-# So the rocker is two ordinary OS buttons (xbutton1/xbutton2) and there is
-# no sixth button event: the mouse's DPI levels are changed on the device, not
-# reported to the host.  The profile claims just the three buttons every plain
-# HID mouse has, which keeps it honest for the whole Tecknet family matched by
-# vendor + product id or vendor + name pattern.
+# So the two side buttons are ordinary OS buttons (xbutton1/xbutton2), the
+# side wheel drives horizontal scrolling, and there is no sixth button event:
+# the mouse's DPI levels are changed on the device, not reported to the host.
+# The profile claims exactly those five controls -- the same set the MX Master
+# 3S layout uses, minus its gesture button -- which keeps it honest for the
+# whole Tecknet family matched by vendor + product id or vendor + name pattern.
 TECKNET_MS029_PROFILE = DeviceProfile(
     key="tecknet_ms029",
     display_name="Tecknet MS029 Mouse",

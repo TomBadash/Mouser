@@ -200,11 +200,11 @@ Reconnect the mouse, then start Mouser with `./Mouser`. You do not need to run i
 | **G502 family** | 🟡 Middle, back, forward, wheel tilt and DPI. No mouse picture yet. |
 | **Other G series mice** (G203, G304, G603, G703 and similar) | 🔎 Middle, back and forward buttons, and DPI. Not tried on real mice yet. |
 | **Other Logitech mice** | 🔎 Often detected, with the basic buttons |
-| **Tecknet TK-MS029** (and similar Tecknet mice) | 🟡 Wheel click and the two buttons under the wheel, on a picture of the mouse. No DPI, gesture or battery controls — see below. |
+| **Tecknet TK-MS029** (and similar Tecknet mice) | 🟡 Wheel click, the two side buttons and side-wheel horizontal scroll, on a picture of the mouse. No gesture, mode-shift, DPI or battery controls — see below. |
 
 "Full" means Mouser shows a picture of your mouse and you can set each button it supports by clicking it.
 
-**Mice that are not Logitech** are read as plain HID devices, so Mouser can only remap the buttons the mouse itself sends. They have no gesture button, no battery readout, and their DPI is changed on the mouse — Mouser stores your DPI preference but cannot set it. A Tecknet TK-MS029 is recognised by itself and shows a picture of your mouse: its wheel click and the two halves of the rocker under the wheel can each be set. Its side wheel scrolls sideways and cannot be remapped, and its DPI is set on the mouse only. On any mouse Mouser detects you can also pick the **Generic 5-button mouse** layout by hand.
+**Mice that are not Logitech** are read as plain HID devices, so Mouser can only remap the buttons the mouse itself sends. They have no gesture button, no battery readout, and their DPI is changed on the mouse — Mouser stores your DPI preference but cannot set it. A Tecknet TK-MS029 is recognised by itself and shows a picture of your mouse: the wheel click, both side buttons and the sideways scroll from the side wheel can each be set — the same set an MX Master 3S offers, minus its gesture button. Its DPI is set on the mouse only. On any mouse Mouser detects you can also pick the **Generic 5-button mouse** layout by hand.
 
 **Yours is missing or not quite right?** You can help without writing code: in Mouser, click **Copy device info** below the mouse and paste it into a [device request](https://github.com/TomBadash/Mouser/issues/new?template=device_request.yml).
 

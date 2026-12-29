@@ -1,3 +1,4 @@
+import math
 import unittest
 from pathlib import Path
 
@@ -329,7 +330,15 @@ class DeviceLayoutTests(unittest.TestCase):
         layout = get_device_layout(TECKNET_MS029_PROFILE.ui_layout)
         hotspot_keys = {hotspot["buttonKey"] for hotspot in layout["hotspots"]}
 
-        self.assertEqual(hotspot_keys, set(TECKNET_MS029_PROFILE.buttons))
+        # Every hotspot must be a button the profile advertises.  The side wheel
+        # has one hotspot (horizontal scroll) that covers both directions, the
+        # same way the MX Master 3S layout draws its thumbwheel.
+        self.assertTrue(hotspot_keys.issubset(set(TECKNET_MS029_PROFILE.buttons)))
+        self.assertEqual(
+            hotspot_keys,
+            {"middle", "xbutton1", "xbutton2", "hscroll_left"},
+        )
+        self.assertIn("hscroll_right", TECKNET_MS029_PROFILE.buttons)
 
     def test_every_profile_layout_has_an_asset_and_only_supported_hotspots(self):
         image_root = Path(__file__).resolve().parents[1] / "images"
@@ -348,25 +357,40 @@ class DeviceLayoutTests(unittest.TestCase):
         self.assertEqual(layout["label"], "Tecknet MS029")
         self.assertEqual(layout["image_asset"], "tecknet-mice/ms029/mouse.png")
         self.assertTrue(layout["manual_selectable"])
-        # The side scroll wheel is horizontal scroll, not a button: three
-        # hotspots only, matching the profile's buttons.
+        # Same control set as the MX Master 3S layout minus its gesture button:
+        # wheel click, the two side buttons and the side scroll wheel.
         self.assertEqual(
             {hotspot["buttonKey"] for hotspot in layout["hotspots"]},
-            {"middle", "xbutton1", "xbutton2"},
+            {"middle", "xbutton1", "xbutton2", "hscroll_left"},
         )
 
-    def test_tecknet_rocker_hotspots_do_not_cover_each_other(self):
-        # The two rocker halves sit ~18 px apart on the 594 px source photo; the
-        # dots must stay smaller than their separation so both remain clickable.
+    def test_tecknet_side_wheel_hotspot_is_horizontal_scroll(self):
+        layout = get_device_layout("tecknet_ms029")
+        by_key = {hotspot["buttonKey"]: hotspot for hotspot in layout["hotspots"]}
+
+        self.assertTrue(by_key["hscroll_left"].get("isHScroll"))
+        self.assertEqual(by_key["hscroll_left"]["summaryType"], "hscroll")
+        for key in ("middle", "xbutton1", "xbutton2"):
+            self.assertFalse(by_key[key].get("isHScroll", False))
+
+    def test_tecknet_side_button_hotspots_do_not_cover_each_other(self):
+        # The two side buttons sit next to each other on the three-quarter view;
+        # the dots must stay smaller than their separation so both remain
+        # clickable.
         layout = get_device_layout("tecknet_ms029")
         by_key = {hotspot["buttonKey"]: hotspot for hotspot in layout["hotspots"]}
         upper = by_key["xbutton2"]
         lower = by_key["xbutton1"]
-        separation_px = abs(upper["normY"] - lower["normY"]) * layout["image_height"]
+        separation_px = math.hypot(
+            (upper["normX"] - lower["normX"]) * layout["image_width"],
+            (upper["normY"] - lower["normY"]) * layout["image_height"],
+        )
         dot_px = 16 * max(upper.get("dotScale", 1.0), lower.get("dotScale", 1.0))
 
-        self.assertLess(upper.get("dotScale", 1.0), 1.0)
         self.assertGreater(separation_px, dot_px)
+        # Front (forward) button sits above/right of the rear (back) one.
+        self.assertGreater(upper["normX"], lower["normX"])
+        self.assertLess(upper["normY"], lower["normY"])
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ from core.device_profiles import (
     profile_to_device_info,
 )
 from core.mouse_hook_base import BaseMouseHook
+from core.logi_devices import get_buttons_for_layout
 
 try:
     from PySide6.QtCore import QCoreApplication
@@ -65,7 +66,7 @@ class HookPresenceTests(unittest.TestCase):
         self.assertEqual(hook.connected_device.display_name, "Tecknet MS029 Mouse")
         self.assertEqual(
             hook.connected_device.supported_buttons,
-            ("middle", "xbutton1", "xbutton2"),
+            ("middle", "xbutton1", "xbutton2", "hscroll_left", "hscroll_right"),
         )
 
     def test_profile_device_makes_the_hook_intercept_events(self):
@@ -374,11 +375,55 @@ class BackendPlainHidDeviceTests(unittest.TestCase):
             self.assertIn(expected, buttons)
         # No sixth button event on this hardware: dpi_switch must stay unmapped.
         self.assertNotIn("dpi_switch", buttons)
+        # The side scroll wheel (AC Pan) is horizontal scroll.
+        for expected in ("hscroll_left", "hscroll_right"):
+            self.assertIn(expected, buttons)
         # Logitech-only HID++ controls stay absent.
         for absent in ("gesture", "smart_shift", "thumb_wheel", "mode_shift"):
             self.assertNotIn(absent, buttons)
 
-    def test_tecknet_layout_exposes_photo_and_three_hotspots(self):
+    def test_tecknet_map_matches_the_mx_master_3s_minus_gesture(self):
+        # The point of the port: the Tecknet should offer the same controls the
+        # MX Master 3S does, except the gesture button (this mouse has none).
+        device = profile_to_device_info(
+            TECKNET_MS029_PROFILE,
+            vendor_id=0x25A7,
+            product_id=0xFAA0,
+            product_name="Tecknet TK-MS029",
+        )
+        backend = self._make_backend(device)
+
+        backend._handleConnectionChange(True)
+
+        mx_buttons = set(get_buttons_for_layout("mx_master_3s") or ())
+        # Two MX Master 3S controls have no Tecknet counterpart event: the
+        # gesture button (and its swipe owners), and mode shift -- the pill
+        # under the Tecknet wheel changes DPI on the device and never reaches
+        # the host, so there is nothing to remap.
+        mx_buttons = {
+            b for b in mx_buttons
+            if not b.startswith("gesture") and b != "mode_shift"
+        }
+        tecknet_buttons = set(backend._effective_supported_buttons or ())
+        # The backend adds per-button swipe/tap keys on top of the device
+        # buttons so the swipe editor can bind them; strip those before the
+        # comparison or the sets can never match.
+        swipe_keys = {
+            f"{btn}_{suffix}"
+            for btn in ("middle", "xbutton1", "xbutton2")
+            for suffix in ("tap", "left", "right", "up", "down")
+        }
+        base_buttons = tecknet_buttons - swipe_keys
+
+        self.assertEqual(mx_buttons, base_buttons)
+        self.assertNotIn("gesture", base_buttons)
+        self.assertNotIn("mode_shift", base_buttons)
+
+        rows = {row["key"] for row in backend.buttons}
+        self.assertIn("hscroll_left", rows)
+        self.assertIn("hscroll_right", rows)
+
+    def test_tecknet_layout_exposes_photo_and_four_hotspots(self):
         device = profile_to_device_info(
             TECKNET_MS029_PROFILE,
             vendor_id=0x25A7,
@@ -391,13 +436,13 @@ class BackendPlainHidDeviceTests(unittest.TestCase):
 
         self.assertEqual(
             [h["buttonKey"] for h in backend.deviceHotspots],
-            ["middle", "xbutton2", "xbutton1"],
+            ["middle", "xbutton2", "xbutton1", "hscroll_left"],
         )
         self.assertTrue(
             backend.deviceImageSource.endswith("tecknet-mice/ms029/mouse.png")
         )
-        self.assertEqual(backend.deviceImageWidth, 270)
-        self.assertEqual(backend.deviceImageHeight, 420)
+        self.assertEqual(backend.deviceImageWidth, 460)
+        self.assertEqual(backend.deviceImageHeight, 261)
 
     def test_hidpp_only_surfaces_stay_hidden_for_plain_hid_device(self):
         device = profile_to_device_info(

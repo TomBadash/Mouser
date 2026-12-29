@@ -63,7 +63,8 @@ class DeviceProfile:
   (VID `0x25A7` BEKEN, PIDs `0xFAA0`, `0x2510`–`0x2580`, name patterns
   `tecknet`, `tk-ms0`), `hidpp=False`, `supports_dpi=False`,
   `supports_gesture=False`, `supports_battery=False`,
-  buttons `middle`/`xbutton1`/`xbutton2`, `dpi_max=4800`.
+  buttons `middle`/`xbutton1`/`xbutton2`/`hscroll_left`/`hscroll_right`,
+  `dpi_max=4800`.
 
   Verified on a real TK-MS029 (HID report descriptor + live input reports):
   the mouse exposes **five** button bits and one AC Pan usage.
@@ -72,13 +73,22 @@ class DeviceProfile:
   |---|---|
   | left / right | buttons 1 / 2 |
   | wheel click | button 3 |
-  | rocker under the wheel, lower half | button 4 (`xbutton1`) |
-  | rocker under the wheel, upper half | button 5 (`xbutton2`) |
-  | side scroll wheel | AC Pan (horizontal scroll, not a button) |
+  | side button, rear (below the side wheel) | button 4 (`xbutton1`) |
+  | side button, front (below the side wheel) | button 5 (`xbutton2`) |
+  | side scroll wheel | AC Pan → OS horizontal scroll (`hscroll_left`/`hscroll_right`) |
 
   So there is no sixth button event: the mouse's six DPI levels are changed on
   the device and never reported to the host, which is why `dpi_switch` is **not**
-  part of the profile.
+  part of the profile.  The claimed control set is the MX Master 3S one minus
+  its gesture button and mode shift (neither exists on this hardware, and
+  `mode_shift`'s pill is the on-device DPI button that sends nothing).
+
+  macOS already files the AC Pan usage into the device's *Scroll* element
+  group, so the side wheel arrives as an ordinary horizontal scroll event and
+  needs no extra HID reader: the existing `kCGEventScrollWheel` path in
+  `core/mouse_hook_macos.py` turns it into `hscroll_left`/`hscroll_right`, and
+  `core/engine.py` registers/blocks those events for any device that
+  advertises them (same code the Logitech thumbwheel uses).
 * `GENERIC_MOUSE_PROFILE`: fallback for "any other mouse the user explicitly
   assigned a layout to" — vendor agnostic, `buttons = GENERIC_BUTTONS`
   (`middle`, `xbutton1`, `xbutton2`), `ui_layout = "generic_mouse_buttons"`.
@@ -137,13 +147,17 @@ rewritten. `device_profiles` only answers "do we know this non-HID++ mouse?".
 
 ### 5. `core/device_layouts.py` — interactive layouts
 
-* `tecknet_ms029` — the Tecknet's own layout: the top-down photo of the mouse
-  (`images/tecknet-mice/ms029/mouse.png`, cropped to the body) with hotspots for
-  the wheel click and the two halves of the rocker under the wheel, measured on
-  that photo. The rocker halves are only ~18 px apart, so those hotspots carry a
-  `dotScale < 1`; `ui/qml/HotspotDot.qml` honours the optional `dotScale`
-  (default `1.0`, so existing layouts render exactly as before). The side scroll
-  wheel is horizontal scroll, so it gets no hotspot.
+* `tecknet_ms029` — the Tecknet's own layout: a three-quarter view of the
+  mouse (`images/tecknet-mice/ms029/mouse.png`, cut out and cropped to the
+  body) that shows the main wheel, the side scroll wheel and both side
+  buttons.  Hotspots: wheel click (`middle`), front side button (`xbutton2`),
+  rear side button (`xbutton1`) and the side wheel (`hscroll_left`,
+  `summaryType: "hscroll"`, `isHScroll: True`) — the same shape the MX Master
+  3S layout uses for its thumbwheel.  Coordinates are measured on the
+  1200x680 asset.  The optional per-hotspot `dotScale`
+  (`ui/qml/HotspotDot.qml`, default `1.0`, so existing layouts render exactly
+  as before) stays available for layouts whose dots sit closer together than
+  the 16 px dot.
 * `generic_mouse_buttons` — the generic fallback (interactive,
   `manual_selectable: True`) with hotspots for `middle`, `xbutton1`, `xbutton2`
   and an optional `dpi_switch` on `icons/mouse-simple.svg`, for any mouse the
@@ -153,8 +167,9 @@ rewritten. `device_profiles` only answers "do we know this non-HID++ mouse?".
 ### 6. Extra OS buttons (`dpi_switch`) — platform hooks
 
 The DPI button of a non-HID++ mouse arrives as a plain OS button number.
-(No shipped profile needs this today -- the TK-MS029 rocker is buttons 4/5 --
-but the machinery stays available for mice that do report a sixth button.)
+(No shipped profile needs this today -- the TK-MS029 side buttons are buttons
+4/5 and its DPI is on-device only -- but the machinery stays available for
+mice that do report a sixth button.)
 
 * `core/mouse_hook_macos.py`: extend the `OtherMouseDown/Up` dispatch with a
   table `_EXTRA_BTN_EVENTS` for buttons ≥ 5 → `dpi_switch_down/up` when the
