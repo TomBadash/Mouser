@@ -59,6 +59,7 @@ class BaseMouseHook:
         self._device_wake_cb = None
         self.divert_mode_shift = False
         self.divert_dpi_switch = False
+        self.long_holds = False
         self.wheel_native_invert_active = False
         self._gesture_direction_enabled = False
         self._gesture_os_passthrough = False
@@ -593,6 +594,8 @@ class BaseMouseHook:
     def apply_extra_diverts(self):
         """Hand changed ``divert_*`` flags to a listener that is already
         running; a new one reads them when it starts."""
+        if self._hid_gesture is not None:
+            self._hid_gesture.long_holds = self.long_holds
         update = getattr(self._hid_gesture, "set_extra_diverts", None)
         if update is not None:
             update(self._build_extra_diverts())
@@ -616,6 +619,7 @@ class BaseMouseHook:
             on_wake=self._on_hid_wake,
         )
         self._hid_gesture = listener
+        listener.long_holds = self.long_holds
         if not listener.start():
             self._hid_gesture = None
         elif hasattr(listener, "set_thumb_rawxy_enabled"):

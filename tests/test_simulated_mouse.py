@@ -9,6 +9,7 @@ import io
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -172,6 +173,40 @@ class SimulatedMouseTests(unittest.TestCase):
                     "volume did not follow the mouse")
         rig.mouse.release(GESTURE)
         self.assertNotIn("volume_down", rig.actions)
+
+    def test_modifiers_stay_pressed_while_the_button_is_held(self):
+        """#46, #137, #236, #335: hold Ctrl to zoom, Shift to select."""
+        for button, cid in (("mode_shift", MODE_SHIFT), ("gesture", GESTURE)):
+            keys = []
+            with self.subTest(button), patch(
+                    "core.engine.hold_modifiers",
+                    lambda action, down, keys=keys: keys.append((action, down))):
+                rig = self.rig(SimulatedMouse.mx_master_3s(),
+                               mappings={button: "custom:ctrl+shift"})
+
+                def pressed(rig=rig, cid=cid, keys=keys):
+                    rig.mouse.press(cid)
+                    if rig.wait_for(lambda: keys, timeout=0.3):
+                        return True
+                    rig.mouse.release(cid)
+                self.expect(rig, pressed, "the modifiers were never pressed")
+                # Eight seconds of the simulated mouse's time, without a report.
+                rig.wait_for(lambda: len(keys) > 1, timeout=0.8)
+                self.assertEqual(keys, [("custom:ctrl+shift", True)])
+                rig.mouse.release(cid)
+                self.expect(rig, lambda: len(keys) > 1, "never released")
+                self.assertEqual(keys[1:], [("custom:ctrl+shift", False)])
+
+                # Rewiring the buttons mid-hold must not leave them stuck.
+                keys.clear()
+                rig.mouse.press(cid)
+                self.expect(rig, lambda: keys, "not pressed again")
+                rig.engine._reset_bindings()
+                self.assertEqual(keys[-1], ("custom:ctrl+shift", False))
+                rig.engine._setup_hooks()
+                rig.mouse.release(cid)
+                rig.wait_for(lambda: len(keys) > 2, timeout=0.2)
+                self.assertEqual(len(keys), 2)
 
     def test_m720_gesture_button(self):
         """#156: shown as an MX Master, and its gesture button did nothing."""

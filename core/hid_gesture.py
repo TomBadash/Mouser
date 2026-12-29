@@ -1172,6 +1172,9 @@ class HidGestureListener:
         self._gesture_cid = DEFAULT_GESTURE_CID
         self._gesture_candidates = list(DEFAULT_GESTURE_CIDS)
         self._held      = False
+        # Set while a button is mapped to an action that lasts as long as it
+        # is held (Ctrl, a mouse button). See _STALE_HOLD_LIMIT.
+        self.long_holds = False
         self._connected = False         # True while HID++ device is open
         self._rawxy_enabled = False
         self._extra_held_during_gesture = False
@@ -3837,6 +3840,7 @@ class HidGestureListener:
             print("[HidGesture] Listening for gesture events…")
             _no_data_count = 0          # consecutive _rx() returning None
             _STALE_HOLD_LIMIT = 3       # force-release held buttons after this many empty reads (~3 s)
+            _LONG_HOLD_LIMIT = 60       # the same with long_holds: a held button is silent too
             _CONSECUTIVE_TIMEOUT_RECONNECT = 3  # force reconnect after this many request timeouts
             _SLEEP_TIMEOUT_S = 300      # abandon handle after 5 min asleep
             self._consecutive_request_timeouts = 0
@@ -3925,7 +3929,8 @@ class HidGestureListener:
                         _no_data_count += 1
                         # Force-release buttons stuck in held state when the
                         # device stops sending reports (firmware stall / sleep).
-                        if _no_data_count >= _STALE_HOLD_LIMIT:
+                        if _no_data_count >= (_LONG_HOLD_LIMIT if self.long_holds
+                                              else _STALE_HOLD_LIMIT):
                             self._force_release_stale_holds()
             except Exception as e:
                 print(f"[HidGesture] read error: {e}")

@@ -10,7 +10,7 @@ import time
 from core.mouse_hook import MouseHook, MouseEvent
 from core.key_simulator import (
     ACTIONS, execute_action, is_mouse_button_action,
-    inject_mouse_down, inject_mouse_up,
+    inject_mouse_down, inject_mouse_up, is_modifier_hold, hold_modifiers,
 )
 from core.config import (
     load_config, get_active_mappings, get_profile_for_app_identity,
@@ -290,6 +290,10 @@ class Engine:
 
         self.hook.divert_mode_shift = _mapped_in_any_profile("mode_shift")
         self.hook.divert_dpi_switch = _mapped_in_any_profile("dpi_switch")
+        self.hook.long_holds = any(
+            self._is_hold_action(mappings.get(button))
+            for button in ("mode_shift", "dpi_switch", *BUTTON_HOLD_EVENTS)
+        )
         if hasattr(self.hook, "apply_extra_diverts"):
             self.hook.apply_extra_diverts()
 
@@ -377,6 +381,15 @@ class Engine:
                 continue
 
             events = list(BUTTON_TO_EVENTS.get(btn_key, ()))
+            if is_modifier_hold(action_id) and btn_key in BUTTON_HOLD_EVENTS:
+                # These buttons report a click only once they are released.
+                down_evt, up_evt = BUTTON_HOLD_EVENTS[btn_key]
+                for evt_type in (down_evt, up_evt, *events):
+                    self.hook.block(evt_type)
+                self.hook.register(
+                    down_evt, self._make_hold_down_handler(action_id, btn_key))
+                self.hook.register(up_evt, self._make_hold_up_handler(action_id))
+                continue
             has_paired_down = any(e.endswith("_down") for e in events)
             has_up = any(e.endswith("_up") for e in events)
 
@@ -384,8 +397,8 @@ class Engine:
                 if has_paired_down and evt_type.endswith("_up"):
                     if action_id != "none":
                         self.hook.block(evt_type)
-                        if is_mouse_button_action(action_id):
-                            self.hook.register(evt_type, self._make_mouse_up_handler(action_id))
+                        if self._is_hold_action(action_id):
+                            self.hook.register(evt_type, self._make_hold_up_handler(action_id))
                     continue
 
                 if action_id != "none":
@@ -393,10 +406,10 @@ class Engine:
 
                     if "hscroll" in evt_type:
                         self.hook.register(evt_type, self._make_hscroll_handler(action_id))
-                    elif is_mouse_button_action(action_id):
+                    elif self._is_hold_action(action_id):
                         if has_up:
                             # Button has a matching _up event → split press/release
-                            self.hook.register(evt_type, self._make_mouse_down_handler(action_id))
+                            self.hook.register(evt_type, self._make_hold_down_handler(action_id, btn_key))
                         else:
                             # Single-fire event (gesture, swipe) → full click
                             self.hook.register(evt_type, self._make_handler(action_id, btn_key))
@@ -537,13 +550,46 @@ class Engine:
                 import traceback; traceback.print_exc()
         return handler
 
-    def _make_mouse_down_handler(self, action_id):
+    # Release a held action by itself when the button's release never arrives.
+    _HELD_CLICK_LIMIT_S = 20.0
+    _HELD_MODIFIER_LIMIT_S = 60.0
+
+    @staticmethod
+    def _is_hold_action(action_id):
+        """Actions that last as long as the button is held."""
+        return is_mouse_button_action(action_id) or is_modifier_hold(action_id)
+
+    @staticmethod
+    def _set_held(action_id, down):
+        if is_modifier_hold(action_id):
+            hold_modifiers(action_id, down)
+        elif down:
+            inject_mouse_down(action_id)
+        else:
+            inject_mouse_up(action_id)
+
+    def _release_held_modifiers(self):
+        """Let go of modifiers whose release may no longer reach us, because
+        the buttons are about to be rewired, disabled or stopped."""
+        for action_id in list(self._mouse_release_timers):
+            if not is_modifier_hold(action_id):
+                continue
+            timer = self._mouse_release_timers.pop(action_id, None)
+            if timer is not None:
+                timer.cancel()
+                hold_modifiers(action_id, False)
+
+    def _reset_bindings(self):
+        self._release_held_modifiers()
+        self.hook.reset_bindings()
+
+    def _make_hold_down_handler(self, action_id, btn_key=""):
         def _safety_release():
             """Auto-release if the UP event never fires."""
             try:
                 print(f"[Engine] SAFETY RELEASE fired for {action_id} (UP never received)")
                 self._mouse_release_timers.pop(action_id, None)
-                inject_mouse_up(action_id)
+                self._set_held(action_id, False)
             except Exception as exc:
                 print(f"[Engine] _safety_release EXCEPTION for {action_id}: {exc}")
                 import traceback; traceback.print_exc()
@@ -552,36 +598,44 @@ class Engine:
             try:
                 if self._enabled:
                     self._emit_debug(
-                        f"Mapped {event.event_type} -> {action_id} (mouse down)"
+                        f"Mapped {event.event_type} -> {action_id} (down)"
                     )
-                    inject_mouse_down(action_id)
-                    # Safety: auto-release after 20s if UP event is never received
+                    is_modifier = is_modifier_hold(action_id)
+                    if is_modifier and (action_haptic_enabled(self.cfg, action_id)
+                                        or button_haptic_enabled(self.cfg, btn_key)):
+                        self._play_haptic_async(1)
+                    self._set_held(action_id, True)
                     old = self._mouse_release_timers.pop(action_id, None)
                     if old is not None:
                         old.cancel()
-                    t = threading.Timer(20.0, _safety_release)
+                    t = threading.Timer(
+                        self._HELD_MODIFIER_LIMIT_S if is_modifier
+                        else self._HELD_CLICK_LIMIT_S,
+                        _safety_release)
                     t.daemon = True
                     self._mouse_release_timers[action_id] = t
                     t.start()
             except Exception as exc:
-                print(f"[Engine] mouse_down_handler EXCEPTION for {action_id}: {exc}")
+                print(f"[Engine] hold_down_handler EXCEPTION for {action_id}: {exc}")
                 import traceback; traceback.print_exc()
         return handler
 
-    def _make_mouse_up_handler(self, action_id):
+    def _make_hold_up_handler(self, action_id):
         def handler(event):
             try:
+                # Cancel safety timer
+                old = self._mouse_release_timers.pop(action_id, None)
+                if old is not None:
+                    old.cancel()
+                elif is_modifier_hold(action_id):
+                    return  # already released, don't touch the real keyboard
                 if self._enabled:
                     self._emit_debug(
-                        f"Mapped {event.event_type} -> {action_id} (mouse up)"
+                        f"Mapped {event.event_type} -> {action_id} (up)"
                     )
-                    # Cancel safety timer
-                    old = self._mouse_release_timers.pop(action_id, None)
-                    if old is not None:
-                        old.cancel()
-                    inject_mouse_up(action_id)
+                    self._set_held(action_id, False)
             except Exception as exc:
-                print(f"[Engine] mouse_up_handler EXCEPTION for {action_id}: {exc}")
+                print(f"[Engine] hold_up_handler EXCEPTION for {action_id}: {exc}")
                 import traceback; traceback.print_exc()
         return handler
 
@@ -1055,7 +1109,7 @@ class Engine:
             self.cfg["active_profile"] = profile_name
             self._current_profile = profile_name
             # Lightweight: just re-wire callbacks, keep hook + HID++ alive
-            self.hook.reset_bindings()
+            self._reset_bindings()
             self._setup_hooks()
             self._emit_debug(f"Active profile -> {profile_name}")
         # Notify UI (if connected)
@@ -1406,7 +1460,7 @@ class Engine:
                 # gesture_via_sense_panel / supported_buttons) is known, so the
                 # per-device gesture recognizers and rawXY hand-off are applied.
                 with self._lock:
-                    self.hook.reset_bindings()
+                    self._reset_bindings()
                     self._setup_hooks(defer_wheel_invert=True)
                 # Deferred to a worker (see _schedule_wheel_invert_apply):
                 # this callback runs ON the HID listener thread and the write
@@ -1709,11 +1763,13 @@ class Engine:
                 del self.cfg[key]
             self.cfg.update(fresh_cfg)
             self._current_profile = self.cfg.get("active_profile", "default")
-            self.hook.reset_bindings()
+            self._reset_bindings()
             self._setup_hooks()
             self._emit_debug(f"reload_mappings profile={self._current_profile}")
 
     def set_enabled(self, enabled):
+        if not enabled:
+            self._release_held_modifiers()
         self._enabled = bool(enabled)
 
     def set_ui_passthrough(self, enabled):
@@ -1751,6 +1807,7 @@ class Engine:
         self._smart_shift_read_cb = cb
 
     def stop(self):
+        self._release_held_modifiers()
         if self._ring:
             self._ring.shutdown()
             self._ring = None
