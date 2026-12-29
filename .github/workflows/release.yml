@@ -98,7 +98,10 @@ jobs:
           path: ${{ matrix.archive_name }}
 
   build-linux:
-    runs-on: ubuntu-latest
+    # The bundle carries this system's libraries, which need its glibc or newer
+    # on the user's computer. ubuntu-latest moves to newer releases over time,
+    # so keep this pinned to the oldest Ubuntu that Mouser supports.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
