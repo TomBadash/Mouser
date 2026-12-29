@@ -287,6 +287,9 @@ Rectangle {
                 placeholderText: s["key_capture.custom_label_placeholder"]
                                  || "e.g. ShareX screenshot"
                 maximumLength: 40
+                // Placeholders are always drawn from the left. Without this, a
+                // right-to-left keyboard moves the gap in the border away from them.
+                horizontalAlignment: TextInput.AlignLeft
                 font { family: uiState.fontFamily; pixelSize: 13 }
                 selectByMouse: true
                 inputMethodHints: Qt.ImhNoPredictiveText
@@ -300,6 +303,7 @@ Rectangle {
                                  ? s["key_capture.placeholder_recording"]
                                  : s["key_capture.placeholder"]
                 font { family: uiState.fontFamily; pixelSize: 13 }
+                horizontalAlignment: TextInput.AlignLeft
                 readOnly: dialog.recording
                 selectByMouse: !dialog.recording
                 inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
