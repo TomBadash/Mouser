@@ -32,17 +32,20 @@ Item {
     property bool isSelected: isHScroll ? mousePage.selectedButton === "hscroll_left"
                                         : mousePage.selectedButton === buttonKey
     property bool isHovered: dotMa.containsMouse
-    property real labelWidth: labelCol.implicitWidth + 20
     property real labelHeight: labelCol.implicitHeight + 14
-    property real leftCandidateX: cx + labelOffX - labelWidth - 14
-    property real rightCandidateX: cx + labelOffX + 6
-    property bool leftFits: leftCandidateX >= 8
-    property bool rightFits: rightCandidateX + labelWidth <= width - 8
-    property string effectiveLabelSide: labelSide === "left"
-                                       ? (leftFits || !rightFits ? "left" : "right")
-                                       : (rightFits || !leftFits ? "right" : "left")
-    property real unclampedLabelX: effectiveLabelSide === "left"
-                                   ? leftCandidateX : rightCandidateX
+    // The offsets place each label beside the mouse. In a narrow window the
+    // label gets narrower there: on the other side of its anchor it would
+    // cover the mouse and the other buttons.
+    property real naturalLabelWidth: Math.max(
+        titleText.implicitWidth,
+        sublabelText.visible ? Math.min(sublabelText.implicitWidth, 220) : 0) + 20
+    property real labelRoom: labelSide === "left"
+                             ? cx + labelOffX - 14 - 8
+                             : width - 8 - (cx + labelOffX + 6)
+    property real labelWidth: Math.min(naturalLabelWidth, Math.max(110, labelRoom))
+    property real unclampedLabelX: labelSide === "left"
+                                   ? cx + labelOffX - labelWidth - 14
+                                   : cx + labelOffX + 6
     property real labelX: Math.max(8, Math.min(width - labelWidth - 8, unclampedLabelX))
     property real labelY: Math.max(8, Math.min(height - labelHeight - 8, cy + labelOffY - 8))
     property real labelCenterX: labelX + labelWidth / 2
@@ -175,6 +178,9 @@ Item {
             spacing: 1
 
             Text {
+                id: titleText
+                width: hotspot.labelWidth - 20
+                elide: Text.ElideRight
                 // lm.strings read creates a binding dependency → auto-updates on language change
                 text: { var _lang = lm.strings; return lm.trButton(hotspot.label) }
                 font { family: uiState.fontFamily; pixelSize: 12; bold: true }
@@ -182,11 +188,12 @@ Item {
             }
 
             Text {
+                id: sublabelText
                 text: { var _lang = lm.strings; return lm.trAction(hotspot.sublabel) }
                 font { family: uiState.fontFamily; pixelSize: 10 }
                 color: theme.textSecondary
                 visible: hotspot.sublabel !== ""
-                width: Math.min(implicitWidth, 220)
+                width: hotspot.labelWidth - 20
                 elide: Text.ElideRight
             }
         }
