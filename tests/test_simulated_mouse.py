@@ -1,0 +1,165 @@
+"""Reported problems replayed end to end against a simulated mouse.
+
+Each test names the issue it reproduces. They also run against older versions
+of ``core``, which is how to tell whether a report still applies.
+"""
+
+import contextlib
+import io
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from simulated_mouse import (  # noqa: E402
+    DIRECT, DPI_SWITCH, GESTURE, MODE_SHIFT, MouserRig, SimulatedMouse,
+)
+
+MODELS = {
+    "MX Master 3S on Bolt": SimulatedMouse.mx_master_3s,
+    "MX Master 2S on Unifying": SimulatedMouse.mx_master_2s,
+    "MX Master 3S on Bluetooth":
+        lambda: SimulatedMouse.mx_master_3s(pid=0xB034, slot=DIRECT),
+}
+
+
+class SimulatedMouseTests(unittest.TestCase):
+    def setUp(self):
+        self.log = io.StringIO()
+        redirect = contextlib.redirect_stdout(self.log)
+        redirect.__enter__()
+        self.addCleanup(redirect.__exit__, None, None, None)
+
+    def rig(self, mouse, **options):
+        rig = MouserRig(mouse, **options)
+        rig.__enter__()
+        self.addCleanup(rig.__exit__, None, None, None)
+        self.assertTrue(rig.settle(), self.log.getvalue()[-2000:])
+        return rig
+
+    def expect(self, rig, condition, message):
+        self.assertTrue(rig.wait_for(condition),
+                        f"{message}\n{self.log.getvalue()[-1500:]}")
+
+    def expect_click(self, rig, cid, action):
+        """Click until the action arrives, as a person would."""
+        def clicked():
+            rig.actions.clear()
+            rig.mouse.click(cid)
+            return rig.wait_for(lambda: action in rig.actions, timeout=0.3)
+        self.expect(rig, clicked, f"clicking 0x{cid:04X} never did {action}")
+
+    # ── settings and buttons after the mouse lost its memory ──────
+    def test_settings_return_after_a_power_cycle(self):
+        """#249, #298, #342, #356: DPI, Smart Shift and scroll inversion."""
+        for name, model in MODELS.items():
+            with self.subTest(name):
+                rig = self.rig(model(), dpi=1600, invert_vscroll=True)
+                before = rig.mouse.smart_shift
+                rig.mouse.power_cycle()
+                self.expect(rig, lambda: rig.mouse.dpi == 1600, "DPI not restored")
+                self.expect(rig, lambda: rig.mouse.smart_shift == before,
+                            "Smart Shift not restored")
+                self.expect(rig, lambda: rig.mouse.wheel_mode & 0x04,
+                            "scroll inversion not restored")
+
+    def test_buttons_return_after_a_power_cycle(self):
+        """#56, #258: the gesture button and Mode Shift."""
+        for name, model in MODELS.items():
+            with self.subTest(name):
+                rig = self.rig(model(), mappings={
+                    "gesture": "copy", "mode_shift": "paste"})
+                self.expect_click(rig, GESTURE, "copy")
+                rig.mouse.power_cycle()
+                self.expect_click(rig, GESTURE, "copy")
+                self.expect_click(rig, MODE_SHIFT, "paste")
+
+    def test_settings_return_after_requests_went_unanswered(self):
+        """#249: Mouser noticed the sleep first, then the mouse came back."""
+        rig = self.rig(SimulatedMouse.mx_master_2s(), dpi=1600)
+        rig.mouse.sleep()
+        def sleep_noticed():
+            rig.listener.read_battery()
+            return not rig.connected
+        self.expect(rig, sleep_noticed, "sleep not noticed")
+        rig.mouse.wake()
+        self.expect(rig, lambda: rig.mouse.dpi == 1600, "DPI not restored")
+
+    def test_power_cycle_right_after_connecting(self):
+        """#255: at boot the mouse re-links while Mouser is still starting."""
+        mouse = SimulatedMouse.mx_master_3s()
+        rig = MouserRig(mouse, dpi=8000, mappings={"mode_shift": "paste"})
+        rig.__enter__()
+        self.addCleanup(rig.__exit__, None, None, None)
+        self.expect(rig, lambda: rig.connected, "never connected")
+        mouse.power_cycle()
+        self.expect(rig, lambda: mouse.dpi == 8000, "DPI not restored")
+        self.expect_click(rig, MODE_SHIFT, "paste")
+
+    def test_restart_with_a_remembered_device(self):
+        """#255: worked on the first run, not with last_device.json there."""
+        rig = self.rig(SimulatedMouse.mx_master_3s(), dpi=8000,
+                       mappings={"mode_shift": "paste"})
+        for slot in (2, 4):     # same slot, then paired again on another one
+            with self.subTest(slot=slot):
+                self.assertIsNotNone(rig.cache)
+                rig.engine.stop()
+                rig.mouse.sleep()
+                rig.mouse.slot = slot
+                rig.mouse.wake()
+                rig.start_mouser()
+                self.assertTrue(rig.settle())
+                self.expect(rig, lambda: rig.mouse.dpi == 8000, "DPI not set")
+                self.expect_click(rig, MODE_SHIFT, "paste")
+
+    # ── the connection itself ─────────────────────────────────────
+    def test_switching_to_another_computer_and_back(self):
+        """#312: Easy-Switch over Bluetooth."""
+        rig = self.rig(SimulatedMouse.mx_master_3s(pid=0xB034, slot=DIRECT),
+                       dpi=1600, mappings={"gesture": "copy"})
+        rig.mouse.disconnect()
+        self.expect(rig, lambda: not rig.connected, "disconnect not noticed")
+        rig.mouse.reconnect()
+        self.expect(rig, lambda: rig.connected, "never reconnected")
+        self.expect(rig, lambda: rig.mouse.dpi == 1600, "DPI not restored")
+        self.expect_click(rig, GESTURE, "copy")
+
+    def test_handle_that_went_quiet_is_replaced(self):
+        """#257, #263: after an OS resume reads return nothing, no error."""
+        rig = self.rig(SimulatedMouse.mx_master_3s(), mappings={"gesture": "copy"})
+        rig.mouse.orphan_handles()
+        rig.listener.request_liveness_ping()
+        self.expect_click(rig, GESTURE, "copy")
+
+    # ── mappings ──────────────────────────────────────────────────
+    def test_mapping_a_button_while_connected(self):
+        """#340: only took effect after a restart."""
+        mouse = SimulatedMouse.mx_vertical()
+        rig = self.rig(mouse, mappings={"mode_shift": "none", "dpi_switch": "none"})
+        mouse.click(DPI_SWITCH)
+        self.assertEqual(mouse.native_presses, [DPI_SWITCH])
+        rig.map_button("dpi_switch", "copy")
+        self.expect_click(rig, DPI_SWITCH, "copy")
+        rig.map_button("dpi_switch", "none")
+        self.expect(rig, lambda: not mouse.reporting.get(DPI_SWITCH, 0) & 1,
+                    "button not given back")
+
+    def test_gesture_directions_on_the_mx_master_2s(self):
+        """#271: only the click was left on the gesture button."""
+        rig = self.rig(SimulatedMouse.mx_master_2s(), mappings={
+            "gesture": "gesture_swipe", "gesture_up": "copy",
+            "gesture_right": "paste"})
+        self.assertIn("gesture_up", rig.engine.connected_device.supported_buttons)
+        for (dx, dy), action in (((0, -20), "copy"), ((20, 0), "paste")):
+            with self.subTest(action):
+                rig.actions.clear()
+                rig.mouse.press(GESTURE)
+                for _ in range(5):
+                    rig.mouse.move(dx, dy)
+                self.expect(rig, lambda: action in rig.actions, "no swipe")
+                rig.mouse.release(GESTURE)
+
+
+if __name__ == "__main__":
+    unittest.main()
