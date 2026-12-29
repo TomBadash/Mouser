@@ -1191,7 +1191,18 @@ class HidGestureListener:
         self._smart_shift_call_lock = threading.Lock()
         self._smart_shift_slot_lock = threading.Lock()
         self._smart_shift_event = threading.Event()
-        self._reconnect_requested = False
+        # Reconnect requests cross from the platform hook thread into the HID
+        # listener thread.  A boolean is not sufficient here: Windows can
+        # deliver display-on and session-unlock while a reconnect is already
+        # opening a fresh handle.  The old boolean survived that open and then
+        # immediately tore the new connection back down.  Generations make a
+        # successful open satisfy every request that preceded it, while a
+        # request arriving afterwards is still observed exactly once.
+        self._reconnect_lock = threading.Lock()
+        self._reconnect_generation = 0
+        self._connected_generation = 0
+        # Cuts the reconnect backoff short: stop, force_reconnect(),
+        # wake_connect() and request_rescan() all set it.
         self._connect_wake_event = threading.Event()
         # Throttle for wake_connect(); see _ACTIVITY_WAKE_MIN_S.
         self._activity_wake_interval_s = self._ACTIVITY_WAKE_MIN_S
@@ -1212,6 +1223,11 @@ class HidGestureListener:
         self._divert_check_due = False
         self._divert_check_failures = 0
         self._divert_flag_seen = False
+        # Monotonic timestamp of the last report read off the live handle,
+        # and the flag the platform hook sets to have the listener prove the
+        # handle is still alive. See `_run_liveness_ping` (issue #263).
+        self._last_report_at = 0.0
+        self._pending_liveness_ping = False
         # 0x2121 Hi-Res Wheel + 0x2150 Thumbwheel native-invert state.
         # Lock ordering: outer `_wheel_divert_call_lock` serializes
         # cross-thread callers, inner `_wheel_divert_lock` protects the
@@ -2191,13 +2207,86 @@ class HidGestureListener:
     def force_reconnect(self):
         """Request the listener thread to drop and re-establish the HID++ connection.
 
-        Thread-safe: sets a flag checked at the top of the inner event loop.
-        The loop raises IOError, which triggers full cleanup + _try_connect(),
-        re-applying all button diverts (including CID 0x00C4).
+        Thread-safe and generation based.  A fresh connection records the
+        latest generation it satisfies, so a delayed resume request cannot
+        tear that new connection down immediately.  A later request still
+        triggers full cleanup + _try_connect(), re-applying all button diverts
+        (including CID 0x00C4).
         Also interrupts any disconnected connect-backoff sleep immediately.
         """
-        self._reconnect_requested = True
+        with self._reconnect_lock:
+            self._reconnect_generation += 1
+            generation = self._reconnect_generation
         self._connect_wake_event.set()
+        return generation
+
+    def request_rescan(self):
+        """Wake a disconnected reconnect loop after device-topology change.
+
+        This deliberately does not invalidate a healthy handle.  The Windows
+        hook uses it for ``WM_DEVICECHANGE`` so a new Bolt device path is
+        enumerated immediately while the normal read-error path remains the
+        authority for dropping an existing connection.
+        """
+        self._connect_wake_event.set()
+
+    def _mark_connection_generation_current(self):
+        """Mark a newly-opened handle as satisfying all requests so far."""
+        with self._reconnect_lock:
+            self._connected_generation = self._reconnect_generation
+
+    def _consume_reconnect_request(self):
+        """Return True once for each newer reconnect generation."""
+        with self._reconnect_lock:
+            if self._reconnect_generation <= self._connected_generation:
+                return False
+            self._connected_generation = self._reconnect_generation
+            return True
+
+    def seconds_since_last_report(self):
+        """Seconds since the live handle last delivered a report, or None
+        when there is no connection to judge."""
+        if not self._connected or self._dev is None:
+            return None
+        if not self._last_report_at:
+            return None
+        return max(0.0, time.monotonic() - self._last_report_at)
+
+    def request_liveness_ping(self):
+        """Ask the listener thread to prove the handle is still alive.
+
+        Thread-safe: sets a flag serviced by the inner event loop. Callers
+        must only raise this when they have independent evidence that the
+        mouse is awake (see ``BaseMouseHook._check_hid_liveness``) -- pinging
+        a device that is merely idle wakes it for nothing.
+        """
+        self._pending_liveness_ping = True
+
+    def _run_liveness_ping(self):
+        """Probe the open handle with a cheap HID++ root request.
+
+        Listener-thread only. After a suspend/resume cycle Windows can hand
+        the device a new stack entry while our handle stays open against the
+        orphaned one: reads never fail, they simply never return anything
+        again, so the listener sits "connected" forever against a dead pipe
+        (issue #263, and the un-slept variants #257 / #246). A read timeout
+        alone cannot tell that apart from an idle mouse, so the caller
+        establishes that the mouse is in use and this asks the device to
+        answer. Raises IOError on failure, which drops the main loop into its
+        existing cleanup + reconnect path.
+        """
+        for attempt in (1, 2):
+            resp = self._request(
+                0x00, 0,
+                [(FEAT_IROOT >> 8) & 0xFF, FEAT_IROOT & 0xFF, 0x00],
+                timeout_ms=600,
+            )
+            if resp is not None:
+                self._last_report_at = time.monotonic()
+                self._consecutive_request_timeouts = 0
+                return
+            print(f"[HidGesture] Liveness ping unanswered ({attempt}/2)")
+        raise IOError("liveness ping unanswered — handle is stale")
 
     # Pointer input while disconnected may be the mouse waking up, or just a
     # trackpad while the mouse is away. The first input after a quiet spell
@@ -2979,6 +3068,10 @@ class HidGestureListener:
 
     def _on_report(self, raw):
         """Inspect an incoming HID++ report for diverted button / raw XY events."""
+        # Stamp before parsing: any report at all -- even one we ignore --
+        # proves the handle is still carrying traffic, which is what the
+        # liveness watchdog asks about.
+        self._last_report_at = time.monotonic()
         msg = _parse(raw)
         if msg is None:
             return
@@ -3653,9 +3746,7 @@ class HidGestureListener:
         _CONNECT_BACKOFF_MAX_S = 30.0
         connect_backoff_s = _CONNECT_BACKOFF_BASE_S
         while self._running:
-            # The attempt below satisfies any reconnect requested before it.
-            # Left set, the flag would tear the new connection down at once.
-            self._reconnect_requested = False
+            attempt_generation = self._reconnect_generation
             if not self._try_connect():
                 if not retry_logged:
                     print(
@@ -3666,7 +3757,7 @@ class HidGestureListener:
                 self._interruptible_sleep(connect_backoff_s)
                 # Only an explicit request starts the backoff over. Input
                 # activity just brings the next attempt forward.
-                if self._reconnect_requested:
+                if self._reconnect_generation != attempt_generation:
                     connect_backoff_s = _CONNECT_BACKOFF_BASE_S
                 else:
                     connect_backoff_s = min(
@@ -3676,7 +3767,14 @@ class HidGestureListener:
             retry_logged = False
             connect_backoff_s = _CONNECT_BACKOFF_BASE_S
 
+            # This handle was opened after every reconnect request currently
+            # known.  Requests that arrived during discovery are therefore
+            # already satisfied by it; only a later generation may tear it
+            # down.  This is the key invariant for Modern Standby resume.
+            self._mark_connection_generation_current()
             self._connected = True
+            self._last_report_at = time.monotonic()
+            self._pending_liveness_ping = False
             if self._on_connect:
                 try:
                     self._on_connect()
@@ -3697,8 +3795,7 @@ class HidGestureListener:
             self._divert_flag_seen = False
             try:
                 while self._running:
-                    if self._reconnect_requested:
-                        self._reconnect_requested = False
+                    if self._consume_reconnect_request():
                         raise IOError("reconnect requested")
 
                     if self._consecutive_request_timeouts >= _CONSECUTIVE_TIMEOUT_RECONNECT:
@@ -3758,6 +3855,9 @@ class HidGestureListener:
                         self._apply_pending_haptic()
                     if self._pending_force_sensing is not None:
                         self._apply_pending_force_sensing()
+                    if self._pending_liveness_ping:
+                        self._pending_liveness_ping = False
+                        self._run_liveness_ping()
                     if self._consume_wake_reconfiguration():
                         continue
                     self._maybe_verify_divert()
@@ -3799,6 +3899,8 @@ class HidGestureListener:
             self._last_logged_battery = None
             self._last_battery_event = None
             self._consecutive_request_timeouts = 0
+            self._last_report_at = 0.0
+            self._pending_liveness_ping = False
             self._haptic_idx = None
             self._wake_reconfigure_pending = False
             self._force_sensing_idx = None
@@ -3826,7 +3928,6 @@ class HidGestureListener:
             self._gesture_candidates = list(DEFAULT_GESTURE_CIDS)
             self._rawxy_enabled = False
             self._connected_device_info = None
-            self._reconnect_requested = False
             # Drop a wake left over from this session, so the pause before
             # reopening the device is not skipped.
             self._connect_wake_event.clear()
