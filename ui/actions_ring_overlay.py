@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen,
-    QRadialGradient,
+    QPixmap, QRadialGradient,
 )
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QWidget
 
 from core.actions_ring import DEAD_ZONE_RADIUS, angle_to_sector
@@ -63,7 +65,67 @@ RING_LABEL_MAP: dict[str, str] = {
     "cycle_desktops":       "Desktops",
     "zoom_in":              "Zoom In",
     "zoom_out":             "Zoom Out",
+    "screenshot_region_file": "Screenshot to File",
+    "screenshot_full_clip": "Full Screenshot",
+    "screenshot_full_file": "Full Screenshot to File",
 }
+
+# Files in images/icons/ring. A custom shortcut has no icon: its name or keys
+# are drawn instead, so that two shortcuts do not look the same.
+RING_ICON_MAP: dict[str, str] = {
+    "mission_control":        "squares-four",
+    "task_view":              "squares-four",
+    "app_expose":             "browsers",
+    "show_desktop":           "desktop",
+    "win_d":                  "desktop",
+    "launchpad":              "dots-nine",
+    "cycle_desktops":         "stack",
+    "space_left":             "arrow-line-left",
+    "space_right":            "arrow-line-right",
+    "alt_tab":                "swap",
+    "alt_shift_tab":          "arrows-counter-clockwise",
+    "browser_back":           "arrow-left",
+    "browser_forward":        "arrow-right",
+    "mouse_back_click":       "arrow-left",
+    "mouse_forward_click":    "arrow-right",
+    "next_tab":               "arrow-square-right",
+    "prev_tab":               "arrow-square-left",
+    "new_tab":                "plus-square",
+    "close_tab":              "x-square",
+    "copy":                   "copy",
+    "paste":                  "clipboard-text",
+    "cut":                    "scissors",
+    "undo":                   "arrow-counter-clockwise",
+    "select_all":             "selection-all",
+    "save":                   "floppy-disk",
+    "find":                   "magnifying-glass",
+    "play_pause":             "play-pause",
+    "next_track":             "skip-forward",
+    "prev_track":             "skip-back",
+    "volume_up":              "speaker-high",
+    "volume_down":            "speaker-low",
+    "volume_mute":            "speaker-x",
+    "page_up":                "caret-double-up",
+    "page_down":              "caret-double-down",
+    "home":                   "arrow-line-up",
+    "end":                    "arrow-line-down",
+    "zoom_in":                "magnifying-glass-plus",
+    "zoom_out":               "magnifying-glass-minus",
+    "switch_scroll_mode":     "mouse-scroll",
+    "toggle_smart_shift":     "lightning",
+    "cycle_dpi":              "gauge",
+    "activate_actions_ring":  "circle-dashed",
+    "mouse_left_click":       "mouse-left-click",
+    "mouse_right_click":      "mouse-right-click",
+    "mouse_middle_click":     "mouse-middle-click",
+    "screenshot_region_clip": "crop",
+    "screenshot_region_file": "file-image",
+    "screenshot_full_clip":   "camera",
+    "screenshot_full_file":   "camera-plus",
+    "none":                   "minus",
+}
+
+_ICON_DIR = Path(__file__).resolve().parent.parent / "images" / "icons" / "ring"
 
 
 def _resolve_ring_label(
@@ -102,6 +164,11 @@ _COLOR_DEAD_ZONE_BORDER = QColor(255, 255, 255, 30)
 _COLOR_CENTER_ICON = QColor(255, 255, 255, 140)
 
 _COLOR_LABEL = QColor(255, 255, 255, 220)
+_COLOR_NAME_BG = QColor(18, 18, 22, 225)
+
+_ICON_SIZE = 26
+_NAME_HEIGHT = 26
+_NAME_GAP = 8       # between the ring and the name of the pointed action
 
 # ── animation timing ────────────────────────────────────────────────
 
@@ -142,6 +209,8 @@ class ActionsRingOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
 
         self._slot_labels: list[str] = []
+        self._slot_icons: list[str] = []
+        self._icon_cache: dict[tuple[str, float], QPixmap] = {}
         self._ring_diameter = 220
         self._highlighted_sector = -1
         self._target_sector = -1
@@ -179,11 +248,18 @@ class ActionsRingOverlay(QWidget):
         center_x: int,
         center_y: int,
         slot_labels: list[str],
-        ring_diameter: int = 220,
+        ring_diameter: int | None = None,
         interactive: bool = False,
+        slot_actions: list[str] | None = None,
     ) -> None:
         n = len(slot_labels)
         self._slot_labels = list(slot_labels)
+        actions = list(slot_actions or [])[:n]
+        self._slot_icons = [RING_ICON_MAP.get(action, "") for action in actions]
+        self._slot_icons += [""] * (n - len(self._slot_icons))
+        if ring_diameter is None:
+            # Narrower sectors need a longer arc to hold the same label.
+            ring_diameter = 220 if n <= 4 else 260
         self._ring_diameter = ring_diameter
         self._highlighted_sector = -1
         self._target_sector = -1
@@ -363,6 +439,9 @@ class ActionsRingOverlay(QWidget):
         # labels (word-wrapped, vertically centered in sector)
         painter.setFont(self._label_font)
         max_label_w = outer_r - inner_r - 4
+        if n > 4:
+            chord = 2 * self._label_radius(n) * math.sin(math.pi / n)
+            max_label_w = min(max_label_w, chord - 4)
         wrap_flags = Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap
         for i in range(n):
             reveal = self._sector_reveal[i] if i < len(self._sector_reveal) else 1.0
@@ -370,6 +449,16 @@ class ActionsRingOverlay(QWidget):
                 continue
 
             pos = self._content_position(i, n)
+            icon = self._icon_pixmap(self._slot_icons[i])
+            if not icon.isNull():
+                painter.save()
+                painter.setOpacity(
+                    painter.opacity() * reveal * _COLOR_LABEL.alphaF())
+                painter.drawPixmap(
+                    QPointF(pos.x() - _ICON_SIZE / 2, pos.y() - _ICON_SIZE / 2),
+                    icon)
+                painter.restore()
+                continue
             label_text = self._slot_labels[i]
 
             label_color = QColor(
@@ -387,7 +476,55 @@ class ActionsRingOverlay(QWidget):
             )
             painter.drawText(draw_rect, wrap_flags, label_text)
 
+        if 0 <= self._highlighted_sector < n:
+            self._draw_name(painter, self._highlighted_sector)
+
         painter.end()
+
+    def _icon_pixmap(self, name: str) -> QPixmap:
+        """White icon for the current screen, or an empty pixmap."""
+        dpr = self.devicePixelRatioF()
+        key = (name, dpr)
+        if key not in self._icon_cache:
+            pixmap = QPixmap()
+            renderer = QSvgRenderer(str(_ICON_DIR / f"{name}.svg")) if name else None
+            if renderer is not None and renderer.isValid():
+                side = round(_ICON_SIZE * dpr)
+                pixmap = QPixmap(side, side)
+                pixmap.fill(Qt.GlobalColor.transparent)
+                painter = QPainter(pixmap)
+                renderer.render(painter, QRectF(0, 0, side, side))
+                painter.setCompositionMode(
+                    QPainter.CompositionMode.CompositionMode_SourceIn)
+                painter.fillRect(pixmap.rect(), Qt.GlobalColor.white)
+                painter.end()
+                pixmap.setDevicePixelRatio(dpr)
+            self._icon_cache[key] = pixmap
+        return self._icon_cache[key]
+
+    def _name_rect(self, text: str) -> QRectF:
+        """Below the ring, or above it when the screen ends there."""
+        width = min(self._label_fm.horizontalAdvance(text) + 24, self.width() - 8)
+        radius = self._ring_diameter / 2.0
+        y = self._center.y() + radius + _NAME_GAP
+        if y + _NAME_HEIGHT > self.height():
+            y = self._center.y() - radius - _NAME_GAP - _NAME_HEIGHT
+        x = self._center.x() - width / 2
+        x = max(4.0, min(x, self.width() - width - 4))
+        return QRectF(x, y, width, _NAME_HEIGHT)
+
+    def _draw_name(self, painter: QPainter, sector: int) -> None:
+        text = self._slot_labels[sector]
+        rect = self._name_rect(text)
+        painter.setPen(QPen(_COLOR_GLASS_BORDER, 1.0))
+        painter.setBrush(_COLOR_NAME_BG)
+        painter.drawRoundedRect(rect, _NAME_HEIGHT / 2, _NAME_HEIGHT / 2)
+        painter.setPen(_COLOR_LABEL)
+        painter.setFont(self._label_font)
+        painter.drawText(
+            rect, Qt.AlignmentFlag.AlignCenter,
+            self._label_fm.elidedText(
+                text, Qt.TextElideMode.ElideRight, rect.width() - 20))
 
     @staticmethod
     def _sector_path(
@@ -455,13 +592,18 @@ class ActionsRingOverlay(QWidget):
         dy = local.y() - self._center.y()
         return angle_to_sector(dx, dy, len(self._slot_labels))
 
+    def _label_radius(self, num_sectors: int) -> float:
+        inner_r = DEAD_ZONE_RADIUS + _INNER_GAP
+        outer_r = self._ring_diameter / 2.0
+        # Many sectors: further out, where they are wide enough for the text.
+        share = 0.5 if num_sectors <= 4 else 0.62
+        return inner_r + (outer_r - inner_r) * share
+
     def _content_position(self, sector_index: int, num_sectors: int) -> QPointF:
         sector_span = 360.0 / num_sectors
         mid_angle_deg = sector_index * sector_span
         mid_angle_rad = math.radians(mid_angle_deg)
-        inner_r = DEAD_ZONE_RADIUS + _INNER_GAP
-        outer_r = self._ring_diameter / 2.0
-        mid_r = (inner_r + outer_r) / 2.0
+        mid_r = self._label_radius(num_sectors)
         x = self._center.x() + mid_r * math.sin(mid_angle_rad)
         y = self._center.y() - mid_r * math.cos(mid_angle_rad)
         return QPointF(x, y)
