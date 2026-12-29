@@ -1094,6 +1094,17 @@ class BackendDeviceLayoutTests(unittest.TestCase):
                 "ctrl+w",
             )
 
+    def test_shortcut_capture_reads_a_shifted_digit_without_its_text(self):
+        """Ctrl leaves the event with no text, or with a control character."""
+        backend = self._make_backend()
+        held = Qt.ControlModifier | Qt.ShiftModifier | Qt.MetaModifier
+        for text in ("$", "", "\x1c"):
+            with self.subTest(text=text), patch("ui.backend.sys.platform", "darwin"):
+                self.assertEqual(
+                    backend.shortcutComboFromQtEvent(Qt.Key_Dollar, held, text),
+                    "ctrl+shift+super+4",
+                )
+
     def test_shortcut_capture_preserves_default_qt_modifier_names_off_macos(self):
         backend = self._make_backend()
 

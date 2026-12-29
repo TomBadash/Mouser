@@ -166,14 +166,18 @@ def _qt_shortcut_key_name(key, text=""):
     if _qt_enum_int(Qt.Key_0) <= key <= _qt_enum_int(Qt.Key_9):
         return chr(ord("0") + (key - _qt_enum_int(Qt.Key_0)))
 
-    if len(text) == 1:
-        lowered = text.lower()
+    # With Ctrl held the text can be empty or a control character, so fall back
+    # to the key itself: Qt's codes for printable keys are their characters.
+    typed = [text] if len(text) == 1 else []
+    if 0x20 < key < 0x7F:
+        typed.append(chr(key))
+    for character in typed:
+        lowered = character.lower()
         try:
             canonical_shortcut_text(lowered, allow_modifier_only=False)
         except ShortcutParseError:
-            pass
-        else:
-            return lowered
+            continue
+        return lowered
     return ""
 
 
