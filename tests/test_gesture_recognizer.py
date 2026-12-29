@@ -142,6 +142,38 @@ class RepeatFlickTests(unittest.TestCase):
         self.assertEqual(rec.swipes, [LEFT])
 
 
+class RepeatingDirectionTests(unittest.TestCase):
+    """#327: a volume swipe moved one step, however far the mouse went."""
+
+    def make(self, *directions):
+        rec = make()
+        rec.set_repeat(directions)
+        rec.begin()
+        return rec
+
+    def test_keeps_firing_with_the_distance(self):
+        rec = self.make(UP, DOWN)
+        feed(rec, [(0, -10)] * 65, t=0.0)       # 50 to start, then 4 x 150
+        self.assertEqual(rec.swipes, [UP] * 5)
+
+    def test_moving_back_fires_the_opposite_direction(self):
+        rec = self.make(UP, DOWN)
+        t = feed(rec, [(0, -10)] * 20, t=0.0)
+        feed(rec, [(0, 10)] * 30, t=t)
+        self.assertEqual(rec.swipes, [UP, UP, DOWN, DOWN])
+
+    def test_moving_back_is_silent_when_only_one_direction_repeats(self):
+        rec = self.make(UP)
+        t = feed(rec, [(0, -10)] * 20, t=0.0)
+        feed(rec, [(0, 10)] * 30, t=t)
+        self.assertEqual(rec.swipes, [UP, UP])
+
+    def test_other_directions_still_fire_once(self):
+        rec = self.make(UP, DOWN)
+        feed(rec, [(-10, 0)] * 65, t=0.0)
+        self.assertEqual(rec.swipes, [LEFT])
+
+
 class ClickVsSwipeTests(unittest.TestCase):
     def test_press_release_without_motion_is_a_click(self):
         rec = make()

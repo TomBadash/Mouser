@@ -88,6 +88,7 @@ class BaseMouseHook:
         # motion) get their own instance. Only one owner button gestures at a
         # time; _button_gesture_active_owner names it while held.
         self._button_gesture_owners = set()
+        self._button_gesture_repeat = {}
         self._button_gesture_enabled = False
         self._button_gesture_active_owner = None
         self._button_gesture_armed_at = 0.0
@@ -257,8 +258,10 @@ class BaseMouseHook:
         commit_window_ms=400,
         settle_ms=90,
         cross_ratio=0.5,
+        repeat=(),
     ):
         self._gesture_direction_enabled = bool(enabled)
+        self._gesture_recognizer.set_repeat(repeat)
         self._gesture_recognizer.configure(
             enabled=bool(enabled),
             threshold=threshold,
@@ -274,11 +277,13 @@ class BaseMouseHook:
         commit_window_ms=400,
         settle_ms=90,
         cross_ratio=0.5,
+        repeat=(),
     ):
         """Configure the MX Master 4 thumb Gesture button's swipe recognizer.
         Also tells the HID listener whether to hand rawXY to the thumb on
         press (so holding the thumb + moving the mouse recognizes a swipe)."""
         self._thumb_direction_enabled = bool(enabled)
+        self._thumb_recognizer.set_repeat(repeat)
         self._thumb_recognizer.configure(
             enabled=bool(enabled),
             threshold=threshold,
@@ -305,10 +310,13 @@ class BaseMouseHook:
         settle_ms=90,
         cross_ratio=0.5,
         timeout_ms=3000,
+        repeat=None,
     ):
         """Set which buttons (owner names "middle"/"xbutton1"/"xbutton2") are
-        armed as slide-gesture pads and configure their shared recognizer."""
+        armed as slide-gesture pads and configure their shared recognizer.
+        ``repeat`` maps an owner to the directions that keep firing."""
         self._button_gesture_owners = set(owners) if owners else set()
+        self._button_gesture_repeat = dict(repeat or {})
         self._button_gesture_enabled = bool(self._button_gesture_owners)
         self._button_gesture_timeout_ms = max(250, int(timeout_ms))
         self._button_gesture_recognizer.configure(
@@ -341,6 +349,9 @@ class BaseMouseHook:
         # must re-establish their origin on the first move of this hold, since a
         # button may arm without a known start point (e.g. mode shift over HID).
         self._button_gesture_origin_needed = True
+        self._button_gesture_recognizer.set_repeat(
+            self._button_gesture_repeat.get(owner)
+        )
         self._button_gesture_recognizer.begin()
         self._emit_debug(f"Button gesture armed owner={owner}")
         return True

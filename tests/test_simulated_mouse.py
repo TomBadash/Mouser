@@ -160,6 +160,19 @@ class SimulatedMouseTests(unittest.TestCase):
                 self.expect(rig, lambda: action in rig.actions, "no swipe")
                 rig.mouse.release(GESTURE)
 
+    def test_volume_swipe_follows_the_distance(self):
+        """#327: holding the gesture button and moving gave one step only."""
+        rig = self.rig(SimulatedMouse.mx_master_3s(), mappings={
+            "gesture": "gesture_swipe", "gesture_up": "volume_up",
+            "gesture_down": "volume_down"})
+        rig.mouse.press(GESTURE)
+        for _ in range(40):
+            rig.mouse.move(0, -20)
+        self.expect(rig, lambda: rig.actions.count("volume_up") >= 5,
+                    "volume did not follow the mouse")
+        rig.mouse.release(GESTURE)
+        self.assertNotIn("volume_down", rig.actions)
+
     def test_m720_gesture_button(self):
         """#156: shown as an MX Master, and its gesture button did nothing."""
         rig = self.rig(SimulatedMouse.m720(), mappings={"gesture": "copy"})
