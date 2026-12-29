@@ -240,6 +240,7 @@ mouser/
 ├── README.md / README_CN.md / readme_mac_osx.md / CONTRIBUTING_DEVICES.md / DEVELOPMENT.md
 ├── requirements.txt
 ├── requirements-release.txt     # Pinned, hash-checked dependencies for release builds
+├── requirements-release-arm64.txt # Pinned tools that compile hidapi for Windows ARM64 releases
 │
 ├── core/                        # Backend logic
 │   ├── accessibility.py         # macOS Accessibility trust checks

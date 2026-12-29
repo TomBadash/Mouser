@@ -26,7 +26,20 @@ env:
 
 jobs:
   build-windows:
-    runs-on: windows-latest
+    name: build-windows (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x64
+            runner: windows-latest
+            python_architecture: x64
+            artifact_name: Mouser-Windows
+          - name: ARM64
+            runner: windows-11-arm
+            python_architecture: arm64
+            artifact_name: Mouser-Windows-arm64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,20 +48,35 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+          architecture: ${{ matrix.python_architecture }}
 
       - name: Install dependencies
+        if: matrix.python_architecture != 'arm64'
         run: pip install --require-hashes -r requirements-release.txt
+
+      - name: Install dependencies (ARM64)
+        # hidapi is compiled here, with the locked build tools. A short temp
+        # path keeps the compiler's file names within the Windows limit.
+        if: matrix.python_architecture == 'arm64'
+        env:
+          TEMP: C:\pip-tmp
+          TMP: C:\pip-tmp
+        run: |
+          New-Item -ItemType Directory -Force C:\pip-tmp | Out-Null
+          pip install --require-hashes -r requirements-release-arm64.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pip install --require-hashes --no-build-isolation -r requirements-release.txt
 
       - name: Build with PyInstaller
         run: pyinstaller Mouser.spec --noconfirm
 
       - name: Create archive
-        run: Compress-Archive -Path dist\Mouser -DestinationPath Mouser-Windows.zip
+        run: Compress-Archive -Path dist\Mouser -DestinationPath ${{ matrix.artifact_name }}.zip
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Mouser-Windows
-          path: Mouser-Windows.zip
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_name }}.zip
 
   build-macos:
     name: build-macos (${{ matrix.name }})
@@ -274,6 +302,7 @@ jobs:
         with:
           subject-path: |
             Mouser-Windows/Mouser-Windows.zip
+            Mouser-Windows-arm64/Mouser-Windows-arm64.zip
             Mouser-macOS/Mouser-macOS.zip
             Mouser-macOS-intel/Mouser-macOS-intel.zip
             Mouser-Linux/Mouser-Linux.zip
@@ -308,6 +337,7 @@ jobs:
         run: |
           mkdir -p update-assets
           cp Mouser-Windows/Mouser-Windows.zip update-assets/
+          cp Mouser-Windows-arm64/Mouser-Windows-arm64.zip update-assets/
           cp Mouser-macOS/Mouser-macOS.zip update-assets/
           cp Mouser-macOS-intel/Mouser-macOS-intel.zip update-assets/
           cp Mouser-Linux/Mouser-Linux.zip update-assets/
@@ -333,6 +363,7 @@ jobs:
               --repo "${{ github.repository }}" \
               --clobber \
               Mouser-Windows/Mouser-Windows.zip \
+              Mouser-Windows-arm64/Mouser-Windows-arm64.zip \
               Mouser-macOS/Mouser-macOS.zip \
               Mouser-macOS-intel/Mouser-macOS-intel.zip \
               Mouser-Linux/Mouser-Linux.zip \
@@ -353,6 +384,7 @@ jobs:
               --title "Mouser ${RELEASE_TAG}" \
               "${notes_args[@]}" \
               Mouser-Windows/Mouser-Windows.zip \
+              Mouser-Windows-arm64/Mouser-Windows-arm64.zip \
               Mouser-macOS/Mouser-macOS.zip \
               Mouser-macOS-intel/Mouser-macOS-intel.zip \
               Mouser-Linux/Mouser-Linux.zip \
