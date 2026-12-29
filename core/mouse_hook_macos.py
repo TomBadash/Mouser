@@ -165,15 +165,19 @@ class MouseHook(BaseMouseHook):
         return True
 
     def _post_inverted_scroll_event(self, cg_event):
+        """Post a copy with the OS-level inversion and side-wheel speed applied."""
+        native = self.wheel_native_invert_active
+        invert_v = self.invert_vscroll and not native
+        invert_h = self.invert_hscroll and not native
         v_point = Quartz.CGEventGetIntegerValueField(
             cg_event, Quartz.kCGScrollWheelEventPointDeltaAxis1
         )
         h_point = Quartz.CGEventGetIntegerValueField(
             cg_event, Quartz.kCGScrollWheelEventPointDeltaAxis2
         )
-        if self.invert_vscroll:
+        if invert_v:
             v_point = -v_point
-        if self.invert_hscroll:
+        if invert_h:
             h_point = -h_point
 
         inverted = Quartz.CGEventCreateScrollWheelEvent(
@@ -191,8 +195,8 @@ class MouseHook(BaseMouseHook):
         )
         for axis in (1, 2):
             sign = -1 if (
-                (axis == 1 and self.invert_vscroll)
-                or (axis == 2 and self.invert_hscroll)
+                (axis == 1 and invert_v)
+                or (axis == 2 and invert_h)
             ) else 1
             for field_name in (
                 f"kCGScrollWheelEventDeltaAxis{axis}",
@@ -203,7 +207,10 @@ class MouseHook(BaseMouseHook):
                 if field is None:
                     continue
                 value = Quartz.CGEventGetIntegerValueField(cg_event, field)
-                Quartz.CGEventSetIntegerValueField(inverted, field, sign * value)
+                value = sign * value
+                if axis == 2:
+                    value = self._scale_hscroll(value, field_name)
+                Quartz.CGEventSetIntegerValueField(inverted, field, value)
         for field_name in (
             "kCGScrollWheelEventScrollPhase",
             "kCGScrollWheelEventMomentumPhase",
@@ -439,7 +446,9 @@ class MouseHook(BaseMouseHook):
                     mouse_event = None
                 if should_block:
                     return None
-                if (self.invert_vscroll or self.invert_hscroll) and not self.wheel_native_invert_active:
+                invert = ((self.invert_vscroll or self.invert_hscroll)
+                          and not self.wheel_native_invert_active)
+                if invert or (h_delta != 0 and self.hscroll_speed != 1.0):
                     if self._post_inverted_scroll_event(cg_event):
                         return None
 

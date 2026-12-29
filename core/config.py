@@ -275,6 +275,7 @@ DEFAULT_CONFIG = {
         "smart_shift_enabled": False,
         "smart_shift_threshold": 25,
         "scroll_force": 50,     # 1-100, ratchet firmness (enhanced 0x2111 devices only)
+        "hscroll_step_multiplier": 1.0,  # side-wheel speed: scrolling and volume (0.5-5.0)
         "gesture_threshold": GESTURE_SENSITIVITY_PX[GESTURE_DEFAULT_SENSITIVITY_INDEX],
         "gesture_commit_window_ms": 400,
         "gesture_settle_ms": 90,
@@ -754,6 +755,7 @@ def _migrate(cfg):
     cfg["settings"].setdefault("language", "en")
     cfg["settings"].setdefault("ignore_trackpad", True)
     cfg["settings"].setdefault("scroll_force", 50)
+    cfg["settings"].setdefault("hscroll_step_multiplier", 1.0)
     cfg["settings"].setdefault("screenshot_directory", "")
     cfg["settings"].setdefault("check_for_updates", True)
     cfg["settings"].setdefault("update_check_state", {})

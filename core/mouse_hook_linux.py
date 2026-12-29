@@ -894,8 +894,11 @@ class MouseHook(BaseMouseHook):
 
             if should_block:
                 return
-            if self.invert_hscroll and not self.wheel_native_invert_active:
-                self._uinput.write(_ecodes.EV_REL, code, -value)
+            invert = self.invert_hscroll and not self.wheel_native_invert_active
+            if invert or self.hscroll_speed != 1.0:
+                out_value = self._scale_hscroll(-value if invert else value, code)
+                if out_value != 0:
+                    self._uinput.write(_ecodes.EV_REL, code, out_value)
             else:
                 self._uinput.write_event(event)
             return

@@ -292,6 +292,111 @@ Item {
                 }
             }
 
+            Item { width: 1; height: 16 }
+
+            // ── Side Wheel Speed ──────────────────────
+            Rectangle {
+                id: hscrollSpeedCard
+                width: parent.width - 72
+                anchors.horizontalCenter: parent.horizontalCenter
+                height: hscrollSpeedContent.implicitHeight + 40
+                radius: Theme.radius
+                color: scrollPage.theme.bgCard
+                border.width: 1
+                border.color: scrollPage.theme.border
+
+                Column {
+                    id: hscrollSpeedContent
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: parent.top
+                        margins: 20
+                    }
+                    spacing: 12
+
+                    Text {
+                        text: s["scroll.hscroll_speed"]
+                        font {
+                            family: uiState.fontFamily
+                            pixelSize: 16
+                            bold: true
+                        }
+                        color: scrollPage.theme.textPrimary
+                    }
+
+                    Text {
+                        text: s["scroll.hscroll_speed_desc"]
+                        font {
+                            family: uiState.fontFamily
+                            pixelSize: 12
+                        }
+                        color: scrollPage.theme.textSecondary
+                        wrapMode: Text.WordWrap
+                        width: parent.width
+                    }
+
+                    RowLayout {
+                        width: parent.width
+                        spacing: 8
+
+                        Text {
+                            text: "0.5x"
+                            font { family: uiState.fontFamily; pixelSize: 11 }
+                            color: scrollPage.theme.textDim
+                        }
+
+                        WheelSafeSlider {
+                            id: hscrollSpeedSlider
+                            Layout.fillWidth: true
+                            from: 0.5
+                            to: 5.0
+                            stepSize: 0.1
+                            value: backend.hscrollStepMultiplier
+                            accentColor: scrollPage.theme.accent
+                            accentDimColor: scrollPage.theme.accentDim
+                            trackColor: scrollPage.theme.border
+
+                            onMoved: {
+                                hscrollSpeedLabel.text = value.toFixed(1) + "x"
+                                hscrollSpeedDebounce.restart()
+                            }
+                        }
+
+                        Text {
+                            text: "5.0x"
+                            font { family: uiState.fontFamily; pixelSize: 11 }
+                            color: scrollPage.theme.textDim
+                        }
+
+                        Rectangle {
+                            Layout.preferredWidth: 72
+                            Layout.preferredHeight: 36
+                            radius: 10
+                            color: scrollPage.theme.accentDim
+
+                            Text {
+                                id: hscrollSpeedLabel
+                                anchors.centerIn: parent
+                                text: backend.hscrollStepMultiplier.toFixed(1) + "x"
+                                font {
+                                    family: uiState.fontFamily
+                                    pixelSize: 14
+                                    bold: true
+                                }
+                                color: scrollPage.theme.accent
+                            }
+                        }
+                    }
+
+                    Timer {
+                        id: hscrollSpeedDebounce
+                        interval: 300
+                        onTriggered: backend.setHScrollStepMultiplier(hscrollSpeedSlider.value)
+                    }
+                }
+            }
+
             Item { width: 1; height: 16; visible: backend.smartShiftSupported && backend.deviceHasSmartShift }
 
             // ── Scroll Wheel Mode ─────────────────────────────────
