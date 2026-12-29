@@ -146,6 +146,11 @@ class WindowsGuardStateTests(unittest.TestCase):
         self.guard._set_super_held(True)  # must not raise
         self.assertTrue(self.guard.super_held)
 
+    def test_hook_types_are_shared_between_recordings(self):
+        # ctypes never frees a type passed to POINTER(); one set per opened
+        # dialog leaked.
+        self.assertIs(key_capture._hook_types(), key_capture._hook_types())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -25,6 +25,7 @@ failure is swallowed: monitoring must never take the app down.
 from __future__ import annotations
 
 import ctypes
+import functools
 import os
 import struct
 import sys
@@ -41,7 +42,12 @@ DEFAULT_INTERVAL_SECONDS = 600.0
 # Each returns ``{"footprint": bytes, "rss": bytes}`` (either key optional) or
 # an empty dict when the platform call is unavailable.
 
-def _sample_macos() -> dict[str, int]:
+# The library handles and struct types below are built once and reused. ctypes
+# keeps every type passed to ``POINTER()`` for the life of the process, so
+# declaring them per sample would make this monitor a leak of its own.
+
+@functools.lru_cache(maxsize=None)
+def _macos_api():
     try:
         libsystem = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
     except OSError:
@@ -54,6 +60,11 @@ def _sample_macos() -> dict[str, int]:
         ctypes.POINTER(ctypes.c_uint32),
     ]
     libsystem.task_info.restype = ctypes.c_int
+    return libsystem
+
+
+def _sample_macos() -> dict[str, int]:
+    libsystem = _macos_api()
 
     task_vm_info = 22  # TASK_VM_INFO
     # task_vm_info_data_t grows with each OS revision; hand the kernel a buffer
@@ -82,7 +93,8 @@ def _sample_linux() -> dict[str, int]:
     return {"rss": rss}
 
 
-def _sample_windows() -> dict[str, int]:
+@functools.lru_cache(maxsize=None)
+def _windows_api():
     from ctypes import wintypes
 
     class _Counters(ctypes.Structure):
@@ -107,9 +119,13 @@ def _sample_windows() -> dict[str, int]:
         wintypes.HANDLE, ctypes.POINTER(_Counters), wintypes.DWORD,
     ]
     psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+    return _Counters, kernel32, psapi
 
-    counters = _Counters()
-    counters.cb = ctypes.sizeof(_Counters)
+
+def _sample_windows() -> dict[str, int]:
+    counters_type, kernel32, psapi = _windows_api()
+    counters = counters_type()
+    counters.cb = ctypes.sizeof(counters_type)
     if not psapi.GetProcessMemoryInfo(
         kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb
     ):

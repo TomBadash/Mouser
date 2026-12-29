@@ -1,7 +1,8 @@
+import ctypes
 import sys
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from core import memory_monitor
 
@@ -36,6 +37,17 @@ class SampleProcessMemoryTests(unittest.TestCase):
                 patch.object(memory_monitor, "_sample_macos", side_effect=OSError), \
                 patch.object(memory_monitor, "_sample_windows", side_effect=OSError):
             self.assertEqual(memory_monitor.sample_process_memory(), {})
+
+    def test_windows_sampler_builds_its_ctypes_types_once(self):
+        # ctypes never frees a type passed to POINTER(); one per sample leaked.
+        memory_monitor._windows_api.cache_clear()
+        self.addCleanup(memory_monitor._windows_api.cache_clear)
+        with patch.object(ctypes, "WinDLL", MagicMock(), create=True):
+            first = memory_monitor._windows_api()
+            memory_monitor._sample_windows()
+            memory_monitor._sample_windows()
+            self.assertEqual(ctypes.WinDLL.call_count, 2)  # kernel32 + psapi
+            self.assertIs(memory_monitor._windows_api()[0], first[0])
 
 
 class MemoryMonitorTests(unittest.TestCase):

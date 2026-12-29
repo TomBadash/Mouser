@@ -17,6 +17,7 @@ swallow rules testable from any OS.
 
 from __future__ import annotations
 
+import functools
 import sys
 import threading
 
@@ -187,23 +188,7 @@ class WindowsSuperKeyGuard(SuperKeyGuard):
 
         user32 = _user32()
 
-        class KBDLLHOOKSTRUCT(ctypes.Structure):
-            _fields_ = [
-                ("vkCode", wintypes.DWORD),
-                ("scanCode", wintypes.DWORD),
-                ("flags", wintypes.DWORD),
-                ("time", wintypes.DWORD),
-                # ULONG_PTR value, not an address -- see the note on
-                # MSLLHOOKSTRUCT in core/mouse_hook_windows.py.
-                ("dwExtraInfo", wintypes.WPARAM),
-            ]
-
-        HOOKPROC = ctypes.CFUNCTYPE(
-            ctypes.c_long,
-            ctypes.c_int,
-            wintypes.WPARAM,
-            ctypes.POINTER(KBDLLHOOKSTRUCT),
-        )
+        KBDLLHOOKSTRUCT, HOOKPROC = _hook_types()
 
         def _proc(n_code, w_param, l_param):
             if n_code == HC_ACTION:
@@ -274,6 +259,33 @@ class WindowsSuperKeyGuard(SuperKeyGuard):
             with self._lock:
                 self._installed = False
                 self._thread_id = 0
+
+
+@functools.lru_cache(maxsize=None)
+def _hook_types():
+    """The hook's ctypes types, built once: ctypes never frees a type that was
+    passed to ``POINTER()``, so one set per recording would add up."""
+    import ctypes
+    import ctypes.wintypes as wintypes
+
+    class KBDLLHOOKSTRUCT(ctypes.Structure):
+        _fields_ = [
+            ("vkCode", wintypes.DWORD),
+            ("scanCode", wintypes.DWORD),
+            ("flags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            # ULONG_PTR value, not an address -- see the note on
+            # MSLLHOOKSTRUCT in core/mouse_hook_windows.py.
+            ("dwExtraInfo", wintypes.WPARAM),
+        ]
+
+    hook_proc = ctypes.CFUNCTYPE(
+        ctypes.c_long,
+        ctypes.c_int,
+        wintypes.WPARAM,
+        ctypes.POINTER(KBDLLHOOKSTRUCT),
+    )
+    return KBDLLHOOKSTRUCT, hook_proc
 
 
 # kHIHotKeyModeAllDisabled in Carbon's CarbonEvents.h

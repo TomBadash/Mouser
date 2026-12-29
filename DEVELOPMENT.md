@@ -362,6 +362,23 @@ $s.Save()
 
 ## Debugging tips
 
+### Memory soak test (all platforms)
+
+```bash
+python tools/memory_soak.py --jobs 3               # scenarios that leave the desktop alone
+python tools/memory_soak.py --jobs 3 --allow-input # also real wheel, button and key events
+python tools/memory_soak.py reconnect --scale 8    # one scenario, longer
+```
+
+It repeats events that normally take days to add up (scrolling, reconnects, profile
+switches, opening the window) against the real code and prints the bytes and handles each
+repetition leaves behind. No mouse is needed. Run it before a release and after changing
+a hook, the HID++ listener or the QML bridge. If a window scenario is flagged, repeat it
+with `--scale 8` first: graphics caches move by a few MB in short runs.
+
+CI does not run it. `mac_tap` needs Accessibility permission and the `linux_*` scenarios
+need write access to `/dev/uinput`.
+
 ### macOS memory growth
 
 Start with the log: every run writes `[Memory] footprint=… rss=… py_heap_blocks=… threads=… uptime=…`
