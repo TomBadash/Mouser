@@ -561,7 +561,7 @@ class WindowsHookWatchdogTests(unittest.TestCase):
         self.assertEqual(len(self._run_watchdog(100, hook_revives=True)), 20)
 
 
-class WindowsTouchpadScrollTests(unittest.TestCase):
+class WindowsWheelTests(unittest.TestCase):
     """Sideways touchpad scrolling fired the side-wheel mappings (#205)."""
 
     TOUCHPAD, MOUSE = 11, 22
@@ -646,6 +646,18 @@ class WindowsTouchpadScrollTests(unittest.TestCase):
         self.hook.ignore_trackpad = False
         self._touch()
         self.assertTrue(self._side_scroll())
+
+    def test_shift_wheel_translation_can_be_turned_off(self):
+        """#309: MS Project does its own thing with Shift and the wheel."""
+        data = self.module.MSLLHOOKSTRUCT(mouseData=120 << 16)
+        for enabled, handled in ((True, 1), (False, 0)):
+            with self.subTest(enabled=enabled), \
+                    patch.object(self.module, "GetAsyncKeyState", lambda _k: 0x8000), \
+                    patch.object(self.module, "PostMessageW", lambda *a: 1):
+                self.hook.shift_wheel_hscroll = enabled
+                self.assertEqual(self.hook._low_level_handler_inner(
+                    self.module.HC_ACTION, self.module.WM_MOUSEWHEEL,
+                    SimpleNamespace(contents=data)), handled)
 
     def test_structures_match_windows(self):
         self.assertEqual(self.module.RAWMOUSE.usButtonFlags.offset, 4)
@@ -2030,6 +2042,20 @@ class LinuxShiftWheelHScrollTests(unittest.TestCase):
         )
         hook._uinput.write_event.assert_not_called()
 
+    def test_shift_wheel_translation_can_be_turned_off(self):
+        module = self._reload_for_linux()
+        ecodes = module._ecodes
+        keyboard = self._make_keyboard(active_keys=[ecodes.KEY_LEFTSHIFT])
+        hook, _ = self._install_hook(module, keyboards=[keyboard])
+        hook._ensure_keyboard_devices()
+        hook.shift_wheel_hscroll = False
+
+        event = self._make_rel_event(ecodes.REL_WHEEL, 1)
+        hook._handle_rel(event)
+
+        hook._uinput.write_event.assert_called_once_with(event)
+        hook._uinput.write.assert_not_called()
+
     def test_rel_wheel_without_shift_passes_through(self):
         module = self._reload_for_linux()
         ecodes = module._ecodes
@@ -2181,6 +2207,21 @@ class MacOSShiftWheelHScrollTests(unittest.TestCase):
         self.assertNotEqual(create_args.args[4], 0,
                             "horizontal delta on translated event must be set")
         self.mock_quartz.CGEventPost.assert_called_once()
+
+    def test_shift_wheel_translation_can_be_turned_off(self):
+        hook = self._make_hook()
+        hook.shift_wheel_hscroll = False
+        cg_event = MagicMock(name="cg_event")
+        self.mock_quartz.CGEventGetIntegerValueField.side_effect = \
+            self._field_getter(v_line=1, v_fixed=65536, v_point=10)
+        self.mock_quartz.CGEventGetFlags.return_value = (
+            self._kCGEventFlagMaskShift)
+
+        result = hook._event_tap_callback(
+            None, self._kCGEventScrollWheel, cg_event, None)
+
+        self.assertIs(result, cg_event)
+        self.mock_quartz.CGEventPost.assert_not_called()
 
     def test_shift_wheel_strips_shift_modifier_from_translated_event(self):
         """Translated event must clear Shift so apps don't double-translate."""

@@ -269,7 +269,7 @@ DEFAULT_CONFIG = {
         "hscroll_threshold": 0.1,
         "invert_hscroll": False,  # swap horizontal scroll directions
         "invert_vscroll": False,  # swap vertical scroll directions
-        "shift_wheel_hscroll": True,  # Shift+wheel -> horizontal scroll (Windows)
+        "shift_wheel_hscroll": True,  # Shift+wheel -> horizontal scroll
         "dpi": 1000,              # pointer speed / DPI setting
         "smart_shift_mode": "ratchet",
         "smart_shift_enabled": False,
@@ -733,8 +733,8 @@ def _migrate(cfg):
         cfg["version"] = 11
 
     if version < 12:
-        # v11 -> v12: opt-out for the Windows Shift+wheel -> horizontal
-        # scroll translation. Defaults to True to preserve existing behavior.
+        # v11 -> v12: opt-out for the Shift+wheel -> horizontal scroll
+        # translation. Defaults to True to preserve existing behavior.
         settings = cfg.setdefault("settings", {})
         settings.setdefault("shift_wheel_hscroll", True)
         cfg["version"] = 12
