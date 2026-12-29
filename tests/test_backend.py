@@ -799,9 +799,26 @@ class BackendDeviceLayoutTests(unittest.TestCase):
         self.assertEqual(backend.gestureSwipeButtons, ["middle", "xbutton1"])
         mouse_keys = {m["key"] for m in backend.getProfileMappings("default", "mouse")}
         self.assertLessEqual({"xbutton1_tap", "xbutton1_left"}, mouse_keys)
+        self.assertNotIn("gesture_hold", mouse_keys)
         self.assertEqual(
             [m["key"] for m in backend.getProfileMappings("default", "keyboard")],
             ["kbd_mute"])
+
+    def test_gesture_hold_key_follows_the_gesture_button(self):
+        mouse = SimpleNamespace(
+            key="mx_master_3", display_name="MX Master 3", device_type="mouse",
+            ui_layout="generic_mouse", supported_buttons=("middle", "gesture"))
+        backend = self._make_backend(engine=_FakeEngine(
+            device_connected=True, connected_devices=[mouse]))
+        mappings = backend._cfg["profiles"]["default"]["mappings"]
+        mappings.update(actions_ring="none", gesture="play_pause")
+        self.assertFalse(backend.actionsRingActive)
+
+        mappings["gesture_hold"] = "activate_actions_ring"
+
+        self.assertTrue(backend.actionsRingActive)
+        self.assertIn("gesture_hold", {
+            m["key"] for m in backend.getProfileMappings("default", "mouse")})
 
     def test_device_info_for_type_reports_own_battery(self):
         keyboard = SimpleNamespace(

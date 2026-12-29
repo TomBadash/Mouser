@@ -22,6 +22,7 @@ from core.config import (
     PROFILE_BUTTON_NAMES, set_mapping, create_profile, delete_profile,
     get_icon_for_exe, get_profile_crown_smooth, set_profile_crown_smooth,
     HAPTIC_ELIGIBLE_ACTIONS, set_action_haptic, set_button_haptic,
+    GESTURE_HOLD_KEY, ring_trigger_buttons,
     GESTURE_SWIPE_ACTION, SWIPE_CAPABLE_BUTTONS, GESTURE_SWIPE_DIRECTIONS,
 )
 from core import app_catalog
@@ -92,8 +93,9 @@ def _action_label(action_id):
 
 def _augment_with_button_gesture_keys(eff):
     """Add the Gesture Swipe keys (four ``<btn>_<direction>`` swipe keys plus the
-    ``<btn>_tap`` key) for each swipe-capable button the device exposes, so the
-    gesture editor can read and write them. ``None`` passes through."""
+    ``<btn>_tap`` key) for each swipe-capable button the device exposes, and the
+    Gesture button's hold key, so the editors can read and write them. ``None``
+    passes through."""
     if eff is None:
         return None
     eff_set = set(eff)
@@ -102,6 +104,8 @@ def _augment_with_button_gesture_keys(eff):
             eff_set.add(f"{btn}_tap")
             for direction in GESTURE_SWIPE_DIRECTIONS:
                 eff_set.add(f"{btn}_{direction}")
+    if "gesture" in eff_set:
+        eff_set.add(GESTURE_HOLD_KEY)
     return eff_set
 
 
@@ -703,11 +707,7 @@ class Backend(QObject):
     @Property(bool, notify=mappingsChanged)
     def actionsRingActive(self):
         """Whether the current profile has the ring action assigned to any button."""
-        mappings = get_active_mappings(self._cfg)
-        return any(
-            v == "activate_actions_ring"
-            for v in mappings.values() if isinstance(v, str)
-        )
+        return bool(ring_trigger_buttons(get_active_mappings(self._cfg)))
 
     @Property(int, notify=settingsChanged)
     def actionsRingHoldMs(self):

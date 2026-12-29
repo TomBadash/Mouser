@@ -96,6 +96,12 @@ SWIPE_CAPABLE_BUTTONS = (
 OS_MOTION_GESTURE_OWNERS = ("middle", "xbutton1", "xbutton2", "mode_shift")
 NATIVE_GESTURE_BUTTONS = ("gesture", "actions_ring")
 
+# Press-and-hold binding of the thumb Gesture button. Its own action keeps firing
+# on a quick tap; holding it past the ring delay opens the Actions Ring instead.
+# Only "none" and ACTIONS_RING_ACTION are meaningful values.
+GESTURE_HOLD_KEY = "gesture_hold"
+ACTIONS_RING_ACTION = "activate_actions_ring"
+
 # Back-compat aliases (older references).
 BUTTON_GESTURE_OWNERS = OS_MOTION_GESTURE_OWNERS
 BUTTON_GESTURE_DIRECTIONS = GESTURE_SWIPE_DIRECTIONS
@@ -170,6 +176,7 @@ PROFILE_BUTTON_NAMES = {
     "gesture_right":      "Gesture swipe right",
     "gesture_up":         "Gesture swipe up",
     "gesture_down":       "Gesture swipe down",
+    GESTURE_HOLD_KEY:     "Gesture hold",
     "actions_ring_left":  "Actions Ring swipe left",
     "actions_ring_right": "Actions Ring swipe right",
     "actions_ring_up":    "Actions Ring swipe up",
@@ -441,6 +448,28 @@ def get_active_mappings(cfg):
     profiles = cfg.get("profiles", {})
     profile = profiles.get(profile_name, profiles.get("default", {}))
     return profile.get("mappings", DEFAULT_CONFIG["profiles"]["default"]["mappings"])
+
+
+def gesture_hold_opens_ring(mappings):
+    """True when holding the Gesture button opens the ring while a tap keeps its
+    own action. Gesture Swipe already uses the hold to read a direction, and a
+    button that is itself the ring trigger needs no second binding."""
+    return (
+        mappings.get(GESTURE_HOLD_KEY) == ACTIONS_RING_ACTION
+        and mappings.get("gesture", "none")
+        not in (GESTURE_SWIPE_ACTION, ACTIONS_RING_ACTION)
+    )
+
+
+def ring_trigger_buttons(mappings):
+    """Buttons that open the Actions Ring in ``mappings``, by tap or by hold."""
+    buttons = [
+        key for key, action in mappings.items()
+        if key != GESTURE_HOLD_KEY and action == ACTIONS_RING_ACTION
+    ]
+    if gesture_hold_opens_ring(mappings):
+        buttons.append("gesture")
+    return buttons
 
 
 def button_gesture_owners(cfg, device_buttons=None):

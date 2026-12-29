@@ -375,6 +375,14 @@ Item {
         ? selectedProfileMappingState[selectedButton].actionId : "none"
     readonly property bool isGestureSwipeMode:
         isGestureSwipeEligible && _selButtonActionId === "gesture_swipe"
+    // The Gesture button can open the Actions Ring on a long press while its tap
+    // keeps the action picked below. Not offered when the tap itself is the ring.
+    readonly property bool isHoldRingEligible:
+        selectedButton === "gesture" && !!selectedProfileMappingState["gesture_hold"]
+        && _selButtonActionId !== "gesture_swipe"
+        && _selButtonActionId !== "activate_actions_ring"
+    readonly property string holdActionId: isHoldRingEligible
+        ? selectedProfileMappingState["gesture_hold"].actionId : "none"
     // Tap + direction bindings for a gesture-pad button ("<owner>_tap" and
     // "<owner>_left/right/up/down").
     readonly property var _gsTapMap: isGestureSwipeMode
@@ -1912,6 +1920,39 @@ Item {
                                                 backend.setProfileMapping(
                                                     selectedProfile, selectedButton, "gesture_swipe")
                                                 selectedActionId = "gesture_swipe"
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Long press: open the Actions Ring, tap unchanged.
+                                Column {
+                                    width: parent.width
+                                    spacing: 8
+                                    visible: isHoldRingEligible
+
+                                    Text {
+                                        text: s["device.press_and_hold"] || "Press and hold"
+                                        font { family: uiState.fontFamily; pixelSize: 11;
+                                               capitalization: Font.AllUppercase; letterSpacing: 1 }
+                                        color: theme.textDim
+                                    }
+
+                                    Flow {
+                                        width: parent.width; spacing: 8
+                                        Repeater {
+                                            model: [
+                                                { id: "none", label: "Do Nothing" },
+                                                { id: "activate_actions_ring", label: "Actions Ring" }
+                                            ]
+                                            delegate: ActionChip {
+                                                actionId: modelData.id
+                                                actionLabel: (lm.strings, lm.trAction(modelData.label))
+                                                isCurrent: modelData.id === holdActionId
+                                                onPicked: function(aid) {
+                                                    backend.setProfileMapping(
+                                                        selectedProfile, "gesture_hold", aid)
+                                                }
                                             }
                                         }
                                     }

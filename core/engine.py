@@ -18,6 +18,7 @@ from core.config import (
     BUTTON_TO_EVENTS, BUTTON_HOLD_EVENTS, SWIPE_SET_FOR_TAP,
     save_config, action_haptic_enabled, button_haptic_enabled,
     WHEEL_DIVERT_OFF, coerce_wheel_divert_setting,
+    GESTURE_HOLD_KEY, gesture_hold_opens_ring, ring_trigger_buttons,
     GESTURE_SWIPE_ACTION, BUTTON_GESTURE_OWNERS, BUTTON_GESTURE_DIRECTIONS,
     button_gesture_owners, button_gesture_bindings_for, button_gesture_tap_action,
 )
@@ -191,11 +192,8 @@ class Engine:
         if hasattr(self.hook, "ignore_trackpad"):
             self.hook.ignore_trackpad = settings.get("ignore_trackpad", True)
         self.hook.debug_mode = self._debug_events_enabled
-        ring_btn_key = next(
-            (k for k, v in mappings.items()
-             if isinstance(v, str) and v == "activate_actions_ring"),
-            None,
-        )
+        ring_buttons = ring_trigger_buttons(mappings)
+        hold_ring = gesture_hold_opens_ring(mappings)
 
         # Map the two swipe-capable tap buttons to the hook's two recognizers.
         # The hook's *primary* recognizer is whichever control emits the
@@ -220,7 +218,7 @@ class Engine:
             # routes to "<key>_tap" (wired below).
             return mappings.get(tap_key, "none") == GESTURE_SWIPE_ACTION
 
-        primary_ring = mappings.get(primary_tap_key) == "activate_actions_ring"
+        primary_ring = primary_tap_key in ring_buttons
         self.hook.configure_gestures(
             enabled=_swipe_enabled(primary_tap_key),
             threshold=g_threshold, commit_window_ms=g_commit,
@@ -233,7 +231,7 @@ class Engine:
             )
 
         if thumb_tap_key and hasattr(self.hook, "configure_thumb_gestures"):
-            thumb_ring = mappings.get(thumb_tap_key) == "activate_actions_ring"
+            thumb_ring = thumb_tap_key in ring_buttons
             self.hook.configure_thumb_gestures(
                 enabled=_swipe_enabled(thumb_tap_key),
                 threshold=g_threshold, commit_window_ms=g_commit,
@@ -344,11 +342,7 @@ class Engine:
             self._ring.shutdown()
             self._ring = None
 
-        any_ring = any(
-            v == "activate_actions_ring"
-            for v in mappings.values() if isinstance(v, str)
-        )
-        if any_ring:
+        if ring_buttons:
             # Ring slot contents are global (shared by every app) unless the
             # user opts into per-app rings.  Global mode ignores any per-app
             # actions_ring_slots; per-app mode falls back to the global list
@@ -359,7 +353,7 @@ class Engine:
                 slots = (mappings.get("actions_ring_slots")
                          or settings.get("actions_ring_slots", []))
             hold_ms = settings.get("actions_ring_hold_ms", 250)
-            ring_btn = ring_btn_key or ""
+            ring_btn = ring_buttons[0]
             self._ring = ActionsRingController(
                 slots=slots,
                 hold_ms=hold_ms,
@@ -384,6 +378,8 @@ class Engine:
             # normal handler for the "gesture_swipe" sentinel itself.
             if action_id == GESTURE_SWIPE_ACTION:
                 continue
+            if hold_ring and btn_key in ("gesture", GESTURE_HOLD_KEY):
+                continue  # wired together by _wire_gesture_hold_ring below
             # Actions Ring — route through controller when mapped to the ring action.
             if action_id == "activate_actions_ring" and self._ring is not None:
                 ring = self._ring
@@ -453,6 +449,9 @@ class Engine:
                     # consuming the event so the click still passes through normally.
                     self.hook.register(evt_type, self._make_handler("none", btn_key))
 
+        if hold_ring:
+            self._wire_gesture_hold_ring(mappings.get("gesture", "none"))
+
         # Per-owner slide-gesture routing: the hook emits a generic
         # button_swipe_<dir> / button_tap event tagged with
         # raw_data["gesture_owner"]. Route (owner, direction) -> the
@@ -504,6 +503,40 @@ class Engine:
         # HID listener so they take effect without a reconnect.
         if hasattr(self.hook, "refresh_diverts"):
             self.hook.refresh_diverts()
+
+    def _wire_gesture_hold_ring(self, tap_action):
+        """Open the ring while the Gesture button is held; keep its tap action.
+
+        The hook dispatches the button-up event and then, on the same thread, a
+        click. The click is a tap only if the ring had not opened (or been
+        dismissed) by that press."""
+        ring = self._ring
+        run_tap = self._make_handler(tap_action, "gesture")
+        swallow_click = False
+
+        def on_down(_event):
+            nonlocal swallow_click
+            swallow_click = False
+            if self._enabled:
+                ring.on_button_down()
+
+        def on_up(_event):
+            nonlocal swallow_click
+            swallow_click = not self._on_ring_button_up(ring, tap_opens_ring=False)
+
+        def on_click(event):
+            nonlocal swallow_click
+            if swallow_click:
+                swallow_click = False
+                return
+            run_tap(event)
+
+        down_evt, up_evt = BUTTON_HOLD_EVENTS["gesture"]
+        for event_type, handler in (
+            (down_evt, on_down), (up_evt, on_up), ("gesture_click", on_click),
+        ):
+            self.hook.block(event_type)
+            self.hook.register(event_type, handler)
 
     def _make_backlight_reenable_handler(self):
         """Backlight-up pressed while automation had it off: turn it on, which
@@ -1208,18 +1241,21 @@ class Engine:
             except Exception as exc:
                 print(f"[Engine] ring hide callback error: {exc}")
 
-    def _on_ring_button_up(self, ring=None):
-        """Handle actions_ring_up — pass current sector from overlay to controller."""
+    def _on_ring_button_up(self, ring=None, tap_opens_ring=True):
+        """Handle actions_ring_up — pass current sector from overlay to controller.
+
+        Returns True when the release ended a quick tap."""
         ring = ring or self._ring
         if not ring:
-            return
+            return False
         sector = None
         if self._ring_sector_cb:
             try:
                 sector = self._ring_sector_cb()
             except Exception:
                 pass
-        ring.on_button_up(sector_override=sector)
+        return ring.on_button_up(
+            sector_override=sector, tap_opens_ring=tap_opens_ring)
 
     def ring_toggle_select(self, sector):
         """Called from the UI when user clicks a sector in toggle mode."""

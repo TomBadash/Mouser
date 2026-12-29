@@ -1,8 +1,9 @@
+import copy
 import math
 import time
 import threading
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from core.actions_ring import ActionsRingController, angle_to_sector, DEAD_ZONE_RADIUS
 
@@ -608,6 +609,110 @@ class ControllerThreadingTests(unittest.TestCase):
         self.assertEqual(shutdown_errors, [])
         self.assertEqual(ctrl.state, ActionsRingController.IDLE)
         hide_ring_cb.assert_called()
+
+
+class GestureHoldRingTests(unittest.TestCase):
+    """A tap on the Gesture button keeps its action; a long press opens the ring."""
+
+    def setUp(self):
+        from tests.test_engine import _FakeAppDetector
+        from core import config
+        from core.device_hook_base import BaseDeviceHook
+        from core.engine import Engine
+
+        class _Hook(BaseDeviceHook):
+            def start(self):
+                return True
+
+            def stop(self):
+                pass
+
+        self.cfg = copy.deepcopy(config.DEFAULT_CONFIG)
+        self.cfg["settings"]["actions_ring_slots"] = ["task_view", "play_pause"]
+        self.mappings = self.cfg["profiles"]["default"]["mappings"]
+        self.mappings.update(
+            actions_ring="none", gesture="close_tab",
+            gesture_hold="activate_actions_ring")
+        for target in (
+            patch("core.engine.DeviceHook", _Hook),
+            patch("core.engine.AppDetector", _FakeAppDetector),
+            patch("core.engine.load_config", return_value=self.cfg),
+        ):
+            target.start()
+            self.addCleanup(target.stop)
+        self.engine = Engine()
+        self.shown = []
+        self.ran = []
+        self.engine.set_ring_show_callback(
+            lambda slots, interactive=False: self.shown.append(interactive))
+        self.engine.set_ring_sector_callback(lambda: 1)
+        self.engine._dispatch_action = lambda action, key="": self.ran.append(action)
+        self.rewire()
+
+    def rewire(self):
+        self.engine.hook.reset_bindings()
+        self.engine._setup_hooks()
+
+    def press(self, hold):
+        self.engine.hook._on_hid_gesture_down()
+        if hold:
+            self.engine._ring._on_hold_triggered()
+        self.engine.hook._on_hid_gesture_up()
+
+    def test_tap_runs_the_button_action_without_the_ring(self):
+        self.press(hold=False)
+        self.press(hold=False)
+        self.assertEqual(self.ran, ["close_tab", "close_tab"])
+        self.assertEqual(self.shown, [])
+
+    def test_hold_runs_only_the_selected_slot(self):
+        self.press(hold=True)
+        self.assertEqual(self.shown, [False])
+        self.assertEqual(self.ran, ["play_pause"])
+
+    def test_tap_works_again_after_a_hold(self):
+        self.press(hold=True)
+        self.press(hold=False)
+        self.assertEqual(self.ran, ["play_pause", "close_tab"])
+
+    def test_hold_without_a_selection_does_nothing(self):
+        self.engine.set_ring_sector_callback(lambda: -1)
+        self.press(hold=True)
+        self.assertEqual(self.ran, [])
+
+    def test_pointer_motion_reaches_the_ring_while_held(self):
+        moves = []
+        self.engine.set_ring_move_callback(lambda dx, dy: moves.append((dx, dy)))
+        self.engine.hook._on_hid_gesture_down()
+        self.engine._ring._on_hold_triggered()
+        self.engine.hook._on_hid_gesture_move(7, -3)
+        self.engine.hook._on_hid_gesture_up()
+        self.assertEqual(moves, [(7, -3)])
+
+    def test_profile_switch_while_held_does_not_fire_the_tap(self):
+        self.engine.hook._on_hid_gesture_down()
+        self.engine._ring._on_hold_triggered()
+        self.rewire()
+        self.engine.hook._on_hid_gesture_up()
+        self.assertEqual(self.ran, [])
+
+    def test_disabled_remapping_does_not_open_the_ring(self):
+        self.engine._enabled = False
+        self.engine.hook._on_hid_gesture_down()
+        self.assertEqual(self.engine._ring.state, "idle")
+
+    def test_without_hold_binding_nothing_changes(self):
+        self.mappings["gesture_hold"] = "none"
+        self.rewire()
+        self.assertIsNone(self.engine._ring)
+        self.engine.hook._on_hid_gesture_down()
+        self.engine.hook._on_hid_gesture_up()
+        self.assertEqual(self.ran, ["close_tab"])
+
+    def test_gesture_swipe_mode_ignores_the_hold_binding(self):
+        self.mappings["gesture"] = "gesture_swipe"
+        self.rewire()
+        self.assertIsNone(self.engine._ring)
 
 
 if __name__ == "__main__":

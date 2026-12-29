@@ -82,10 +82,14 @@ class ActionsRingController:
         elif do_hide:
             self._hide_ring_cb()
 
-    def on_button_up(self, sector_override=None):
+    def on_button_up(self, sector_override=None, tap_opens_ring=True):
         """Called on button release for buttons with down/up events.
 
-        WAITING → SHOWING_TOGGLE (quick tap opens ring in toggle mode).
+        Returns True when the release ended a quick tap.
+
+        WAITING → SHOWING_TOGGLE (quick tap opens ring in toggle mode), or
+        WAITING → IDLE when ``tap_opens_ring`` is False, for a button whose tap
+        has an action of its own.
         SHOWING_HELD → IDLE (release selects sector or dismisses).
         SHOWING_TOGGLE → no-op (ring stays open).
         """
@@ -93,8 +97,12 @@ class ActionsRingController:
         do_show_toggle = False
         action_to_execute = None
         with self._lock:
-            if self._state == self.WAITING:
+            was_tap = self._state == self.WAITING
+            if was_tap:
                 self._cancel_timer()
+                if not tap_opens_ring:
+                    self._state = self.IDLE
+                    return True
                 self._state = self.SHOWING_TOGGLE
                 do_show_toggle = True
             elif self._state == self.SHOWING_HELD:
@@ -106,10 +114,9 @@ class ActionsRingController:
                 do_hide = True
                 if 0 <= sector < len(self._slots):
                     action_to_execute = self._slots[sector]
-            elif self._state == self.SHOWING_TOGGLE:
-                return
             else:
-                return
+                # SHOWING_TOGGLE stays open; IDLE has nothing to release.
+                return False
         if do_show_toggle:
             if self._get_cursor_pos_cb:
                 self._anchor_pos = self._get_cursor_pos_cb()
@@ -120,6 +127,7 @@ class ActionsRingController:
             if action_to_execute is not None:
                 self._execute_cb(action_to_execute)
                 self._play_haptic_cb(7)
+        return was_tap
 
     def on_click(self):
         """Called for single-fire buttons (e.g. gesture_click).
