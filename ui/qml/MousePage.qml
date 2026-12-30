@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtQuick.Window
 import "Theme.js" as Theme
 
 /*  Unified Mouse + Profiles page.
@@ -304,6 +305,52 @@ Item {
             // Auto-select when engine switches profile
             selectProfile(backend.activeProfile)
         }
+    }
+
+    // ── Presses on the real mouse ─────────────────────────────
+    // Lights up the button on the picture while it is held.
+    property var pressedButtons: ({})
+    readonly property bool wantsPresses:
+        visible && backend.mouseConnected
+        && Window.visibility !== Window.Hidden
+        && Window.visibility !== Window.Minimized
+    onWantsPressesChanged: {
+        backend.setButtonActivityWanted(wantsPresses)
+        pressedButtons = ({})
+    }
+
+    function showPress(button, down) {
+        var pressed = Object.assign({}, pressedButtons)
+        if (button === "hscroll_left" || button === "hscroll_right") {
+            // Both directions of the side wheel are one dot.
+            button = "hscroll_left"
+            if (down)
+                wheelRelease.restart()
+        }
+        if (down)
+            pressed[button] = true
+        else
+            delete pressed[button]
+        pressedButtons = pressed
+        lostRelease.restart()
+    }
+
+    // The wheel reports turns, not a release.
+    Timer {
+        id: wheelRelease
+        interval: 250
+        onTriggered: showPress("hscroll_left", false)
+    }
+    // A release can get lost, for example when the mouse goes to sleep.
+    Timer {
+        id: lostRelease
+        interval: 5000
+        onTriggered: pressedButtons = ({})
+    }
+
+    Connections {
+        target: backend
+        function onButtonActivity(button, down) { showPress(button, down) }
     }
 
     // ── Button / hotspot state ────────────────────────────────
@@ -1157,6 +1204,7 @@ Item {
                                 isHScroll: hotspot["isHScroll"] === true
                                 label: String(hotspot["label"] || hotspot["buttonKey"] || "")
                                 sublabel: hotspotSublabel(hotspot)
+                                isPressed: pressedButtons[buttonKey] === true
                                 iconName: hotspotIcon(hotspot)
                                 labelSide: String(hotspot["labelSide"] || "right")
                                 labelOffX: hotspot["labelOffX"] === undefined ? 120 : Number(hotspot["labelOffX"])

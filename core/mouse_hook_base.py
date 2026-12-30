@@ -40,6 +40,23 @@ _BUTTON_SWIPE_EVENTS = {
     "down": MouseEvent.BUTTON_SWIPE_DOWN,
 }
 
+# Which button of the settings page an event belongs to, and whether it went
+# down. A wheel tilt or turn has no release.
+_BUTTON_ACTIVITY = {
+    f"{event}_{state}": (button, state == "down")
+    for event, button in (
+        ("xbutton1", "xbutton1"), ("xbutton2", "xbutton2"),
+        ("middle", "middle"), ("mode_shift", "mode_shift"),
+        ("dpi_switch", "dpi_switch"), ("gesture_button", "gesture"),
+        ("sense_button", "actions_ring"),
+    )
+    for state in ("down", "up")
+}
+_BUTTON_ACTIVITY.update({
+    MouseEvent.HSCROLL_LEFT: ("hscroll_left", True),
+    MouseEvent.HSCROLL_RIGHT: ("hscroll_right", True),
+})
+
 
 class BaseMouseHook:
     def _scale_hscroll(self, delta, key="wheel"):
@@ -64,6 +81,7 @@ class BaseMouseHook:
         self._callbacks = {}
         self._blocked_events = set()
         self._debug_callback = None
+        self._button_activity_callback = None
         self._gesture_callback = None
         self._status_callback = None
         self.debug_mode = False
@@ -383,6 +401,7 @@ class BaseMouseHook:
             self._button_gesture_repeat.get(owner)
         )
         self._button_gesture_recognizer.begin(now=now)
+        self._emit_button_activity(owner, True)
         self._emit_debug(f"Button gesture armed owner={owner}")
         return True
 
@@ -409,6 +428,7 @@ class BaseMouseHook:
             return None
         was_click = self._button_gesture_recognizer.end()
         self._button_gesture_active_owner = None
+        self._emit_button_activity(owner, False)
         result = "click" if was_click else "gesture"
         self._emit_debug(f"Button gesture released owner={owner} -> {result}")
         if was_click:
@@ -424,6 +444,7 @@ class BaseMouseHook:
             return
         self._button_gesture_recognizer.end()
         self._button_gesture_active_owner = None
+        self._emit_button_activity(owner, False)
         self._emit_debug(f"Button gesture aborted owner={owner} reason={reason}")
 
     def _on_button_recognized_swipe(self, direction):
@@ -546,6 +567,19 @@ class BaseMouseHook:
     def set_debug_callback(self, callback):
         self._debug_callback = callback
 
+    def set_button_activity_callback(self, callback):
+        """``callback(button_key, down)`` for every press, mapped or not, or
+        None. Only set while the window shows the mouse."""
+        self._button_activity_callback = callback
+
+    def _emit_button_activity(self, button, down):
+        callback = self._button_activity_callback
+        if callback:
+            try:
+                callback(button, down)
+            except Exception:
+                pass
+
     def set_gesture_callback(self, callback):
         self._gesture_callback = callback
 
@@ -574,6 +608,10 @@ class BaseMouseHook:
                 pass
 
     def _dispatch(self, event):
+        if self._button_activity_callback:
+            activity = _BUTTON_ACTIVITY.get(event.event_type)
+            if activity:
+                self._emit_button_activity(*activity)
         callbacks = self._callbacks.get(event.event_type, [])
         self._emit_debug(
             f"Dispatch {event.event_type}"

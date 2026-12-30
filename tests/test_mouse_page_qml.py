@@ -4,7 +4,7 @@ import copy
 import os
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -14,6 +14,7 @@ try:
     from PySide6.QtCore import Q_ARG, QEvent, QMetaObject, QObject, Qt, QUrl
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuickControls2 import QQuickStyle
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
     import main_qml
@@ -127,6 +128,35 @@ class MousePageTests(unittest.TestCase):
         self.assertIn(
             "mousePageView.closePanel()",
             (ROOT / "ui/qml/Main.qml").read_text("utf-8"))
+
+    def lit_buttons(self):
+        pressed = self.page.property("pressedButtons")
+        return set(getattr(pressed, "toVariant", lambda: pressed)())
+
+    def test_real_presses_light_up_their_button(self):
+        self.backend.buttonActivity.emit("xbutton1", True)
+        self.backend.buttonActivity.emit("hscroll_right", True)
+        self.assertEqual(self.lit_buttons(), {"xbutton1", "hscroll_left"})
+        self.backend.buttonActivity.emit("xbutton1", False)
+        self.assertEqual(self.lit_buttons(), {"hscroll_left"})
+        QTest.qWait(400)    # the wheel reports no release
+        self.assertEqual(self.lit_buttons(), set())
+
+    def test_presses_are_only_read_while_the_page_is_visible(self):
+        self.backend._engine = engine = MagicMock()
+        wanted = engine.set_button_activity_callback
+        self.window.show()
+        self.app.processEvents()
+        self.assertIsNotNone(wanted.call_args.args[0])
+        self.window.setProperty("currentPage", 1)
+        self.app.processEvents()
+        self.assertIsNone(wanted.call_args.args[0])
+        self.window.setProperty("currentPage", 0)
+        self.app.processEvents()
+        self.assertIsNotNone(wanted.call_args.args[0])
+        self.window.hide()
+        self.app.processEvents()
+        self.assertIsNone(wanted.call_args.args[0])
 
 
 class LockScreenTests(unittest.TestCase):
