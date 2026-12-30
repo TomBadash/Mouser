@@ -337,6 +337,12 @@ The script picks the Python interpreter in this order: `MOUSER_PYTHON` env overr
 
 The `MOUSER_SIGN_IDENTITY` path is not a notarized release-signing workflow. Public macOS release zips remain ad-hoc signed until a separate Developer ID Application signing, secure timestamp, notarization, stapling, and Gatekeeper assessment workflow exists.
 
+Local Accessibility verification notes (macOS 27):
+
+- Signing with a stable self-signed codesigning identity (for example a locally created `Mouser Local Code Signing` certificate in the login keychain) produces a Designated Requirement of `identifier "io.github.tombadash.mouser" and certificate leaf = H"..."`. That DR survives rebuilds as long as bundle id and cert leaf stay the same; ad-hoc signing uses a `cdhash` DR that changes on every rebuild.
+- Install with `ditto dist/Mouser.app /Applications/Mouser.app` (preserves signatures) and test via LaunchServices: `open /Applications/Mouser.app --args --show-window`. Do not test by running `Contents/MacOS/Mouser` directly from a terminal that already has Accessibility permission — TCC attributes responsibility to the parent app, so a direct child can pass `AXIsProcessTrusted()` on the terminal's grant instead of Mouser's own.
+- On macOS 27, `kTCCServiceAccessibility` (`AXIsProcessTrusted`) is shown under `Privacy_Accessibility` titled **System & App Protection Override**, not `Privacy_AccessibilityApps` (which `universalAccessAuthWarn` opens and labels Accessibility for screen-reader designation). Adding Mouser via '+' opens the capability review sheet: mark each capability Allowed so **Allow System & App Protection Override** becomes enabled, then confirm with Touch ID or password. Mouser's in-app permission dialog opens `Privacy_Accessibility` directly without `AXIsProcessTrustedWithOptions` prompting.
+
 - Build on the architecture you want to ship. `arm64` Python → Apple Silicon, `x86_64` Python → Intel.
 - Set `PYINSTALLER_TARGET_ARCH=arm64|x86_64|universal2` to override (when your Python supports the target).
 - Release CI publishes both `Mouser-macOS.zip` and `Mouser-macOS-intel.zip`.
