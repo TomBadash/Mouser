@@ -237,7 +237,7 @@ mouser/
 │   ├── codeql.yml               # CodeQL vulnerability scan
 │   ├── pr-security.yml          # Blocks sensitive PRs until the owner adds `security-approved`
 │   └── release.yml              # Automated release builds (Windows / macOS arm64+intel / Linux)
-├── README.md / README_CN.md / readme_mac_osx.md / CONTRIBUTING_DEVICES.md / DEVELOPMENT.md
+├── README.md / README_FR.md / README_CN.md / readme_mac_osx.md / CONTRIBUTING_DEVICES.md / DEVELOPMENT.md
 ├── requirements.txt
 ├── requirements-release.txt     # Pinned, hash-checked dependencies for release builds
 ├── requirements-release-arm64.txt # Pinned tools that compile hidapi for Windows ARM64 releases

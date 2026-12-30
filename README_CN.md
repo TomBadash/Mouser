@@ -21,7 +21,7 @@
 ![Bluetooth, Logi Bolt and Unifying](https://img.shields.io/badge/connects%20by-Bluetooth%20%7C%20Bolt%20%7C%20Unifying-475569?style=flat-square)
 [![Sponsor](https://img.shields.io/badge/sponsor-%E2%9D%A4-ea4aaa?style=flat-square)](https://github.com/sponsors/TomBadash)
 
-[English](README.md) · **简体中文**
+[English](README.md) · [Français](README_FR.md) · **简体中文**
 
 [下载](#下载) · [开始使用](#开始使用) · [功能](#功能) · [支持的鼠标](#支持的鼠标) · [帮助](#帮助) · [参与贡献](#参与贡献)
 

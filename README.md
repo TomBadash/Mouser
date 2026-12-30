@@ -21,7 +21,7 @@ No account. No cloud. No telemetry.
 ![Bluetooth, Logi Bolt and Unifying](https://img.shields.io/badge/connects%20by-Bluetooth%20%7C%20Bolt%20%7C%20Unifying-475569?style=flat-square)
 [![Sponsor](https://img.shields.io/badge/sponsor-%E2%9D%A4-ea4aaa?style=flat-square)](https://github.com/sponsors/TomBadash)
 
-**English** · [简体中文](README_CN.md)
+**English** · [Français](README_FR.md) · [简体中文](README_CN.md)
 
 [Download](#download) · [First steps](#first-steps) · [What it can do](#what-it-can-do) · [Supported mice](#supported-mice) · [Help](#help) · [Contribute](#contribute)
 
@@ -396,6 +396,7 @@ Mouser is built by its [contributors](https://github.com/TomBadash/Mouser/graphs
 - **[@Terru03](https://github.com/Terru03)**: Mouser starts from `C:\Program Files` and other read-only folders.
 - **[@RamiNoodle733](https://github.com/RamiNoodle733)** and **[@tdvk-hue](https://github.com/tdvk-hue)**: Linux fixes for the MX Vertical and for keyboards with a touchpad.
 - **[@raduraducu](https://github.com/raduraducu)**, **[@l0000000lita](https://github.com/l0000000lita)**, **[@ZMel](https://github.com/ZMel)** and **[@Han1enG](https://github.com/Han1enG)**: macOS memory fixes and measurement tools.
+- **[@PiLep](https://github.com/PiLep)**: French translation of the app.
 
 </details>
 
