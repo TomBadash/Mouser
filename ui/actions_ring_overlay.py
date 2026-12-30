@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from core.actions_ring import DEAD_ZONE_RADIUS, angle_to_sector
 from core.key_simulator import custom_action_label
+from ui.locale_manager import translate_ring_label
 
 # ── short-label mapping ────────────────────────────────────────────
 
@@ -129,10 +130,10 @@ _ICON_DIR = Path(__file__).resolve().parent.parent / "images" / "icons" / "ring"
 
 
 def _resolve_ring_label(
-    action_id: str, full_label: str, custom_label: str = ""
+    action_id: str, full_label: str, custom_label: str = "", *, language: str = "en"
 ) -> str:
     if action_id in RING_LABEL_MAP:
-        return RING_LABEL_MAP[action_id]
+        return translate_ring_label(language, RING_LABEL_MAP[action_id])
     if action_id.startswith("custom:"):
         # A custom shortcut never has a RING_LABEL_MAP entry and arrives here
         # with full_label still set to the raw "custom:..." id, so render the

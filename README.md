@@ -133,7 +133,7 @@ Reconnect the mouse, then start Mouser with `./Mouser`. You do not need to run i
 | 🌀 **Scrolling** | Switch between click-by-click and free-spinning, let SmartShift choose for you, or reverse the direction. |
 | 📸 **Screenshots** | Capture an area or the full screen, to the clipboard or to a file. |
 | 🔋 **Battery** | See the battery level, and get an alert at 20% and at 5%. |
-| 🌗 **Your look, your language** | Light and dark themes. English, Simplified Chinese and Traditional Chinese. |
+| 🌗 **Your look, your language** | Light and dark themes. English, French, Simplified Chinese and Traditional Chinese. |
 
 <details>
 <summary><b>All the actions you can put on a button</b></summary>

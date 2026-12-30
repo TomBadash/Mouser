@@ -504,8 +504,12 @@ Item {
             return ""
         if (hotspot.summaryType === "gesture")
             return gestureSummary(hotspot.buttonKey)
-        if (hotspot.summaryType === "hscroll")
-            return "L: " + lm.trAction(hscrollLeftActionLabel) + " | R: " + lm.trAction(hscrollRightActionLabel)
+        if (hotspot.summaryType === "hscroll") {
+            if (hscrollLeftActionId === hscrollRightActionId)
+                return (lm.strings, lm.trAction(hscrollLeftActionLabel))
+            return s["mouse.horizontal_summary"].arg(lm.trAction(hscrollLeftActionLabel))
+                                                .arg(lm.trAction(hscrollRightActionLabel))
+        }
         return actionFor(hotspot.buttonKey)
     }
 
@@ -643,7 +647,7 @@ Item {
                                 spacing: 2
 
                                 Text {
-                                    text: modelData.label
+                                    text: (lm.strings, lm.trProfile(modelData.name, modelData.label))
                                     font {
                                         family: uiState.fontFamily
                                         pixelSize: 12; bold: true
@@ -801,7 +805,7 @@ Item {
                                         Text {
                                             id: profBadgeText
                                             anchors.centerIn: parent
-                                            text: selectedProfileLabel
+                                            text: (lm.strings, lm.trProfile(selectedProfile, selectedProfileLabel))
                                             font { family: uiState.fontFamily; pixelSize: 11 }
                                             color: theme.accent
                                         }
@@ -1904,7 +1908,7 @@ Item {
                                     spacing: 14
 
                                     Text {
-                                        text: "DPI PRESETS"
+                                        text: s["mouse.dpi_presets"]
                                         font { family: uiState.fontFamily; pixelSize: 11;
                                                capitalization: Font.AllUppercase; letterSpacing: 1 }
                                         color: theme.textDim
@@ -1973,8 +1977,8 @@ Item {
                                                 anchors.verticalCenter: parent.verticalCenter
                                             }
                                             Text {
-                                                text: "Slot " + (dpiPresetsCard.activeSlot + 1) + ": "
-                                                      + Math.round(dpiPresetSlider.value) + " DPI"
+                                                text: s["mouse.dpi_slot"].arg(dpiPresetsCard.activeSlot + 1)
+                                                                         .arg(Math.round(dpiPresetSlider.value))
                                                 font { family: uiState.fontFamily; pixelSize: 12; bold: true }
                                                 color: dpiPresetsCard.slotColors[dpiPresetsCard.activeSlot]
                                             }
@@ -2024,7 +2028,7 @@ Item {
                                     Text {
                                         width: parent.width
                                         wrapMode: Text.WordWrap
-                                        text: "Press the button to cycle: "
+                                        text: s["mouse.cycle_presets"]
                                               + (function() {
                                                   var p = backend.dpiPresets
                                                   var parts = []
@@ -2224,7 +2228,7 @@ Item {
                                     Text {
                                         id: copyDevInfoText
                                         anchors.centerIn: parent
-                                        text: "Copy device info"
+                                        text: s["mouse.copy_device_info"]
                                         font { family: uiState.fontFamily; pixelSize: 11; bold: true }
                                         color: theme.textPrimary
                                     }
@@ -2238,9 +2242,9 @@ Item {
                                             var info = backend.dumpDeviceInfo()
                                             if (info) {
                                                 backend.copyToClipboard(info)
-                                                backend.statusMessage("Device info copied to clipboard")
+                                                backend.statusMessage(s["mouse.device_info_clipboard"])
                                             } else {
-                                                backend.statusMessage("No device connected")
+                                                backend.statusMessage(s["mouse.no_device_connected"])
                                             }
                                         }
                                     }
@@ -2345,7 +2349,7 @@ Item {
                                     }
 
                                     Text {
-                                        text: "Source: "
+                                        text: s["mouse.debug_source"]
                                               + (backend.gestureMoveSource ? backend.gestureMoveSource : "n/a")
                                               + " | dx: " + backend.gestureMoveDx
                                               + " | dy: " + backend.gestureMoveDy
