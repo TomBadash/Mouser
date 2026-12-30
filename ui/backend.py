@@ -565,6 +565,40 @@ class Backend(QObject):
         return result
 
     @Property(list, notify=deviceLayoutChanged)
+    def ringActionCategories(self):
+        """``actionCategories`` with icons, for the ring's action panel."""
+        from ui.actions_ring_overlay import RING_CATEGORY_ICONS
+        # "Other" holds Do Nothing, which is not what people look for first.
+        categories = sorted(
+            self.actionCategories, key=lambda c: c["category"] == "Other")
+        return [
+            {
+                "category": c["category"],
+                "icon": "ring/" + RING_CATEGORY_ICONS.get(
+                    c["category"], "dots-three-circle"),
+                "actions": [
+                    {**a, "icon": self.ringIconFor(a["id"]) or "ring/keyboard"}
+                    for a in c["actions"]
+                ],
+            }
+            for c in categories
+        ]
+
+    @Slot(str, result=str)
+    def ringIconFor(self, action_id):
+        """Icon the ring shows for an action, or "" when it shows text."""
+        from ui.actions_ring_overlay import RING_ICON_MAP
+        name = RING_ICON_MAP.get(action_id, "")
+        return f"ring/{name}" if name else ""
+
+    @Slot(str, str, result=str)
+    def ringLabelFor(self, action_id, language):
+        """Short name the ring shows for an action."""
+        from ui.actions_ring_overlay import _resolve_ring_label
+        return _resolve_ring_label(
+            action_id, _action_label(action_id), language=language)
+
+    @Property(list, notify=deviceLayoutChanged)
     def allActions(self):
         """Flat sorted action list (Do Nothing first), filtered by device.
 

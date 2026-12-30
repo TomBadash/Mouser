@@ -10,31 +10,44 @@ Item {
     property var s: lm.strings
     property int pendingCustomSlot: -1
 
-    Component {
-        id: ringActionComboDelegate
-        ItemDelegate {
-            width: parent ? parent.width : implicitWidth
-            highlighted: ListView.isCurrentItem
-            font { family: uiState.fontFamily; pixelSize: 11 }
-            contentItem: Text {
-                leftPadding: 10; rightPadding: 10
-                text: (lm.strings, lm.trAction(modelData ? modelData.label : ""))
-                font { family: uiState.fontFamily; pixelSize: 11 }
-                color: highlighted ? actionsRingConfig.theme.accent
-                                   : actionsRingConfig.theme.textPrimary
-                verticalAlignment: Text.AlignVCenter
-            }
-            background: Rectangle {
-                color: highlighted ? Qt.rgba(0, 0.83, 0.67, 0.1) : "transparent"
-            }
-        }
+    // The slot whose action is being chosen, or -1 while the panel is closed.
+    property int selectedSlot: -1
+    readonly property int slotCount: backend.actionsRingSlotCount
+    onSlotCountChanged: selectedSlot = -1
+
+    function slotAction(slotIndex) {
+        return backend.actionsRingSlots[slotIndex] || "none"
     }
 
-    function actionIndexForId(actionId) {
-        var actions = backend.allActions
-        for (var i = 0; i < actions.length; i++)
-            if (actions[i].id === actionId) return i
-        return 0
+    function slotName(slotIndex) {
+        var action = slotAction(slotIndex)
+        if (action.startsWith("custom:"))
+            return backend.actionsRingSlotLabels[slotIndex]
+                    || backend.actionLabelFor(action)
+        // The short names of the ring on screen, which has none in Chinese.
+        if (!lm.language.startsWith("zh"))
+            return backend.ringLabelFor(action, lm.language)
+        return lm.trAction(backend.actionLabelFor(action))
+                .replace(/\s*[(\uff08].*$/, "")
+    }
+
+    function pickAction(actionId) {
+        if (actionId === "__custom__") {
+            pendingCustomSlot = selectedSlot
+            ringKeyCaptureDialog.open(
+                "", "", backend.actionsRingSlotLabels[selectedSlot] || "")
+            return
+        }
+        rebuildSlot(selectedSlot, actionId, "")
+    }
+
+    readonly property bool hasBlockingDialog: ringKeyCaptureDialog.visible
+
+    // Returns whether there was a panel to close.
+    function closePanel() {
+        var wasOpen = selectedSlot >= 0
+        selectedSlot = -1
+        return wasOpen
     }
 
     // Slots go clockwise from the top.
@@ -52,7 +65,10 @@ Item {
 
     ScrollView {
         id: pageScroll
-        anchors.fill: parent
+        anchors {
+            left: parent.left; right: actionPanelHolder.left
+            top: parent.top; bottom: parent.bottom
+        }
         clip: true
         contentWidth: availableWidth
 
@@ -104,6 +120,217 @@ Item {
             }
 
             Item { width: 1; height: 20 }
+
+            // ── Ring Scope Card (global vs per-app) ──────────────────
+            Rectangle {
+                width: parent.width - 72
+                anchors.horizontalCenter: parent.horizontalCenter
+                height: ringScopeContent.implicitHeight + 40
+                radius: Theme.radius
+                color: actionsRingConfig.theme.bgCard
+                border.width: 1
+                border.color: actionsRingConfig.theme.border
+
+                Column {
+                    id: ringScopeContent
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: parent.top
+                        margins: 20
+                    }
+                    spacing: 12
+
+                    Row {
+                        width: parent.width
+
+                        Text {
+                            text: s["ring.scope_title"] || "Same ring for every app"
+                            font { family: uiState.fontFamily; pixelSize: 16; bold: true }
+                            color: actionsRingConfig.theme.textPrimary
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - ringScopeSwitch.width
+                        }
+
+                        Switch {
+                            id: ringScopeSwitch
+                            checked: backend.actionsRingUseGlobal
+                            anchors.verticalCenter: parent.verticalCenter
+                            onToggled: backend.setActionsRingUseGlobal(checked)
+                        }
+                    }
+
+                    Text {
+                        text: backend.actionsRingUseGlobal
+                              ? (s["ring.scope_global_desc"]
+                                 || "All apps share one set of ring actions.")
+                              : (s["ring.scope_perapp_desc"]
+                                 || "Each app has its own ring actions. Pick an app below to edit its ring.")
+                        font { family: uiState.fontFamily; pixelSize: 12 }
+                        color: actionsRingConfig.theme.textSecondary
+                        wrapMode: Text.WordWrap
+                        width: parent.width
+                    }
+
+                    // Profile picker (shown only in per-app mode)
+                    Row {
+                        width: parent.width
+                        spacing: 10
+                        visible: !backend.actionsRingUseGlobal
+
+                        Text {
+                            id: ringProfileLabel
+                            text: s["ring.scope_app"] || "App"
+                            font { family: uiState.fontFamily; pixelSize: 12; bold: true }
+                            color: actionsRingConfig.theme.textPrimary
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        ComboBox {
+                            id: ringProfileCombo
+                            width: parent.width - ringProfileLabel.width - parent.spacing
+                            model: backend.profiles.map(function(profile) {
+                                return (lm.strings, lm.trProfile(profile.name, profile.label))
+                            })
+                            Material.accent: actionsRingConfig.theme.accent
+                            font { family: uiState.fontFamily; pixelSize: 11 }
+                            currentIndex: {
+                                var profs = backend.profiles
+                                for (var i = 0; i < profs.length; i++)
+                                    if (profs[i].name === backend.ringEditProfile)
+                                        return i
+                                return 0
+                            }
+                            onActivated: function(idx) {
+                                backend.setRingEditProfile(backend.profiles[idx].name)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Item { width: 1; height: 16 }
+
+            // ── The Ring ─────────────────────────────────────────────
+            Rectangle {
+                width: parent.width - 72
+                anchors.horizontalCenter: parent.horizontalCenter
+                height: ringContent.implicitHeight + 40
+                radius: Theme.radius
+                color: actionsRingConfig.theme.bgCard
+                border.width: 1
+                border.color: actionsRingConfig.theme.border
+
+                Column {
+                    id: ringContent
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: parent.top
+                        margins: 20
+                    }
+                    spacing: 16
+
+                    Row {
+                        width: parent.width
+
+                        Column {
+                            width: parent.width - layoutButtonsRow.width
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
+
+                            Text {
+                                text: s["ring.slots_title"]
+                                font { family: uiState.fontFamily; pixelSize: 16; bold: true }
+                                color: actionsRingConfig.theme.textPrimary
+                            }
+
+                            Text {
+                                text: s["ring.slots_desc"]
+                                font { family: uiState.fontFamily; pixelSize: 12 }
+                                color: actionsRingConfig.theme.textSecondary
+                                wrapMode: Text.WordWrap
+                                width: parent.width - 12
+                            }
+                        }
+
+                        Row {
+                            id: layoutButtonsRow
+                            spacing: 8
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            Repeater {
+                                model: [4, 8]
+
+                                delegate: Rectangle {
+                                    id: sizeOption
+                                    required property int modelData
+                                    readonly property bool current:
+                                        backend.actionsRingSlotCount === modelData
+                                    width: Math.max(88, sizeText.implicitWidth + 28)
+                                    height: 38
+                                    radius: 10
+                                    color: current
+                                           ? actionsRingConfig.theme.accent
+                                           : sizeMouse.containsMouse
+                                             ? actionsRingConfig.theme.bgCardHover
+                                             : actionsRingConfig.theme.bgSubtle
+                                    border.width: 1
+                                    border.color: current
+                                                  ? actionsRingConfig.theme.accent
+                                                  : actionsRingConfig.theme.border
+
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: sizeText.text
+
+                                    Text {
+                                        id: sizeText
+                                        anchors.centerIn: parent
+                                        text: s["ring.sectors_" + sizeOption.modelData]
+                                        font {
+                                            family: uiState.fontFamily
+                                            pixelSize: 12
+                                            bold: sizeOption.current
+                                        }
+                                        color: sizeOption.current
+                                               ? actionsRingConfig.theme.bgSidebar
+                                               : actionsRingConfig.theme.textPrimary
+                                    }
+
+                                    MouseArea {
+                                        id: sizeMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: backend.setActionsRingSlotCount(
+                                                       sizeOption.modelData)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    RingPreview {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        slotCount: actionsRingConfig.slotCount
+                        selectedSlot: actionsRingConfig.selectedSlot
+                        nameForSlot: actionsRingConfig.slotName
+                        iconForSlot: function(slot) {
+                            return backend.ringIconFor(actionsRingConfig.slotAction(slot))
+                        }
+                        directionForSlot: function(slot) {
+                            return actionsRingConfig.slotDirection(
+                                        slot, actionsRingConfig.slotCount)
+                        }
+                        onSlotClicked: function(slot) {
+                            actionsRingConfig.selectedSlot = slot
+                            actionPanel.revealCurrent()
+                        }
+                    }
+                }
+            }
+
+            Item { width: 1; height: 16 }
 
             // ── Hold Delay Slider Card ───────────────────────────────
             Rectangle {
@@ -231,310 +458,33 @@ Item {
                 }
             }
 
-            Item { width: 1; height: 16 }
-
-            // ── Ring Scope Card (global vs per-app) ──────────────────
-            Rectangle {
-                width: parent.width - 72
-                anchors.horizontalCenter: parent.horizontalCenter
-                height: ringScopeContent.implicitHeight + 40
-                radius: Theme.radius
-                color: actionsRingConfig.theme.bgCard
-                border.width: 1
-                border.color: actionsRingConfig.theme.border
-
-                Column {
-                    id: ringScopeContent
-                    anchors {
-                        left: parent.left
-                        right: parent.right
-                        top: parent.top
-                        margins: 20
-                    }
-                    spacing: 12
-
-                    Row {
-                        width: parent.width
-
-                        Text {
-                            text: s["ring.scope_title"] || "Same ring for every app"
-                            font { family: uiState.fontFamily; pixelSize: 16; bold: true }
-                            color: actionsRingConfig.theme.textPrimary
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - ringScopeSwitch.width
-                        }
-
-                        Switch {
-                            id: ringScopeSwitch
-                            checked: backend.actionsRingUseGlobal
-                            anchors.verticalCenter: parent.verticalCenter
-                            onToggled: backend.setActionsRingUseGlobal(checked)
-                        }
-                    }
-
-                    Text {
-                        text: backend.actionsRingUseGlobal
-                              ? (s["ring.scope_global_desc"]
-                                 || "All apps share one set of ring actions.")
-                              : (s["ring.scope_perapp_desc"]
-                                 || "Each app has its own ring actions. Pick an app below to edit its ring.")
-                        font { family: uiState.fontFamily; pixelSize: 12 }
-                        color: actionsRingConfig.theme.textSecondary
-                        wrapMode: Text.WordWrap
-                        width: parent.width
-                    }
-
-                    // Profile picker (shown only in per-app mode)
-                    Row {
-                        width: parent.width
-                        spacing: 10
-                        visible: !backend.actionsRingUseGlobal
-
-                        Text {
-                            id: ringProfileLabel
-                            text: s["ring.scope_app"] || "App"
-                            font { family: uiState.fontFamily; pixelSize: 12; bold: true }
-                            color: actionsRingConfig.theme.textPrimary
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-
-                        ComboBox {
-                            id: ringProfileCombo
-                            width: parent.width - ringProfileLabel.width - parent.spacing
-                            model: backend.profiles.map(function(profile) {
-                                return (lm.strings, lm.trProfile(profile.name, profile.label))
-                            })
-                            Material.accent: actionsRingConfig.theme.accent
-                            font { family: uiState.fontFamily; pixelSize: 11 }
-                            currentIndex: {
-                                var profs = backend.profiles
-                                for (var i = 0; i < profs.length; i++)
-                                    if (profs[i].name === backend.ringEditProfile)
-                                        return i
-                                return 0
-                            }
-                            onActivated: function(idx) {
-                                backend.setRingEditProfile(backend.profiles[idx].name)
-                            }
-                        }
-                    }
-                }
-            }
-
-            Item { width: 1; height: 16 }
-
-            // ── Ring Layout Card (4 vs 8 Sectors) ────────────────────
-            Rectangle {
-                width: parent.width - 72
-                anchors.horizontalCenter: parent.horizontalCenter
-                height: ringLayoutContent.implicitHeight + 40
-                radius: Theme.radius
-                color: actionsRingConfig.theme.bgCard
-                border.width: 1
-                border.color: actionsRingConfig.theme.border
-
-                Column {
-                    id: ringLayoutContent
-                    anchors {
-                        left: parent.left
-                        right: parent.right
-                        top: parent.top
-                        margins: 20
-                    }
-                    spacing: 12
-
-                    Row {
-                        width: parent.width
-
-                        Text {
-                            text: s["ring.layout"] || "Ring Layout"
-                            font { family: uiState.fontFamily; pixelSize: 16; bold: true }
-                            color: actionsRingConfig.theme.textPrimary
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - layoutButtonsRow.width
-                        }
-
-                        Row {
-                            id: layoutButtonsRow
-                            spacing: 8
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            Repeater {
-                                model: [4, 8]
-
-                                delegate: Rectangle {
-                                    id: sizeOption
-                                    required property int modelData
-                                    readonly property bool current:
-                                        backend.actionsRingSlotCount === modelData
-                                    width: Math.max(88, sizeText.implicitWidth + 28)
-                                    height: 38
-                                    radius: 10
-                                    color: current
-                                           ? actionsRingConfig.theme.accent
-                                           : sizeMouse.containsMouse
-                                             ? actionsRingConfig.theme.bgCardHover
-                                             : actionsRingConfig.theme.bgSubtle
-                                    border.width: 1
-                                    border.color: current
-                                                  ? actionsRingConfig.theme.accent
-                                                  : actionsRingConfig.theme.border
-
-                                    Accessible.role: Accessible.Button
-                                    Accessible.name: sizeText.text
-
-                                    Text {
-                                        id: sizeText
-                                        anchors.centerIn: parent
-                                        text: s["ring.sectors_" + sizeOption.modelData]
-                                        font {
-                                            family: uiState.fontFamily
-                                            pixelSize: 12
-                                            bold: sizeOption.current
-                                        }
-                                        color: sizeOption.current
-                                               ? actionsRingConfig.theme.bgSidebar
-                                               : actionsRingConfig.theme.textPrimary
-                                    }
-
-                                    MouseArea {
-                                        id: sizeMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: backend.setActionsRingSlotCount(
-                                                       sizeOption.modelData)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Text {
-                        text: s["ring.layout_desc"]
-                              || "Select the number of action sectors in the radial menu"
-                        font { family: uiState.fontFamily; pixelSize: 12 }
-                        color: actionsRingConfig.theme.textSecondary
-                        wrapMode: Text.WordWrap
-                        width: parent.width
-                    }
-                }
-            }
-
-            Item { width: 1; height: 16 }
-
-            // ── Ring Slot Editor Card ────────────────────────────────
-            Rectangle {
-                width: parent.width - 72
-                anchors.horizontalCenter: parent.horizontalCenter
-                height: slotsContent.implicitHeight + 40
-                radius: Theme.radius
-                color: actionsRingConfig.theme.bgCard
-                border.width: 1
-                border.color: actionsRingConfig.theme.border
-
-                Column {
-                    id: slotsContent
-                    anchors {
-                        left: parent.left
-                        right: parent.right
-                        top: parent.top
-                        margins: 20
-                    }
-                    spacing: 12
-
-                    Text {
-                        text: s["ring.slots_title"] || "Ring Actions"
-                        font {
-                            family: uiState.fontFamily
-                            pixelSize: 16
-                            bold: true
-                        }
-                        color: actionsRingConfig.theme.textPrimary
-                    }
-
-                    Text {
-                        text: s["ring.slots_desc"]
-                              || "Choose the actions available in each sector of the radial menu"
-                        font {
-                            family: uiState.fontFamily
-                            pixelSize: 12
-                        }
-                        color: actionsRingConfig.theme.textSecondary
-                        wrapMode: Text.WordWrap
-                        width: parent.width
-                    }
-
-                    Repeater {
-                        model: backend.actionsRingSlotCount
-
-                        delegate: RowLayout {
-                            id: slotRow
-                            required property int index
-                            readonly property int slotIndex: index
-                            width: slotsContent.width
-                            spacing: 12
-
-                            Text {
-                                text: actionsRingConfig.slotDirection(
-                                          slotRow.slotIndex,
-                                          backend.actionsRingSlotCount)
-                                Layout.preferredWidth: 90
-                                font {
-                                    family: uiState.fontFamily
-                                    pixelSize: 12
-                                    bold: true
-                                }
-                                color: actionsRingConfig.theme.textPrimary
-                            }
-
-                            ComboBox {
-                                Layout.fillWidth: true
-                                model: backend.allActions
-                                textRole: "label"
-                                delegate: ringActionComboDelegate
-                                Material.accent: actionsRingConfig.theme.accent
-                                font { family: uiState.fontFamily; pixelSize: 11 }
-                                currentIndex: {
-                                    var slots = backend.actionsRingSlots
-                                    var aid = (slots && slotRow.slotIndex < slots.length)
-                                              ? slots[slotRow.slotIndex] : "none"
-                                    return actionsRingConfig.actionIndexForId(aid)
-                                }
-                                displayText: {
-                                    var slots = backend.actionsRingSlots
-                                    var labels = backend.actionsRingSlotLabels
-                                    var aid = (slots && slotRow.slotIndex < slots.length)
-                                              ? slots[slotRow.slotIndex] : "none"
-                                    if (aid.startsWith("custom:")
-                                            && labels
-                                            && slotRow.slotIndex < labels.length
-                                            && labels[slotRow.slotIndex])
-                                        return labels[slotRow.slotIndex]
-                                    return (lm.strings,
-                                            lm.trAction(backend.actionLabelFor(aid)))
-                                }
-                                onActivated: function(idx) {
-                                    var aid = backend.allActions[idx].id
-                                    if (aid === "__custom__") {
-                                        actionsRingConfig.pendingCustomSlot = slotRow.slotIndex
-                                        var labels = backend.actionsRingSlotLabels
-                                        var initialLabel = labels
-                                                && slotRow.slotIndex < labels.length
-                                                ? labels[slotRow.slotIndex] : ""
-                                        ringKeyCaptureDialog.open("", "", initialLabel)
-                                        return
-                                    }
-                                    actionsRingConfig.rebuildSlot(
-                                                slotRow.slotIndex, aid, "")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
             Item { width: 1; height: 32 }
+        }
+    }
+
+    // ── Action panel, on the right side of the window ───────────────
+    Item {
+        id: actionPanelHolder
+        anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+        width: actionsRingConfig.selectedSlot >= 0 ? actionPanel.width : 0
+        visible: width > 0
+        clip: true
+        Behavior on width {
+            NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+        }
+
+        RingActionPanel {
+            id: actionPanel
+            width: 340
+            height: parent.height
+            readonly property int slot: Math.max(0, actionsRingConfig.selectedSlot)
+            heading: actionsRingConfig.slotDirection(slot, actionsRingConfig.slotCount)
+            currentAction: actionsRingConfig.slotAction(slot)
+            currentLabel: actionsRingConfig.slotName(slot)
+            onActionPicked: function(actionId) {
+                actionsRingConfig.pickAction(actionId)
+            }
+            onCloseRequested: actionsRingConfig.selectedSlot = -1
         }
     }
 
