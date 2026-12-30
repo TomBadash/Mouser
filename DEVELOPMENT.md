@@ -56,7 +56,7 @@ python -m unittest discover -s tests
 
 - `main()`: The main entry point. Orchestrates the startup sequence, initializes the `Engine` and `Backend`, loads the QML files, exposes Python objects to QML, creates the system tray, and starts the Qt event loop (`app.exec()`).
 - `UiState(QObject)`: A bridge class that tracks the OS's system appearance (Dark vs. Light mode) and exposes it to the QML frontend via Qt Properties and Signals.
-- `_check_accessibility()`: A macOS-specific function that checks (and prompts) the user for Accessibility Permissions. This is crucial for intercepting or simulating mouse/keyboard events on Mac.
+- `_check_accessibility()`: A macOS-specific function that checks Accessibility permission with `is_process_trusted(prompt=False)`, opens the `Privacy_Accessibility` pane via `open_accessibility_settings()`, and shows a non-modal dialog that closes once permission is granted (never uses `AXIsProcessTrustedWithOptions` prompting, which cannot prompt for `kTCCServiceAccessibility` and opens the wrong `Privacy_AccessibilityApps` pane).
 - `core/accessibility.py`: Centralizes the native macOS trust check used by both startup and backend-exposed state.
 - `core/startup.py`: Owns login startup integration on both Windows and macOS, including the per-user macOS LaunchAgent used by the **Start at login** UI toggle.
 - `AppIconProvider` & `SystemIconProvider`: Subclasses of `QQuickImageProvider`. QML uses these to request images dynamically (e.g., rendering SVGs cleanly at various DPIs or reading native file icons via `QFileIconProvider`).

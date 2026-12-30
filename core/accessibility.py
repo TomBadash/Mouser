@@ -9,6 +9,7 @@ surfaces for these symbols.
 from __future__ import annotations
 
 import ctypes
+import subprocess
 import sys
 
 _APP_SERVICES_PATH = (
@@ -16,6 +17,13 @@ _APP_SERVICES_PATH = (
 )
 _CORE_FOUNDATION_PATH = (
     "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+)
+
+# Direct link to Privacy -> Accessibility ("System & App Protection Override"
+# on macOS 27, "Accessibility" on older macOS). Not Privacy_AccessibilityApps,
+# which is where universalAccessAuthWarn lands.
+ACCESSIBILITY_SETTINGS_URL = (
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 )
 
 _FRAMEWORKS = None
@@ -104,3 +112,26 @@ def is_process_trusted(prompt: bool = False) -> bool:
         return bool(app_services.AXIsProcessTrusted())
     except Exception:
         return False
+
+
+def open_accessibility_settings() -> bool:
+    """Open System Settings directly at the Accessibility pane, asynchronously.
+
+    AXIsProcessTrustedWithOptions cannot prompt for kTCCServiceAccessibility on
+    macOS 27 ('Service kTCCServiceAccessibility does not allow prompting') and
+    wakes universalAccessAuthWarn, which opens Privacy_AccessibilityApps instead.
+    Launching ``open`` via Popen returns immediately without blocking Qt's event
+    loop. Returns True when the ``open`` command was launched.
+    """
+    if not is_supported():
+        return False
+    try:
+        subprocess.Popen(
+            ["open", ACCESSIBILITY_SETTINGS_URL],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        return False
+    return True

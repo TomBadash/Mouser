@@ -73,13 +73,13 @@ _TRANSLATIONS = {
         "mouse.battery_charging_last": "Charging (last {level}%)",
         "mouse.battery_charged": "Charged",
         "mouse.waiting_for_connection": "Waiting for connection",
-        "mouse.connect_mouse": "Connect your Logitech mouse",
+        "mouse.connect_mouse": "Connect your mouse",
         "mouse.connect_mouse_desc": "Mouser will detect the active device, unlock button mapping, and enable the correct layout mode as soon as the mouse is available.",
         "mouse.layout_appears_auto": "Layout mode appears automatically",
         "mouse.per_device_settings": "Per-device settings stay separate",
 
         # Mouse page — header subtitles
-        "mouse.turn_on_mouse": "Turn on your Logitech mouse to start customizing buttons",
+        "mouse.turn_on_mouse": "Turn on your mouse to start customizing buttons",
         "mouse.click_dot": "Click a dot to configure its action",
         "mouse.choose_layout": "Choose a layout mode below while we build a dedicated overlay",
 
@@ -278,12 +278,18 @@ _TRANSLATIONS = {
         # Accessibility dialog (macOS)
         "accessibility.title": "Accessibility Permission Required",
         "accessibility.text": (
-            "Mouser needs Accessibility permission to intercept "
-            "mouse button events.\n\n"
-            "macOS should have opened the System Settings prompt.\n"
-            "Please grant permission, then restart Mouser."
+            "Mouser needs Accessibility permission to intercept mouse button events.\n\n"
+            "System Settings has been opened to the correct pane. "
+            "Enable Mouser in 'System & App Protection Override' "
+            "(labeled 'Accessibility' on older macOS), or click '+' to add Mouser.app "
+            "if it is not listed.\n"
+            "Mouser starts automatically once permission is granted; no restart is needed. "
+            "This dialog closes automatically."
         ),
-        "accessibility.info": "System Settings -> Privacy & Security -> Accessibility",
+        "accessibility.info": (
+            "System Settings -> Privacy & Security -> "
+            "System & App Protection Override (Accessibility on older macOS)"
+        ),
 
         # Common dialog chrome
         "dialog.close": "Close",
@@ -367,12 +373,12 @@ _TRANSLATIONS = {
         "mouse.battery_charging_last": "\u5145\u7535\u4e2d\uff08\u4e0a\u6b21 {level}%\uff09",
         "mouse.battery_charged": "\u5df2\u5145\u6ee1",
         "mouse.waiting_for_connection": "\u7b49\u5f85\u8fde\u63a5",
-        "mouse.connect_mouse": "\u8fde\u63a5\u60a8\u7684\u7f57\u6280\u9f20\u6807",
+        "mouse.connect_mouse": "\u8fde\u63a5\u60a8\u7684\u9f20\u6807",
         "mouse.connect_mouse_desc": "Mouser \u5c06\u68c0\u6d4b\u6d3b\u52a8\u8bbe\u5907\uff0c\u89e3\u9501\u6309\u952e\u6620\u5c04\uff0c\u5e76\u5728\u9f20\u6807\u53ef\u7528\u540e\u542f\u7528\u6b63\u786e\u7684\u5e03\u5c40\u6a21\u5f0f\u3002",
         "mouse.layout_appears_auto": "\u5e03\u5c40\u6a21\u5f0f\u81ea\u52a8\u663e\u793a",
         "mouse.per_device_settings": "\u6bcf\u4e2a\u8bbe\u5907\u7684\u8bbe\u7f6e\u72ec\u7acb\u4fdd\u5b58",
 
-        "mouse.turn_on_mouse": "\u6253\u5f00\u60a8\u7684\u7f57\u6280\u9f20\u6807\u4ee5\u5f00\u59cb\u81ea\u5b9a\u4e49\u6309\u952e",
+        "mouse.turn_on_mouse": "\u6253\u5f00\u60a8\u7684\u9f20\u6807\u4ee5\u5f00\u59cb\u81ea\u5b9a\u4e49\u6309\u952e",
         "mouse.click_dot": "\u70b9\u51fb\u5706\u70b9\u914d\u7f6e\u5176\u52a8\u4f5c",
         "mouse.choose_layout": "\u5728\u6211\u4eec\u6784\u5efa\u4e13\u5c5e\u8986\u76d6\u5c42\u7684\u540c\u65f6\uff0c\u8bf7\u5728\u4e0b\u65b9\u9009\u62e9\u5e03\u5c40\u6a21\u5f0f",
 
@@ -561,11 +567,12 @@ _TRANSLATIONS = {
 
         "accessibility.title": "\u9700\u8981\u8f85\u52a9\u529f\u80fd\u6743\u9650",
         "accessibility.text": (
-            "Mouser \u9700\u8981\u8f85\u52a9\u529f\u80fd\u6743\u9650\u4ee5\u62e6\u622a\u9f20\u6807\u6309\u952e\u4e8b\u4ef6\u3002\n\n"
-            "macOS \u5e94\u5df2\u6253\u5f00\u7cfb\u7edf\u8bbe\u7f6e\u63d0\u793a\u3002\n"
-            "\u8bf7\u6388\u4e88\u6743\u9650\uff0c\u7136\u540e\u91cd\u65b0\u542f\u52a8 Mouser\u3002"
+            "Mouser \u9700\u8981\u8f85\u52a9\u529f\u80fd\u6743\u9650\u6765\u62e6\u622a\u9f20\u6807\u6309\u952e\u4e8b\u4ef6\u3002\n\n"
+            "\u7cfb\u7edf\u8bbe\u7f6e\u5df2\u6253\u5f00\u5bf9\u5e94\u9875\u9762\u3002\n"
+            "\u8bf7\u5728\u201cSystem & App Protection Override\u201d\uff08\u65e7\u7248 macOS \u4e3a\u201c\u8f85\u52a9\u529f\u80fd\u201d\uff09\u4e2d\u5f00\u542f Mouser\uff0c\u6216\u70b9\u51fb\u201c+\u201d\u6dfb\u52a0 Mouser.app\u3002\n"
+            "\u6388\u6743\u540e Mouser \u4f1a\u81ea\u52a8\u542f\u52a8\uff0c\u65e0\u9700\u91cd\u542f\uff1b\u6b64\u7a97\u53e3\u4e5f\u4f1a\u81ea\u52a8\u5173\u95ed\u3002"
         ),
-        "accessibility.info": "\u7cfb\u7edf\u8bbe\u7f6e -> \u9690\u79c1\u4e0e\u5b89\u5168\u6027 -> \u8f85\u52a9\u529f\u80fd",
+        "accessibility.info": "\u7cfb\u7edf\u8bbe\u7f6e -> \u9690\u79c1\u4e0e\u5b89\u5168\u6027 -> System & App Protection Override\uff08\u8f85\u52a9\u529f\u80fd\uff09",
 
         "dialog.close": "\u5173\u95ed",
 
@@ -646,12 +653,12 @@ _TRANSLATIONS = {
         "mouse.battery_charging_last": "\u5145\u96fb\u4e2d\uff08\u4e0a\u6b21 {level}%\uff09",
         "mouse.battery_charged": "\u5df2\u5145\u6eff",
         "mouse.waiting_for_connection": "\u7b49\u5f85\u9023\u7dda",
-        "mouse.connect_mouse": "\u9023\u63a5\u60a8\u7684\u7f85\u6280\u6ed1\u9f20",
+        "mouse.connect_mouse": "\u9023\u63a5\u60a8\u7684\u6ed1\u9f20",
         "mouse.connect_mouse_desc": "Mouser \u5c07\u5075\u6e2c\u6d3b\u52d5\u88dd\u7f6e\uff0c\u89e3\u9396\u6309\u9375\u5c0d\u6620\uff0c\u4e26\u5728\u6ed1\u9f20\u53ef\u7528\u5f8c\u555f\u7528\u6b63\u78ba\u7684\u7248\u9762\u914d\u7f6e\u6a21\u5f0f\u3002",
         "mouse.layout_appears_auto": "\u7248\u9762\u914d\u7f6e\u6a21\u5f0f\u81ea\u52d5\u986f\u793a",
         "mouse.per_device_settings": "\u6bcf\u500b\u88dd\u7f6e\u7684\u8a2d\u5b9a\u5206\u958b\u5132\u5b58",
 
-        "mouse.turn_on_mouse": "\u958b\u555f\u60a8\u7684\u7f85\u6280\u6ed1\u9f20\u4ee5\u958b\u59cb\u81ea\u8a02\u6309\u9375",
+        "mouse.turn_on_mouse": "\u958b\u555f\u60a8\u7684\u6ed1\u9f20\u4ee5\u958b\u59cb\u81ea\u8a02\u6309\u9375",
         "mouse.click_dot": "\u9ede\u64ca\u5713\u9ede\u4ee5\u8a2d\u5b9a\u5176\u52d5\u4f5c",
         "mouse.choose_layout": "\u5728\u6211\u5011\u5efa\u7acb\u5c08\u5c6c\u8986\u84cb\u5c64\u7684\u540c\u6642\uff0c\u8acb\u5728\u4e0b\u65b9\u9078\u64c7\u7248\u9762\u914d\u7f6e\u6a21\u5f0f",
 
@@ -840,11 +847,12 @@ _TRANSLATIONS = {
 
         "accessibility.title": "\u9700\u8981\u8f14\u52a9\u4f7f\u7528\u6b0a\u9650",
         "accessibility.text": (
-            "Mouser \u9700\u8981\u8f14\u52a9\u4f7f\u7528\u6b0a\u9650\u4ee5\u6514\u622a\u6ed1\u9f20\u6309\u9375\u4e8b\u4ef6\u3002\n\n"
-            "macOS \u61c9\u5df2\u958b\u555f\u7cfb\u7d71\u8a2d\u5b9a\u63d0\u793a\u3002\n"
-            "\u8acb\u6388\u4e88\u6b0a\u9650\uff0c\u7136\u5f8c\u91cd\u65b0\u555f\u52d5 Mouser\u3002"
+            "Mouser \u9700\u8981\u8f14\u52a9\u4f7f\u7528\u6b0a\u9650\u4f86\u6514\u622a\u6ed1\u9f20\u6309\u9375\u4e8b\u4ef6\u3002\n\n"
+            "\u7cfb\u7d71\u8a2d\u5b9a\u5df2\u958b\u555f\u5c0d\u61c9\u9801\u9762\u3002\n"
+            "\u8acb\u5728\u300cSystem & App Protection Override\u300d\uff08\u820a\u7248 macOS \u70ba\u300c\u8f14\u52a9\u4f7f\u7528\u300d\uff09\u4e2d\u958b\u555f Mouser\uff0c\u6216\u9ede\u64ca\u300c+\u300d\u52a0\u5165 Mouser.app\u3002\n"
+            "\u6388\u6b0a\u5f8c Mouser \u6703\u81ea\u52d5\u555f\u52d5\uff0c\u7121\u9700\u91cd\u65b0\u555f\u52d5\uff1b\u6b64\u8996\u7a97\u4e5f\u6703\u81ea\u52d5\u95dc\u9589\u3002"
         ),
-        "accessibility.info": "\u7cfb\u7d71\u8a2d\u5b9a -> \u96b1\u79c1\u6b0a\u8207\u5b89\u5168\u6027 -> \u8f14\u52a9\u4f7f\u7528",
+        "accessibility.info": "\u7cfb\u7d71\u8a2d\u5b9a -> \u96b1\u79c1\u6b0a\u8207\u5b89\u5168\u6027 -> System & App Protection Override\uff08\u8f14\u52a9\u4f7f\u7528\uff09",
 
         "dialog.close": "\u95dc\u9589",
 

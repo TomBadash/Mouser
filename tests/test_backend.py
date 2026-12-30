@@ -1866,5 +1866,61 @@ class BackendUnprivilegedPreviewTests(unittest.TestCase):
             backend.stopUnprivilegedPreview()
 
 
+@unittest.skipIf(Backend is None, "PySide6 not installed in test environment")
+class BackendGenericFallbackLabelTests(unittest.TestCase):
+    def _make_backend(self, engine=None):
+        cfg = copy.deepcopy(DEFAULT_CONFIG)
+        engine = engine if engine is not None else _FakeEngine()
+        engine.cfg = cfg
+        with (
+            patch("ui.backend.load_config", return_value=cfg),
+            patch("ui.backend.save_config"),
+            patch("ui.backend.supports_login_startup", return_value=False),
+        ):
+            return Backend(engine=engine)
+
+    def test_initial_device_display_name_is_generic_mouse(self):
+        backend = self._make_backend()
+        self.assertEqual(backend.deviceDisplayName, "Mouse")
+        self.assertNotIn("Logitech", backend.deviceDisplayName)
+
+    def test_apply_device_layout_none_restores_generic_mouse_name(self):
+        backend = self._make_backend()
+        changes = []
+        backend.deviceInfoChanged.connect(lambda: changes.append(backend.deviceDisplayName))
+
+        backend._apply_device_layout(
+            SimpleNamespace(key="mx_master_3s", display_name="Logitech MX Master 3S")
+        )
+        self.assertEqual(backend.deviceDisplayName, "Logitech MX Master 3S")
+
+        backend._apply_device_layout(None)
+        self.assertEqual(backend.deviceDisplayName, "Mouse")
+        self.assertTrue(changes)
+
+    def test_device_without_display_name_falls_back_to_generic_mouse(self):
+        backend = self._make_backend()
+        backend._apply_device_layout(SimpleNamespace(key="unknown", display_name=""))
+        self.assertEqual(backend.deviceDisplayName, "Mouse")
+
+    def test_disconnected_locale_labels_are_generic(self):
+        from ui.locale_manager import _TRANSLATIONS
+
+        self.assertEqual(_TRANSLATIONS["en"]["mouse.connect_mouse"], "Connect your mouse")
+        self.assertEqual(
+            _TRANSLATIONS["en"]["mouse.turn_on_mouse"],
+            "Turn on your mouse to start customizing buttons",
+        )
+        for lang, strings in _TRANSLATIONS.items():
+            with self.subTest(locale=lang):
+                connect = strings["mouse.connect_mouse"]
+                turn_on = strings["mouse.turn_on_mouse"]
+                for brand in ("Logitech", "\u7f57\u6280", "\u7f85\u6280"):
+                    self.assertNotIn(brand, connect)
+                    self.assertNotIn(brand, turn_on)
+        self.assertEqual(_TRANSLATIONS["zh_CN"]["mouse.connect_mouse"], "连接您的鼠标")
+        self.assertEqual(_TRANSLATIONS["zh_TW"]["mouse.connect_mouse"], "連接您的滑鼠")
+
+
 if __name__ == "__main__":
     unittest.main()

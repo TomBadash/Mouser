@@ -617,5 +617,293 @@ class MacOSQuitAndAccessibilityTests(unittest.TestCase):
         )
 
 
+class _FakeSignal:
+    def __init__(self):
+        self._slots = []
+
+    def connect(self, slot):
+        self._slots.append(slot)
+
+    def emit(self, *args):
+        for slot in list(self._slots):
+            slot(*args)
+
+
+class _FakeMessageBox:
+    instances = []
+    Icon = SimpleNamespace(Warning="warning")
+    StandardButton = SimpleNamespace(Ok="ok")
+
+    def __init__(self):
+        self.icon = None
+        self.window_title = ""
+        self.text = ""
+        self.informative_text = ""
+        self.standard_buttons = None
+        self.modal = True
+        self.window_modality = None
+        self.visible = False
+        self.exec_called = False
+        self.finished = _FakeSignal()
+        _FakeMessageBox.instances.append(self)
+
+    def setIcon(self, icon):
+        self.icon = icon
+
+    def setWindowTitle(self, title):
+        self.window_title = title
+
+    def setText(self, text):
+        self.text = text
+
+    def setInformativeText(self, text):
+        self.informative_text = text
+
+    def setStandardButtons(self, buttons):
+        self.standard_buttons = buttons
+
+    def setModal(self, modal):
+        self.modal = modal
+
+    def setWindowModality(self, modality):
+        self.window_modality = modality
+
+    def show(self):
+        self.visible = True
+
+    def exec(self):
+        self.exec_called = True
+
+    def close(self):
+        was_visible = self.visible
+        self.visible = False
+        if was_visible:
+            self.finished.emit(0)
+
+
+class _FakeDialogTimer:
+    instances = []
+
+    def __init__(self, parent=None):
+        self.parent = parent
+        self.interval = None
+        self.active = False
+        self.timeout = _FakeSignal()
+        _FakeDialogTimer.instances.append(self)
+
+    def setInterval(self, ms):
+        self.interval = ms
+
+    def start(self):
+        self.active = True
+
+    def stop(self):
+        self.active = False
+
+    def isActive(self):
+        return self.active
+
+
+@unittest.skipIf(main_qml is None, "main_qml / PySide6 not available")
+class MacOSAccessibilityDialogTests(unittest.TestCase):
+    def setUp(self):
+        from ui.locale_manager import LocaleManager
+
+        main_qml._close_accessibility_dialog()
+        _FakeMessageBox.instances.clear()
+        _FakeDialogTimer.instances.clear()
+        self.locale_mgr = LocaleManager(language="en")
+
+    def tearDown(self):
+        main_qml._close_accessibility_dialog()
+        _FakeMessageBox.instances.clear()
+        _FakeDialogTimer.instances.clear()
+
+    def _patch_dialog_classes(self):
+        return (
+            patch.object(main_qml, "QMessageBox", _FakeMessageBox),
+            patch.object(main_qml, "QTimer", _FakeDialogTimer),
+        )
+
+    def test_non_macos_returns_true_without_opening_settings(self):
+        with (
+            patch.object(main_qml.sys, "platform", "linux"),
+            patch.object(main_qml, "is_process_trusted") as trusted,
+            patch.object(main_qml, "open_accessibility_settings") as open_settings,
+        ):
+            self.assertTrue(main_qml._check_accessibility(self.locale_mgr))
+
+        trusted.assert_not_called()
+        open_settings.assert_not_called()
+        self.assertEqual(_FakeMessageBox.instances, [])
+
+    def test_already_trusted_checks_without_prompt_and_shows_no_dialog(self):
+        with (
+            patch.object(main_qml.sys, "platform", "darwin"),
+            patch.object(main_qml, "is_process_trusted", return_value=True) as trusted,
+            patch.object(main_qml, "open_accessibility_settings") as open_settings,
+        ):
+            self.assertTrue(main_qml._check_accessibility(self.locale_mgr))
+
+        trusted.assert_called_once_with(prompt=False)
+        open_settings.assert_not_called()
+        self.assertEqual(_FakeMessageBox.instances, [])
+
+    def test_untrusted_opens_settings_and_shows_non_modal_dialog_without_exec(self):
+        box_patch, timer_patch = self._patch_dialog_classes()
+        with (
+            patch.object(main_qml.sys, "platform", "darwin"),
+            patch.object(main_qml, "is_process_trusted", return_value=False) as trusted,
+            patch.object(main_qml, "open_accessibility_settings", return_value=True) as open_settings,
+            box_patch,
+            timer_patch,
+        ):
+            self.assertFalse(main_qml._check_accessibility(self.locale_mgr))
+            self.assertIs(main_qml._accessibility_dialog, _FakeMessageBox.instances[0])
+            self.assertIsNotNone(main_qml._accessibility_dialog_timer)
+
+        trusted.assert_called_once_with(prompt=False)
+        open_settings.assert_called_once_with()
+        self.assertEqual(len(_FakeMessageBox.instances), 1)
+        box = _FakeMessageBox.instances[0]
+        self.assertTrue(box.visible)
+        self.assertFalse(box.exec_called)
+        self.assertFalse(box.modal)
+        self.assertEqual(box.window_modality, main_qml.Qt.WindowModality.NonModal)
+        self.assertEqual(box.window_title, self.locale_mgr.tr("accessibility.title"))
+        self.assertEqual(box.text, self.locale_mgr.tr("accessibility.text"))
+        self.assertEqual(box.informative_text, self.locale_mgr.tr("accessibility.info"))
+        self.assertIn("System & App Protection Override", box.text)
+        self.assertIn("Mouser.app", box.text)
+        self.assertEqual(len(_FakeDialogTimer.instances), 1)
+        self.assertTrue(_FakeDialogTimer.instances[0].active)
+
+    def test_exception_fails_closed_without_opening_settings_or_dialog(self):
+        box_patch, timer_patch = self._patch_dialog_classes()
+        with (
+            patch.object(main_qml.sys, "platform", "darwin"),
+            patch.object(main_qml, "is_process_trusted", side_effect=RuntimeError("boom")),
+            patch.object(main_qml, "open_accessibility_settings") as open_settings,
+            box_patch,
+            timer_patch,
+        ):
+            self.assertFalse(main_qml._check_accessibility(self.locale_mgr))
+
+        open_settings.assert_not_called()
+        self.assertEqual(_FakeMessageBox.instances, [])
+        self.assertIsNone(main_qml._accessibility_dialog)
+
+    def test_dialog_stays_open_until_trusted_then_auto_closes_and_stops_timer(self):
+        box_patch, timer_patch = self._patch_dialog_classes()
+        state = {"trusted": False}
+
+        def _trusted(prompt=False):
+            self.assertFalse(prompt)
+            return state["trusted"]
+
+        with (
+            patch.object(main_qml.sys, "platform", "darwin"),
+            patch.object(main_qml, "is_process_trusted", side_effect=_trusted),
+            patch.object(main_qml, "open_accessibility_settings", return_value=True),
+            box_patch,
+            timer_patch,
+        ):
+            self.assertFalse(main_qml._check_accessibility(self.locale_mgr))
+            box = _FakeMessageBox.instances[0]
+            timer = _FakeDialogTimer.instances[0]
+
+            timer.timeout.emit()
+            self.assertTrue(box.visible)
+            self.assertTrue(timer.active)
+            self.assertIs(main_qml._accessibility_dialog, box)
+
+            state["trusted"] = True
+            timer.timeout.emit()
+            self.assertFalse(box.visible)
+            self.assertFalse(timer.active)
+            self.assertIsNone(main_qml._accessibility_dialog)
+            self.assertIsNone(main_qml._accessibility_dialog_timer)
+
+    def test_manual_close_stops_timer_and_clears_module_refs(self):
+        box_patch, timer_patch = self._patch_dialog_classes()
+        with (
+            patch.object(main_qml.sys, "platform", "darwin"),
+            patch.object(main_qml, "is_process_trusted", return_value=False),
+            patch.object(main_qml, "open_accessibility_settings", return_value=True),
+            box_patch,
+            timer_patch,
+        ):
+            self.assertFalse(main_qml._check_accessibility(self.locale_mgr))
+            box = _FakeMessageBox.instances[0]
+            timer = _FakeDialogTimer.instances[0]
+            self.assertTrue(timer.active)
+
+            box.close()
+            self.assertFalse(timer.active)
+            self.assertIsNone(main_qml._accessibility_dialog)
+            self.assertIsNone(main_qml._accessibility_dialog_timer)
+
+    def test_untrusted_flow_starts_engine_live_and_closes_dialog_once_granted(self):
+        box_patch, timer_patch = self._patch_dialog_classes()
+        engine = MagicMock()
+        state = {"trusted": False}
+
+        with (
+            patch.object(main_qml.sys, "platform", "darwin"),
+            patch.object(
+                main_qml, "is_process_trusted",
+                side_effect=lambda prompt=False: state["trusted"],
+            ),
+            patch.object(main_qml, "open_accessibility_settings", return_value=True),
+            box_patch,
+            timer_patch,
+        ):
+            granted = main_qml._check_accessibility(self.locale_mgr)
+            self.assertFalse(granted)
+            self.assertFalse(
+                main_qml._schedule_engine_start(engine, accessibility_granted=granted)
+            )
+            box = _FakeMessageBox.instances[0]
+            dialog_timer = _FakeDialogTimer.instances[0]
+            engine_timer = engine._accessibility_poll_timer
+
+            dialog_timer.timeout.emit()
+            engine_timer.timeout.emit()
+            engine.start.assert_not_called()
+            self.assertTrue(box.visible)
+
+            state["trusted"] = True
+            engine_timer.timeout.emit()
+            dialog_timer.timeout.emit()
+
+            engine.start.assert_called_once_with()
+            self.assertFalse(engine_timer.active)
+            self.assertFalse(dialog_timer.active)
+            self.assertFalse(box.visible)
+
+    def test_accessibility_locale_strings_are_accurate_in_all_locales(self):
+        from ui.locale_manager import _TRANSLATIONS
+
+        for lang in ("en", "zh_CN", "zh_TW"):
+            with self.subTest(locale=lang):
+                strings = _TRANSLATIONS[lang]
+                text = strings["accessibility.text"]
+                info = strings["accessibility.info"]
+                self.assertIn("System & App Protection Override", text)
+                self.assertIn("System & App Protection Override", info)
+                self.assertIn("Mouser", text)
+                self.assertIn("+", text)
+                self.assertIn("Mouser.app", text)
+                self.assertNotIn("Privacy_AccessibilityApps", text + info)
+                self.assertNotIn("universalAccessAuthWarn", text + info)
+
+        en_text = _TRANSLATIONS["en"]["accessibility.text"]
+        self.assertIn("'System & App Protection Override'", en_text)
+        self.assertIn("no restart", en_text.lower())
+        self.assertNotIn("then restart Mouser", en_text)
+        self.assertIn("\u65e0\u9700\u91cd\u542f", _TRANSLATIONS["zh_CN"]["accessibility.text"])
+        self.assertIn("\u7121\u9700\u91cd\u65b0\u555f\u52d5", _TRANSLATIONS["zh_TW"]["accessibility.text"])
+
+
 if __name__ == "__main__":
     unittest.main()

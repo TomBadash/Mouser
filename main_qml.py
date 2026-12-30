@@ -65,7 +65,7 @@ _t3 = _time.perf_counter()
 from core.config import load_config, save_config
 from core.engine import Engine
 from core.hid_gesture import set_backend_preference as set_hid_backend_preference
-from core.accessibility import is_process_trusted
+from core.accessibility import is_process_trusted, open_accessibility_settings
 from core.startup import (
     linux_runtime_icon_path,
     running_as_macos_launch_agent,
@@ -1037,29 +1037,91 @@ class SystemIconProvider(QQuickImageProvider):
         return pixmap
 
 
+_accessibility_dialog = None
+_accessibility_dialog_timer = None
+
+
+def _close_accessibility_dialog() -> None:
+    global _accessibility_dialog, _accessibility_dialog_timer
+    timer = _accessibility_dialog_timer
+    _accessibility_dialog_timer = None
+    if timer is not None:
+        timer.stop()
+    dialog = _accessibility_dialog
+    _accessibility_dialog = None
+    if dialog is not None:
+        dialog.close()
+
+
 def _check_accessibility(locale_mgr: "LocaleManager") -> bool:
-    """Verify the macOS Accessibility grant. Returns True only when
-    AXIsProcessTrustedWithOptions confirms the grant; any other path
-    (no grant, exception during the check) returns False so callers
-    fail closed.
+    """Check macOS Accessibility trust without triggering TCC's broken prompt.
+
+    On macOS 27 AXIsProcessTrustedWithOptions(prompt=True) cannot prompt for
+    kTCCServiceAccessibility and wakes universalAccessAuthWarn, which opens
+    Privacy_AccessibilityApps rather than Privacy_Accessibility. Query with
+    prompt=False, open Privacy_Accessibility ourselves, and show a non-modal
+    dialog that closes automatically once access is granted. Engine polling
+    and live startup are handled by _schedule_engine_start when this returns
+    False. Exceptions fail closed and return False.
     """
+    global _accessibility_dialog, _accessibility_dialog_timer
+
     if sys.platform != "darwin":
         return True
     try:
-        trusted = is_process_trusted(prompt=True)
+        trusted = is_process_trusted(prompt=False)
     except Exception as exc:
         print(f"[Mouser] Accessibility check failed: {exc}")
         return False
-    if not trusted:
-        print("[Mouser] Accessibility permission not granted")
-        msg = QMessageBox()
-        msg.setIcon(QMessageBox.Icon.Warning)
-        msg.setWindowTitle(locale_mgr.tr("accessibility.title"))
-        msg.setText(locale_mgr.tr("accessibility.text"))
-        msg.setInformativeText(locale_mgr.tr("accessibility.info"))
-        msg.setStandardButtons(QMessageBox.StandardButton.Ok)
-        msg.exec()
-    return bool(trusted)
+    if trusted:
+        _close_accessibility_dialog()
+        return True
+
+    print("[Mouser] Accessibility permission not granted")
+    _close_accessibility_dialog()
+
+    try:
+        open_accessibility_settings()
+    except Exception as exc:
+        print(f"[Mouser] Failed to open Accessibility settings: {exc}")
+
+    msg = QMessageBox()
+    msg.setIcon(QMessageBox.Icon.Warning)
+    msg.setWindowTitle(locale_mgr.tr("accessibility.title"))
+    msg.setText(locale_mgr.tr("accessibility.text"))
+    msg.setInformativeText(locale_mgr.tr("accessibility.info"))
+    msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+    msg.setModal(False)
+    msg.setWindowModality(Qt.WindowModality.NonModal)
+
+    timer = QTimer(msg)
+    timer.setInterval(1000)
+
+    def _poll_for_grant():
+        try:
+            granted = is_process_trusted(prompt=False)
+        except Exception:
+            granted = False
+        if granted:
+            print("[Mouser] Accessibility permission granted -- closing prompt")
+            _close_accessibility_dialog()
+
+    def _on_finished(*_):
+        global _accessibility_dialog, _accessibility_dialog_timer
+        timer.stop()
+        if _accessibility_dialog is msg:
+            _accessibility_dialog = None
+        if _accessibility_dialog_timer is timer:
+            _accessibility_dialog_timer = None
+
+    timer.timeout.connect(_poll_for_grant)
+    msg.finished.connect(_on_finished)
+
+    _accessibility_dialog = msg
+    _accessibility_dialog_timer = timer
+    msg.show()
+    timer.start()
+    return False
 
 
 def _runtime_launch_path() -> str:
