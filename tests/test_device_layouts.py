@@ -137,7 +137,9 @@ class DeviceLayoutTests(unittest.TestCase):
         self.assertNotIn("gesture_up", hotspots)
         self.assertNotIn("gesture_down", hotspots)
 
-        self.assertEqual(hotspots["middle"]["label"], "Middle button")
+        self.assertEqual(hotspots["middle"]["label"], "Vertical scroll")
+        self.assertEqual(hotspots["middle"]["summaryType"], "vscroll")
+        self.assertTrue(hotspots["middle"]["isVScroll"])
         self.assertEqual(hotspots["xbutton1"]["label"], "Back button")
         self.assertEqual(hotspots["xbutton2"]["label"], "Forward button")
 
@@ -372,6 +374,75 @@ class DeviceLayoutTests(unittest.TestCase):
         self.assertEqual(by_key["hscroll_left"]["summaryType"], "hscroll")
         for key in ("middle", "xbutton1", "xbutton2"):
             self.assertFalse(by_key[key].get("isHScroll", False))
+
+    def test_tecknet_wheel_hotspots_have_fixed_positions_and_labels(self):
+        layout = get_device_layout("tecknet_ms029")
+        by_key = {hotspot["buttonKey"]: hotspot for hotspot in layout["hotspots"]}
+
+        main_wheel = by_key["middle"]
+        self.assertEqual(main_wheel["label"], "Vertical scroll")
+        self.assertEqual(main_wheel["summaryType"], "vscroll")
+        self.assertIs(main_wheel["isVScroll"], True)
+        self.assertEqual(
+            (main_wheel["normX"], main_wheel["normY"]), (0.2458, 0.3897))
+        self.assertEqual(
+            (main_wheel["labelSide"], main_wheel["labelOffX"], main_wheel["labelOffY"]),
+            ("left", -170, -40),
+        )
+
+        side_wheel = by_key["hscroll_left"]
+        self.assertEqual(side_wheel["label"], "Horizontal scroll")
+        self.assertEqual(side_wheel["summaryType"], "hscroll")
+        self.assertIs(side_wheel["isHScroll"], True)
+        self.assertFalse(side_wheel.get("isVScroll", False))
+        self.assertEqual(
+            (side_wheel["normX"], side_wheel["normY"]), (0.5833, 0.3353))
+        self.assertEqual(
+            (side_wheel["labelSide"], side_wheel["labelOffX"], side_wheel["labelOffY"]),
+            ("right", 150, -60),
+        )
+
+    def test_mx_layouts_expose_vertical_scroll_hotspot_with_middle_key(self):
+        mx_keys = (
+            "mx_master",
+            "mx_anywhere",
+            "mx_vertical",
+            "mx_master_4",
+            "mx_master_3s",
+            "mx_master_3",
+            "mx_master_2s",
+            "mx_master_classic",
+            "mx_anywhere_2s",
+            "mx_anywhere_3",
+            "mx_anywhere_3s",
+        )
+        for key in mx_keys:
+            with self.subTest(layout=key):
+                layout = get_device_layout(key)
+                vscroll = [
+                    h for h in layout["hotspots"] if h.get("isVScroll")
+                ]
+                self.assertEqual(len(vscroll), 1)
+                self.assertEqual(vscroll[0]["buttonKey"], "middle")
+                self.assertEqual(vscroll[0]["label"], "Vertical scroll")
+                self.assertEqual(vscroll[0]["summaryType"], "vscroll")
+                self.assertFalse(vscroll[0].get("isHScroll", False))
+                middle = [
+                    h for h in layout["hotspots"] if h["buttonKey"] == "middle"
+                ]
+                self.assertEqual(middle, vscroll)
+
+    def test_non_mx_middle_hotspots_remain_middle_button(self):
+        for key in ("m585_m590", "m720_triathlon", "generic_mouse_buttons"):
+            with self.subTest(layout=key):
+                layout = get_device_layout(key)
+                middle = [
+                    h for h in layout["hotspots"] if h["buttonKey"] == "middle"
+                ]
+                self.assertEqual(len(middle), 1)
+                self.assertEqual(middle[0]["label"], "Middle button")
+                self.assertEqual(middle[0]["summaryType"], "mapping")
+                self.assertFalse(middle[0].get("isVScroll", False))
 
     def test_tecknet_side_button_hotspots_do_not_cover_each_other(self):
         # The two side buttons sit next to each other on the three-quarter view;

@@ -165,6 +165,7 @@ def _hotspot(
     label_off_x: int,
     label_off_y: int,
     is_hscroll: bool = False,
+    is_vscroll: bool = False,
 ) -> dict[str, object]:
     return {
         "buttonKey": button_key,
@@ -176,6 +177,7 @@ def _hotspot(
         "labelOffX": label_off_x,
         "labelOffY": label_off_y,
         "isHScroll": is_hscroll,
+        "isVScroll": is_vscroll,
     }
 
 
@@ -787,13 +789,14 @@ LOGI_DEVICE_LAYOUTS = {
         [
             _hotspot(
                 "middle",
-                "Middle button",
-                "mapping",
+                "Vertical scroll",
+                "vscroll",
                 0.741,
                 0.226,
                 label_side="right",
                 label_off_x=85,
                 label_off_y=-16,
+                is_vscroll=True,
             ),
             _hotspot(
                 "actions_ring",
@@ -868,13 +871,14 @@ LOGI_DEVICE_LAYOUTS = {
         [
             _hotspot(
                 "middle",
-                "Middle button",
-                "mapping",
+                "Vertical scroll",
+                "vscroll",
                 0.7,
                 0.1864,
                 label_side="right",
                 label_off_x=74,
                 label_off_y=-44,
+                is_vscroll=True,
             ),
             _hotspot(
                 "xbutton1",
@@ -938,13 +942,14 @@ LOGI_DEVICE_LAYOUTS = {
         [
             _hotspot(
                 "middle",
-                "Middle button",
-                "mapping",
+                "Vertical scroll",
+                "vscroll",
                 0.7,
                 0.1864,
                 label_side="right",
                 label_off_x=74,
                 label_off_y=-44,
+                is_vscroll=True,
             ),
             _hotspot(
                 "xbutton1",
@@ -1008,13 +1013,14 @@ LOGI_DEVICE_LAYOUTS = {
         [
             _hotspot(
                 "middle",
-                "Middle button",
-                "mapping",
+                "Vertical scroll",
+                "vscroll",
                 0.73,
                 0.18,
                 label_side="right",
                 label_off_x=120,
                 label_off_y=-120,
+                is_vscroll=True,
             ),
             _hotspot(
                 "xbutton1",
@@ -1078,13 +1084,14 @@ LOGI_DEVICE_LAYOUTS = {
         [
             _hotspot(
                 "middle",
-                "Middle button",
-                "mapping",
+                "Vertical scroll",
+                "vscroll",
                 0.73,
                 0.18,
                 label_side="right",
                 label_off_x=120,
                 label_off_y=-120,
+                is_vscroll=True,
             ),
             _hotspot(
                 "xbutton1",
@@ -1148,13 +1155,14 @@ LOGI_DEVICE_LAYOUTS = {
         [
             _hotspot(
                 "middle",
-                "Middle button",
-                "mapping",
+                "Vertical scroll",
+                "vscroll",
                 0.52,
                 0.385,
                 label_side="right",
                 label_off_x=120,
                 label_off_y=-120,
+                is_vscroll=True,
             ),
             _hotspot(
                 "xbutton1",
@@ -1198,13 +1206,14 @@ LOGI_DEVICE_LAYOUTS = {
         [
             _hotspot(
                 "middle",
-                "Middle button",
-                "mapping",
+                "Vertical scroll",
+                "vscroll",
                 0.72,
                 0.17,
                 label_side="right",
                 label_off_x=120,
                 label_off_y=-120,
+                is_vscroll=True,
             ),
             _hotspot(
                 "xbutton1",
@@ -1258,13 +1267,14 @@ LOGI_DEVICE_LAYOUTS = {
         [
             _hotspot(
                 "middle",
-                "Middle button",
-                "mapping",
+                "Vertical scroll",
+                "vscroll",
                 0.71,
                 0.16,
                 label_side="right",
                 label_off_x=120,
                 label_off_y=-120,
+                is_vscroll=True,
             ),
             _hotspot(
                 "xbutton1",

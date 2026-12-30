@@ -344,6 +344,18 @@ Item {
     readonly property string hscrollRightActionLabel: selectedProfileMappingState.hscroll_right
                                                  ? selectedProfileMappingState.hscroll_right.actionLabel
                                                  : (s["mouse.do_nothing"] || "Do Nothing")
+    readonly property string vscrollUpActionId: selectedProfileMappingState.vscroll_up
+                                           ? selectedProfileMappingState.vscroll_up.actionId
+                                           : "none"
+    readonly property string vscrollUpActionLabel: selectedProfileMappingState.vscroll_up
+                                              ? selectedProfileMappingState.vscroll_up.actionLabel
+                                              : (s["mouse.do_nothing"] || "Do Nothing")
+    readonly property string vscrollDownActionId: selectedProfileMappingState.vscroll_down
+                                             ? selectedProfileMappingState.vscroll_down.actionId
+                                             : "none"
+    readonly property string vscrollDownActionLabel: selectedProfileMappingState.vscroll_down
+                                                ? selectedProfileMappingState.vscroll_down.actionLabel
+                                                : (s["mouse.do_nothing"] || "Do Nothing")
     // Unified model: every button uses the categorized action picker. Gesture
     // controls no longer get a dedicated always-on swipe editor (isSwipeButton
     // retired); instead any swipe-capable button opts in via the "Gesture
@@ -429,6 +441,19 @@ Item {
         selectedActionId = mapping ? mapping.actionId : "none"
     }
 
+    function selectVScroll() {
+        if (selectedButton === "vscroll_up") {
+            selectedButton = ""
+            selectedButtonName = ""
+            selectedActionId = ""
+            return
+        }
+        selectedButton = "vscroll_up"
+        selectedButtonName = s["mouse.vertical_scroll"] || "Vertical Scroll"
+        var mapping = mappingFor("vscroll_up")
+        selectedActionId = mapping ? mapping.actionId : "none"
+    }
+
     Connections {
         id: mappingsConn
         target: backend
@@ -496,6 +521,8 @@ Item {
             return gestureSummary(hotspot.buttonKey)
         if (hotspot.summaryType === "hscroll")
             return "L: " + lm.trAction(hscrollLeftActionLabel) + " | R: " + lm.trAction(hscrollRightActionLabel)
+        if (hotspot.summaryType === "vscroll")
+            return "U: " + lm.trAction(vscrollUpActionLabel) + " | D: " + lm.trAction(vscrollDownActionLabel)
         return actionFor(hotspot.buttonKey)
     }
 
@@ -1166,6 +1193,7 @@ Item {
                                 normY: Number(hotspot["normY"] || 0)
                                 buttonKey: String(hotspot["buttonKey"] || "")
                                 isHScroll: hotspot["isHScroll"] === true
+                                isVScroll: hotspot["isVScroll"] === true
                                 label: String(hotspot["label"] || hotspot["buttonKey"] || "")
                                 sublabel: hotspotSublabel(hotspot)
                                 labelSide: String(hotspot["labelSide"] || "right")
@@ -1319,6 +1347,8 @@ Item {
                                     Text {
                                         text: selectedButton === "hscroll_left"
                                               ? s["mouse.configure_scroll_actions"]
+                                              : selectedButton === "vscroll_up"
+                                                ? (s["mouse.configure_vscroll_actions"] || "Configure separate actions for scroll up and down")
                                               : isSwipeButton
                                                 && backend.supportsGestureDirections
                                                 ? s["mouse.configure_gesture"]
@@ -1398,6 +1428,113 @@ Item {
                                                 }
                                                 backend.setProfileMapping(
                                                     selectedProfile, "hscroll_right", aid)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Vertical scroll: up + down + middle click rows
+                            Column {
+                                width: parent.width
+                                spacing: 14
+                                visible: selectedButton === "vscroll_up"
+
+                                Text {
+                                    text: s["mouse.scroll_up"] || "SCROLL UP"
+                                    font { family: uiState.fontFamily; pixelSize: 11;
+                                           capitalization: Font.AllUppercase; letterSpacing: 1 }
+                                    color: theme.textDim
+                                }
+
+                                Flow {
+                                    width: parent.width; spacing: 8
+                                    Repeater {
+                                        model: backend.allActions
+                                        delegate: ActionChip {
+                                            visible: modelData.id !== "activate_actions_ring"
+                                            actionId: modelData.id
+                                            actionLabel: modelData.id === "__custom__" && isCustomAction(vscrollUpActionId)
+                                                         ? customLabel(vscrollUpActionId)
+                                                         : (lm.strings, lm.trAction(modelData.label))
+                                            isCurrent: modelData.id === "__custom__"
+                                                       ? isCustomAction(vscrollUpActionId)
+                                                       : modelData.id === vscrollUpActionId
+                                            onPicked: function(aid) {
+                                                if (aid === "__custom__") {
+                                                    keyCaptureDialog.open(selectedProfile, "vscroll_up")
+                                                    return
+                                                }
+                                                backend.setProfileMapping(
+                                                    selectedProfile, "vscroll_up", aid)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Item { width: 1; height: 4 }
+
+                                Text {
+                                    text: s["mouse.scroll_down"] || "SCROLL DOWN"
+                                    font { family: uiState.fontFamily; pixelSize: 11;
+                                           capitalization: Font.AllUppercase; letterSpacing: 1 }
+                                    color: theme.textDim
+                                }
+
+                                Flow {
+                                    width: parent.width; spacing: 8
+                                    Repeater {
+                                        model: backend.allActions
+                                        delegate: ActionChip {
+                                            visible: modelData.id !== "activate_actions_ring"
+                                            actionId: modelData.id
+                                            actionLabel: modelData.id === "__custom__" && isCustomAction(vscrollDownActionId)
+                                                         ? customLabel(vscrollDownActionId)
+                                                         : (lm.strings, lm.trAction(modelData.label))
+                                            isCurrent: modelData.id === "__custom__"
+                                                       ? isCustomAction(vscrollDownActionId)
+                                                       : modelData.id === vscrollDownActionId
+                                            onPicked: function(aid) {
+                                                if (aid === "__custom__") {
+                                                    keyCaptureDialog.open(selectedProfile, "vscroll_down")
+                                                    return
+                                                }
+                                                backend.setProfileMapping(
+                                                    selectedProfile, "vscroll_down", aid)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Item { width: 1; height: 4 }
+
+                                Text {
+                                    text: s["mouse.middle_click"] || "MIDDLE CLICK"
+                                    font { family: uiState.fontFamily; pixelSize: 11;
+                                           capitalization: Font.AllUppercase; letterSpacing: 1 }
+                                    color: theme.textDim
+                                }
+
+                                Flow {
+                                    width: parent.width; spacing: 8
+                                    Repeater {
+                                        model: backend.allActions
+                                        delegate: ActionChip {
+                                            visible: modelData.id !== "activate_actions_ring"
+                                            actionId: modelData.id
+                                            actionLabel: modelData.id === "__custom__" && isCustomAction(actionFor_id("middle"))
+                                                         ? customLabel(actionFor_id("middle"))
+                                                         : (lm.strings, lm.trAction(modelData.label))
+                                            isCurrent: modelData.id === "__custom__"
+                                                       ? isCustomAction(actionFor_id("middle"))
+                                                       : modelData.id === actionFor_id("middle")
+                                            onPicked: function(aid) {
+                                                if (aid === "__custom__") {
+                                                    keyCaptureDialog.open(selectedProfile, "middle")
+                                                    return
+                                                }
+                                                backend.setProfileMapping(
+                                                    selectedProfile, "middle", aid)
                                             }
                                         }
                                     }
@@ -1652,6 +1789,7 @@ Item {
                                 spacing: 14
                                 visible: selectedButton !== ""
                                          && selectedButton !== "hscroll_left"
+                                         && selectedButton !== "vscroll_up"
                                          && !(isSwipeButton
                                               && backend.supportsGestureDirections)
                                          && !isGestureSwipeMode

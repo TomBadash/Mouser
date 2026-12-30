@@ -160,6 +160,58 @@ class ScrollActionLocaleTests(unittest.TestCase):
                     self.assertEqual(lm.trAction(english_label), translated)
                     self.assertNotEqual(lm.trAction(english_label), english_label)
 
+    def test_tr_button_translates_vertical_scroll_in_chinese_locales(self):
+        expected = {
+            "zh_CN": "\u5782\u76f4\u6eda\u52a8",
+            "zh_TW": "\u5782\u76f4\u6372\u52d5",
+        }
+        for locale, translated in expected.items():
+            lm = LocaleManager(locale)
+            for label in ("Vertical scroll", "Vertical Scroll"):
+                with self.subTest(locale=locale, label=label):
+                    self.assertEqual(lm.trButton(label), translated)
+        self.assertEqual(LocaleManager("en").trButton("Vertical scroll"), "Vertical scroll")
+
+    def test_vertical_scroll_strings_match_spec_in_all_locales(self):
+        expected = {
+            "en": {
+                "mouse.vertical_scroll": "Vertical Scroll",
+                "mouse.configure_vscroll_actions": (
+                    "Configure separate actions for scroll up and down"
+                ),
+                "mouse.scroll_up": "SCROLL UP",
+                "mouse.scroll_down": "SCROLL DOWN",
+                "mouse.middle_click": "MIDDLE CLICK",
+            },
+            "zh_CN": {
+                "mouse.vertical_scroll": "\u5782\u76f4\u6eda\u52a8",
+                "mouse.configure_vscroll_actions": (
+                    "\u4e3a\u5411\u4e0a\u548c\u5411\u4e0b\u6eda\u52a8"
+                    "\u5206\u522b\u914d\u7f6e\u52a8\u4f5c"
+                ),
+                "mouse.scroll_up": "\u5411\u4e0a\u6eda\u52a8",
+                "mouse.scroll_down": "\u5411\u4e0b\u6eda\u52a8",
+                "mouse.middle_click": "\u4e2d\u952e\u70b9\u51fb",
+            },
+            "zh_TW": {
+                "mouse.vertical_scroll": "\u5782\u76f4\u6372\u52d5",
+                "mouse.configure_vscroll_actions": (
+                    "\u70ba\u5411\u4e0a\u548c\u5411\u4e0b\u6372\u52d5"
+                    "\u5206\u5225\u8a2d\u5b9a\u52d5\u4f5c"
+                ),
+                "mouse.scroll_up": "\u5411\u4e0a\u6372\u52d5",
+                "mouse.scroll_down": "\u5411\u4e0b\u6372\u52d5",
+                "mouse.middle_click": "\u4e2d\u9375\u9ede\u64ca",
+            },
+        }
+        self.assertEqual(set(_TRANSLATIONS), set(expected))
+        for locale, strings in expected.items():
+            lm = LocaleManager(locale)
+            for key, value in strings.items():
+                with self.subTest(locale=locale, key=key):
+                    self.assertEqual(_TRANSLATIONS[locale][key], value)
+                    self.assertEqual(lm.tr(key), value)
+
 
 if __name__ == "__main__":
     unittest.main()

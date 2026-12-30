@@ -18,6 +18,7 @@ Item {
     required property real normY          // 0-1 y in source image
     required property string buttonKey    // config key (e.g. "middle")
     property bool isHScroll: false        // true for horizontal scroll dot
+    property bool isVScroll: false        // true for vertical scroll dot
 
     property string label: ""
     property string sublabel: ""
@@ -32,8 +33,9 @@ Item {
     property real cx: imgItem.x + imgItem.offX + normX * imgItem.paintedWidth
     property real cy: imgItem.y + imgItem.offY + normY * imgItem.paintedHeight
 
-    property bool isSelected: isHScroll ? mousePage.selectedButton === "hscroll_left"
-                                        : mousePage.selectedButton === buttonKey
+    property bool isSelected: isVScroll ? mousePage.selectedButton === "vscroll_up"
+                                        : (isHScroll ? mousePage.selectedButton === "hscroll_left"
+                                                     : mousePage.selectedButton === buttonKey)
     property bool isHovered: dotMa.containsMouse
     property real labelHeight: labelCol.implicitHeight + 14
     // The offsets place each label beside the mouse. In a narrow window the
@@ -63,7 +65,9 @@ Item {
     Accessible.name: label
 
     function triggerSelection() {
-        if (isHScroll)
+        if (isVScroll)
+            mousePage.selectVScroll()
+        else if (isHScroll)
             mousePage.selectHScroll()
         else
             mousePage.selectButton(buttonKey)

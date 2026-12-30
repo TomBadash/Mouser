@@ -1936,6 +1936,9 @@ class BackendScrollActionTests(unittest.TestCase):
             product_name="TK-MS029 BT1",
             transport="Bluetooth",
         )
+        return self._make_device_backend(device, engine=engine)
+
+    def _make_device_backend(self, device, engine=None):
         engine = engine or _FakeEngine(device_connected=True, connected_device=device)
         engine.reload_mappings = unittest.mock.Mock()
         _ensure_qapp()
@@ -1963,6 +1966,45 @@ class BackendScrollActionTests(unittest.TestCase):
             btn_keys,
             {"middle", "xbutton1", "xbutton2", "hscroll_left", "hscroll_right"},
         )
+
+    def test_tecknet_device_hotspots_expose_vertical_scroll_and_fixed_wheels(self):
+        _, backend = self._make_tecknet_backend()
+
+        by_key = {h["buttonKey"]: h for h in backend.deviceHotspots}
+        vscroll = by_key["middle"]
+        self.assertEqual(vscroll["label"], "Vertical scroll")
+        self.assertEqual(vscroll["summaryType"], "vscroll")
+        self.assertIs(vscroll["isVScroll"], True)
+        self.assertEqual((vscroll["normX"], vscroll["normY"]), (0.2458, 0.3897))
+
+        hscroll = by_key["hscroll_left"]
+        self.assertEqual(hscroll["summaryType"], "hscroll")
+        self.assertIs(hscroll["isHScroll"], True)
+        self.assertEqual((hscroll["normX"], hscroll["normY"]), (0.5833, 0.3353))
+
+    def test_mx_device_hotspots_expose_vertical_scroll_for_middle_wheel(self):
+        for layout_key in ("mx_master_4", "mx_master_3s", "mx_anywhere_2s"):
+            with self.subTest(layout=layout_key):
+                device = SimpleNamespace(
+                    key=layout_key,
+                    display_name=layout_key,
+                    dpi_min=200,
+                    dpi_max=4000,
+                    ui_layout=layout_key,
+                    supported_buttons=("middle", "hscroll_left", "hscroll_right"),
+                )
+                _, backend = self._make_device_backend(
+                    device,
+                    engine=_FakeEngine(
+                        device_connected=True, connected_device=device),
+                )
+                vscroll = [
+                    h for h in backend.deviceHotspots if h.get("isVScroll")
+                ]
+                self.assertEqual(len(vscroll), 1)
+                self.assertEqual(vscroll[0]["buttonKey"], "middle")
+                self.assertEqual(vscroll[0]["label"], "Vertical scroll")
+                self.assertEqual(vscroll[0]["summaryType"], "vscroll")
 
     def test_tecknet_exposes_scroll_actions_and_hides_none_of_them(self):
         _, backend = self._make_tecknet_backend()

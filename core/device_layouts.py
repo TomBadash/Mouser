@@ -24,8 +24,9 @@ MX_MASTER_LAYOUT = {
     "hotspots": [
         {
             "buttonKey": "middle",
-            "label": "Middle button",
-            "summaryType": "mapping",
+            "label": "Vertical scroll",
+            "summaryType": "vscroll",
+            "isVScroll": True,
             "normX": 0.33,
             "normY": 0.45,
             "labelSide": "left",
@@ -190,13 +191,14 @@ TECKNET_MS029_LAYOUT = {
     "hotspots": [
         {
             "buttonKey": "middle",
-            "label": "Middle button",
-            "summaryType": "mapping",
-            "normX": 0.5833,
-            "normY": 0.3353,
-            "labelSide": "right",
-            "labelOffX": 150,
-            "labelOffY": -60,
+            "label": "Vertical scroll",
+            "summaryType": "vscroll",
+            "isVScroll": True,
+            "normX": 0.2458,
+            "normY": 0.3897,
+            "labelSide": "left",
+            "labelOffX": -170,
+            "labelOffY": -40,
         },
         {
             # Front side button reports HID button 5 -> xbutton2.
@@ -225,11 +227,11 @@ TECKNET_MS029_LAYOUT = {
             "buttonKey": "hscroll_left",
             "label": "Horizontal scroll",
             "summaryType": "hscroll",
-            "normX": 0.2458,
-            "normY": 0.3897,
-            "labelSide": "left",
-            "labelOffX": -170,
-            "labelOffY": -40,
+            "normX": 0.5833,
+            "normY": 0.3353,
+            "labelSide": "right",
+            "labelOffX": 150,
+            "labelOffY": -60,
             "isHScroll": True,
         },
     ],
@@ -248,8 +250,9 @@ MX_ANYWHERE_LAYOUT = {
     "hotspots": [
         {
             "buttonKey": "middle",
-            "label": "Middle button",
-            "summaryType": "mapping",
+            "label": "Vertical scroll",
+            "summaryType": "vscroll",
+            "isVScroll": True,
             "normX": 0.33,
             "normY": 0.46,
             "labelSide": "left",
@@ -301,8 +304,9 @@ MX_VERTICAL_LAYOUT = {
     "hotspots": [
         {
             "buttonKey": "middle",
-            "label": "Middle button",
-            "summaryType": "mapping",
+            "label": "Vertical scroll",
+            "summaryType": "vscroll",
+            "isVScroll": True,
             "normX": 0.22,
             "normY": 0.38,
             "labelSide": "left",
