@@ -208,6 +208,15 @@ class SimulatedMouseTests(unittest.TestCase):
                                  {"middle", "xbutton1", "xbutton2"})
                 self.expect(rig, lambda: mouse.dpi == 1600, "DPI not applied")
 
+    def test_quitting_gives_the_buttons_back(self):
+        for name, model in MODELS.items():
+            with self.subTest(name):
+                rig = self.rig(model(), mappings={"mode_shift": "copy"})
+                self.assertTrue(any(rig.mouse.reporting.values()))
+                rig.engine.stop()
+                self.assertFalse(any(rig.mouse.reporting.values()),
+                                 rig.mouse.reporting)
+
     def test_a_mouse_without_dpi_or_button_control_is_left_alone(self):
         mouse = SimulatedMouse("Basic", [0x0001, NAME, BATTERY], [],
                                pid=UNIFYING, slot=1)
