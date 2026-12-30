@@ -26,7 +26,11 @@ from ctypes import (
 from core.key_simulator import MOUSEEVENTF_HWHEEL, MOUSEEVENTF_WHEEL
 from core.key_simulator import inject_scroll as _inject_scroll_impl
 from core.mouse_hook_base import BaseMouseHook, HidGestureListener
-from core.mouse_hook_types import MouseEvent, hscroll_event_type
+from core.mouse_hook_types import (
+    MouseEvent,
+    hscroll_event_type,
+    vscroll_event_type,
+)
 
 WH_MOUSE_LL = 14
 WM_MOUSEMOVE = 0x0200
@@ -559,7 +563,12 @@ class MouseHook(BaseMouseHook):
                             "Shift+wheel translation skipped: "
                             "raw input window unavailable"
                         )
-                if self.invert_vscroll and not self.wheel_native_invert_active:
+                v_event_type = vscroll_event_type(delta)
+                if v_event_type:
+                    event = MouseEvent(v_event_type, abs(delta))
+                    should_block = v_event_type in self._blocked_events
+                if (self.invert_vscroll and not self.wheel_native_invert_active
+                        and not should_block):
                     if delta != 0 and self._ri_hwnd:
                         self._pending_vscroll += -delta
                         if self._vscroll_posted:

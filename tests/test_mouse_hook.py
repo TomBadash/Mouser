@@ -647,6 +647,54 @@ class WindowsWheelTests(unittest.TestCase):
         self._touch()
         self.assertTrue(self._side_scroll())
 
+    def _vscroll(self, delta):
+        data = self.module.MSLLHOOKSTRUCT(
+            mouseData=(delta << 16) & 0xFFFFFFFF
+        )
+        with patch.object(self.module, "GetAsyncKeyState", return_value=0):
+            return self.hook._low_level_handler_inner(
+                self.module.HC_ACTION, self.module.WM_MOUSEWHEEL,
+                SimpleNamespace(contents=data))
+
+    def test_vertical_wheel_up_and_down_dispatch_and_block(self):
+        self.hook.block("vscroll_up")
+        self.hook.block("vscroll_down")
+        self.hook.invert_vscroll = False
+
+        self.assertEqual(self._vscroll(120), 1)
+        ev_up = self.hook._dispatch_queue.get_nowait()
+        self.assertEqual(ev_up.event_type, "vscroll_up")
+        self.assertEqual(ev_up.raw_data, 120)
+
+        self.assertEqual(self._vscroll(-120), 1)
+        ev_down = self.hook._dispatch_queue.get_nowait()
+        self.assertEqual(ev_down.event_type, "vscroll_down")
+        self.assertEqual(ev_down.raw_data, 120)
+
+    def test_unmapped_vertical_wheel_passes_through_without_block(self):
+        self.hook.invert_vscroll = False
+        self.assertEqual(self._vscroll(120), 0)
+        ev_up = self.hook._dispatch_queue.get_nowait()
+        self.assertEqual(ev_up.event_type, "vscroll_up")
+
+    def test_invert_vscroll_still_works_when_unmapped(self):
+        self.hook.invert_vscroll = True
+        self.hook.wheel_native_invert_active = False
+        with patch.object(self.module, "PostMessageW", return_value=1) as pm:
+            self.assertEqual(self._vscroll(120), 1)
+        self.assertTrue(pm.called)
+        self.assertTrue(self.hook._dispatch_queue.empty())
+
+    def test_mapped_vertical_wheel_does_not_also_invert_post(self):
+        self.hook.block("vscroll_down")
+        self.hook.invert_vscroll = True
+        self.hook.wheel_native_invert_active = False
+        with patch.object(self.module, "PostMessageW", return_value=1) as pm:
+            self.assertEqual(self._vscroll(-120), 1)
+        self.assertFalse(pm.called)
+        ev = self.hook._dispatch_queue.get_nowait()
+        self.assertEqual(ev.event_type, "vscroll_down")
+
     def test_shift_wheel_translation_can_be_turned_off(self):
         """#309: MS Project does its own thing with Shift and the wheel."""
         data = self.module.MSLLHOOKSTRUCT(mouseData=120 << 16)
@@ -1841,6 +1889,84 @@ class MacOSTrackpadScrollFilterTests(unittest.TestCase):
         event = hook._dispatch_queue.get_nowait()
         self.assertEqual(event.event_type, mouse_hook.MouseEvent.HSCROLL_RIGHT)
 
+    def _vscroll_result(self, hook, v_delta):
+        cg_event = MagicMock(name="cg_event")
+        mq = self.mock_quartz
+        mq.CGEventGetFlags.return_value = 0
+        mq.kCGEventFlagMaskShift = 0x20000
+
+        def _get(event, field):
+            if field == mq.kCGEventSourceUserData:
+                return 0
+            if field == mq.kCGScrollWheelEventFixedPtDeltaAxis1:
+                return int(v_delta * 65536)
+            return 0
+
+        mq.CGEventGetIntegerValueField.side_effect = _get
+        result = hook._event_tap_callback(
+            None, self._kCGEventScrollWheel, cg_event, None)
+        return result, cg_event
+
+    def _mac_vscroll_hook(self):
+        hook = self._make_hook()
+        hook.invert_vscroll = False
+        hook.shift_wheel_hscroll = False
+        hook.unblock(mouse_hook.MouseEvent.HSCROLL_LEFT)
+        hook.unblock(mouse_hook.MouseEvent.HSCROLL_RIGHT)
+        while not hook._dispatch_queue.empty():
+            hook._dispatch_queue.get_nowait()
+        return hook
+
+    def test_mac_vscroll_up_and_down_dispatched_and_blocked_when_mapped(self):
+        hook = self._mac_vscroll_hook()
+        hook.block("vscroll_up")
+        hook.block("vscroll_down")
+
+        result_up, _ = self._vscroll_result(hook, 2.0)
+        self.assertIsNone(result_up)
+        ev_up = hook._dispatch_queue.get_nowait()
+        self.assertEqual(ev_up.event_type, "vscroll_up")
+        self.assertAlmostEqual(ev_up.raw_data, 2.0)
+
+        result_down, _ = self._vscroll_result(hook, -2.0)
+        self.assertIsNone(result_down)
+        ev_down = hook._dispatch_queue.get_nowait()
+        self.assertEqual(ev_down.event_type, "vscroll_down")
+        self.assertAlmostEqual(ev_down.raw_data, 2.0)
+
+    def test_mac_unmapped_vscroll_passes_through(self):
+        hook = self._mac_vscroll_hook()
+        result, cg_event = self._vscroll_result(hook, 2.0)
+        self.assertIs(result, cg_event)
+        ev = hook._dispatch_queue.get_nowait()
+        self.assertEqual(ev.event_type, "vscroll_up")
+
+    def test_mac_invert_vscroll_still_posts_when_vscroll_unmapped(self):
+        hook = self._mac_vscroll_hook()
+        hook.invert_vscroll = True
+        self.mock_quartz.CGEventCreateScrollWheelEvent.return_value = MagicMock(
+            name="inverted_event")
+        result, _ = self._vscroll_result(hook, 1.0)
+        self.assertIsNone(result)
+        self.assertTrue(
+            self.mock_quartz.CGEventCreateScrollWheelEvent.called)
+
+
+class VScrollEventTypeTests(unittest.TestCase):
+    def test_direction_mapping(self):
+        from core.mouse_hook_types import vscroll_event_type
+
+        self.assertEqual(vscroll_event_type(120), "vscroll_up")
+        self.assertEqual(vscroll_event_type(1.5), "vscroll_up")
+        self.assertEqual(vscroll_event_type(-120), "vscroll_down")
+        self.assertEqual(vscroll_event_type(-1.5), "vscroll_down")
+        self.assertEqual(vscroll_event_type(0), "")
+        self.assertEqual(vscroll_event_type(0.0), "")
+
+    def test_mouse_event_constants(self):
+        self.assertEqual(MouseEvent.VSCROLL_UP, "vscroll_up")
+        self.assertEqual(MouseEvent.VSCROLL_DOWN, "vscroll_down")
+
 
 @unittest.skipUnless(sys.platform == "darwin", "macOS-only tests")
 class MacOSPassthroughWhenNoDeviceTests(unittest.TestCase):
@@ -2141,6 +2267,55 @@ class LinuxShiftWheelHScrollTests(unittest.TestCase):
 
         hook._uinput.write_event.assert_called_once_with(event)
         hook._uinput.write.assert_not_called()
+
+    def test_rel_wheel_dispatches_vscroll_and_blocks_when_mapped(self):
+        module = self._reload_for_linux()
+        ecodes = module._ecodes
+        hook, _ = self._install_hook(module, keyboards=[])
+        hook._dispatch = Mock()
+        hook.block("vscroll_up")
+        hook.block("vscroll_down")
+
+        hook._handle_rel(self._make_rel_event(ecodes.REL_WHEEL, 1))
+        hook._handle_rel(self._make_rel_event(ecodes.REL_WHEEL_HI_RES, 120))
+        hook._handle_rel(self._make_rel_event(ecodes.REL_WHEEL, -1))
+        hook._handle_rel(self._make_rel_event(ecodes.REL_WHEEL_HI_RES, -120))
+
+        types = [c.args[0].event_type for c in hook._dispatch.call_args_list]
+        self.assertEqual(types, ["vscroll_up", "vscroll_down"])
+        hook._uinput.write_event.assert_not_called()
+        hook._uinput.write.assert_not_called()
+
+    def test_unmapped_rel_wheel_passes_through_to_uinput(self):
+        module = self._reload_for_linux()
+        ecodes = module._ecodes
+        hook, _ = self._install_hook(module, keyboards=[])
+        hook._dispatch = Mock()
+
+        up = self._make_rel_event(ecodes.REL_WHEEL, 1)
+        hook._handle_rel(up)
+        hi = self._make_rel_event(ecodes.REL_WHEEL_HI_RES, 120)
+        hook._handle_rel(hi)
+
+        self.assertEqual(hook._uinput.write_event.call_args_list,
+                         [call(up), call(hi)])
+        types = [c.args[0].event_type for c in hook._dispatch.call_args_list]
+        self.assertEqual(types, ["vscroll_up"])
+
+    def test_shift_wheel_still_translates_instead_of_vscroll(self):
+        module = self._reload_for_linux()
+        ecodes = module._ecodes
+        keyboard = self._make_keyboard(active_keys=[ecodes.KEY_LEFTSHIFT])
+        hook, _ = self._install_hook(module, keyboards=[keyboard])
+        hook._ensure_keyboard_devices()
+        hook._dispatch = Mock()
+        hook.block("vscroll_up")
+
+        hook._handle_rel(self._make_rel_event(ecodes.REL_WHEEL, 1))
+
+        hook._uinput.write.assert_called_once_with(
+            ecodes.EV_REL, ecodes.REL_HWHEEL, 1)
+        hook._dispatch.assert_not_called()
 
     def test_invert_hscroll_flips_translated_direction(self):
         module = self._reload_for_linux()

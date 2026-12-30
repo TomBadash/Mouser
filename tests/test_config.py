@@ -158,6 +158,42 @@ class ConfigMigrationTests(unittest.TestCase):
 
         self.assertEqual(loaded["settings"]["hscroll_threshold"], 0.1)
 
+    def test_vscroll_defaults_and_merge_into_existing_profile(self):
+        self.assertNotIn("vscroll_up", config.BUTTON_NAMES)
+        self.assertNotIn("vscroll_down", config.BUTTON_NAMES)
+        self.assertIn("vscroll_up", config.PROFILE_BUTTON_NAMES)
+        self.assertIn("vscroll_down", config.PROFILE_BUTTON_NAMES)
+        self.assertEqual(
+            config.BUTTON_TO_EVENTS["vscroll_up"], ("vscroll_up",))
+        self.assertEqual(
+            config.BUTTON_TO_EVENTS["vscroll_down"], ("vscroll_down",))
+
+        existing = {
+            "version": config.DEFAULT_CONFIG["version"],
+            "active_profile": "default",
+            "profiles": {
+                "default": {
+                    "label": "Default",
+                    "apps": [],
+                    "mappings": {"middle": "copy"},
+                }
+            },
+            "settings": {},
+        }
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_file = Path(temp_dir) / "config.json"
+            config_file.write_text(json.dumps(existing), encoding="utf-8")
+            with (
+                patch.object(config, "CONFIG_DIR", temp_dir),
+                patch.object(config, "CONFIG_FILE", str(config_file)),
+            ):
+                loaded = config.load_config()
+
+        mappings = loaded["profiles"]["default"]["mappings"]
+        self.assertEqual(mappings["middle"], "copy")
+        self.assertEqual(mappings["vscroll_up"], "none")
+        self.assertEqual(mappings["vscroll_down"], "none")
+
     def test_load_config_merges_missing_defaults_from_disk(self):
         partial = {
             "version": 3,

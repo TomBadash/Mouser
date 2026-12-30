@@ -427,7 +427,7 @@ class Engine:
                 if action_id != "none":
                     self.hook.block(evt_type)
 
-                    if "hscroll" in evt_type:
+                    if "hscroll" in evt_type or "vscroll" in evt_type:
                         self.hook.register(evt_type, self._make_hscroll_handler(action_id))
                     elif self._is_hold_action(action_id):
                         if has_up:

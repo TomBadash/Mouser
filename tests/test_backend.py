@@ -1948,6 +1948,22 @@ class BackendScrollActionTests(unittest.TestCase):
             backend = Backend(engine=engine)
         return engine, backend
 
+    def test_profile_mappings_expose_vscroll_without_changing_buttons_list(self):
+        _, backend = self._make_tecknet_backend()
+
+        rows = {r["key"]: r for r in backend.getProfileMappings("default")}
+        self.assertIn("vscroll_up", rows)
+        self.assertIn("vscroll_down", rows)
+        self.assertEqual(rows["vscroll_up"]["actionId"], "none")
+        self.assertEqual(rows["vscroll_down"]["actionId"], "none")
+        self.assertIn("middle", rows)
+
+        btn_keys = {row["key"] for row in backend.buttons}
+        self.assertEqual(
+            btn_keys,
+            {"middle", "xbutton1", "xbutton2", "hscroll_left", "hscroll_right"},
+        )
+
     def test_tecknet_exposes_scroll_actions_and_hides_none_of_them(self):
         _, backend = self._make_tecknet_backend()
 

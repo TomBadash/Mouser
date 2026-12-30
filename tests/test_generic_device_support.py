@@ -405,15 +405,15 @@ class BackendPlainHidDeviceTests(unittest.TestCase):
             if not b.startswith("gesture") and b != "mode_shift"
         }
         tecknet_buttons = set(backend._effective_supported_buttons or ())
-        # The backend adds per-button swipe/tap keys on top of the device
-        # buttons so the swipe editor can bind them; strip those before the
-        # comparison or the sets can never match.
-        swipe_keys = {
+        # The backend adds per-button swipe/tap and vertical-scroll editor
+        # keys on top of the device buttons so those editors can bind them;
+        # strip derived editor keys before comparing physical button sets.
+        editor_keys = {
             f"{btn}_{suffix}"
             for btn in ("middle", "xbutton1", "xbutton2")
             for suffix in ("tap", "left", "right", "up", "down")
-        }
-        base_buttons = tecknet_buttons - swipe_keys
+        } | {"vscroll_up", "vscroll_down"}
+        base_buttons = tecknet_buttons - editor_keys
 
         self.assertEqual(mx_buttons, base_buttons)
         self.assertNotIn("gesture", base_buttons)

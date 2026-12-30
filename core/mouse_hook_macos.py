@@ -9,7 +9,11 @@ import threading
 import time
 
 from core.mouse_hook_base import BaseMouseHook, HidGestureListener, extra_button_event
-from core.mouse_hook_types import MouseEvent, hscroll_event_type
+from core.mouse_hook_types import (
+    MouseEvent,
+    hscroll_event_type,
+    vscroll_event_type,
+)
 
 try:
     import objc
@@ -432,6 +436,9 @@ class MouseHook(BaseMouseHook):
                     cg_event, Quartz.kCGScrollWheelEventFixedPtDeltaAxis2
                 )
                 h_delta = h_delta / 65536.0
+                v_delta = Quartz.CGEventGetIntegerValueField(
+                    cg_event, Quartz.kCGScrollWheelEventFixedPtDeltaAxis1
+                ) / 65536.0
                 if self.debug_mode and self._debug_callback:
                     try:
                         v_delta = (
@@ -460,6 +467,12 @@ class MouseHook(BaseMouseHook):
                 if mouse_event:
                     self._enqueue_dispatch_event(mouse_event)
                     mouse_event = None
+                v_event_type = vscroll_event_type(v_delta)
+                if v_event_type:
+                    self._enqueue_dispatch_event(
+                        MouseEvent(v_event_type, abs(v_delta)))
+                    if v_event_type in self._blocked_events:
+                        should_block = True
                 if should_block:
                     return None
                 if (self.invert_vscroll or self.invert_hscroll) and not self.wheel_native_invert_active:

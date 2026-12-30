@@ -136,6 +136,33 @@ class EngineHorizontalScrollTests(unittest.TestCase):
             sent = listener.set_extra_diverts.call_args.args[0]
             self.assertEqual(set(sent), expected)
 
+    def test_vscroll_mappings_register_and_block_only_mapped_direction(self):
+        from core.mouse_hook_base import BaseMouseHook
+
+        engine = self._make_engine()
+        engine.hook = BaseMouseHook()
+        engine.hook._hid_gesture = Mock()
+        cfg = copy.deepcopy(DEFAULT_CONFIG)
+        cfg["profiles"]["default"]["mappings"]["vscroll_up"] = "scroll_up"
+        cfg["profiles"]["default"]["mappings"]["vscroll_down"] = "none"
+
+        with patch("core.engine.load_config", return_value=cfg):
+            engine.reload_mappings()
+
+        self.assertIn("vscroll_up", engine.hook._blocked_events)
+        self.assertNotIn("vscroll_down", engine.hook._blocked_events)
+        callbacks = engine.hook._callbacks.get("vscroll_up", [])
+        self.assertTrue(callbacks)
+        self.assertFalse(engine.hook._callbacks.get("vscroll_down", []))
+
+        with patch("core.engine.execute_action") as exec_mock:
+            callbacks[0](SimpleNamespace(
+                event_type="vscroll_up",
+                raw_data=1,
+                timestamp=10.0,
+            ))
+        exec_mock.assert_called_once_with("scroll_up")
+
     def test_hscroll_desktop_action_uses_cooldown(self):
         engine = self._make_engine()
         handler = engine._make_hscroll_handler("space_left")
