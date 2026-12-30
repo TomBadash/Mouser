@@ -217,6 +217,28 @@ class SimulatedMouseTests(unittest.TestCase):
                 self.assertFalse(any(rig.mouse.reporting.values()),
                                  rig.mouse.reporting)
 
+    def test_remote_desktop_gives_the_mouse_back_and_returns(self):
+        """PR #330: the computer in front of you handles the mouse then."""
+        remote = [False]
+        patcher = patch("core.engine.is_remote_session", lambda: remote[0])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        mouse = SimulatedMouse.mx_master_3s()
+        rig = self.rig(mouse, dpi=1600, mappings={"gesture": "copy"})
+        self.expect_click(rig, GESTURE, "copy")
+        for _ in range(3):
+            remote[0] = True
+            rig.engine.refresh_remote_session()
+            self.assertFalse(rig.connected)
+            self.assertFalse(any(mouse.reporting.values()), mouse.reporting)
+            rig.actions.clear()
+            mouse.click(GESTURE)
+            self.assertEqual(rig.actions, [])
+            remote[0] = False
+            rig.engine.refresh_remote_session()
+            self.expect(rig, lambda: rig.connected, "not connected again")
+            self.expect_click(rig, GESTURE, "copy")
+
     def test_a_mouse_without_dpi_or_button_control_is_left_alone(self):
         mouse = SimulatedMouse("Basic", [0x0001, NAME, BATTERY], [],
                                pid=UNIFYING, slot=1)
