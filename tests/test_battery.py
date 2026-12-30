@@ -194,7 +194,7 @@ class BackendBatteryTests(unittest.TestCase):
             with self.subTest(lang=lang):
                 text = strings["tray.battery_low"].format(device="MX", level=5)
                 self.assertIn("MX", text)
-                self.assertIn("5%", text)
+                self.assertIn("5\u00a0%" if lang == "fr" else "5%", text)
                 self.assertIn("{level}", strings["mouse.battery_charging_last"])
                 self.assertTrue(strings["mouse.battery_charging"])
                 self.assertTrue(strings["mouse.battery_charged"])
