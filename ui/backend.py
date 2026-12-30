@@ -2531,11 +2531,13 @@ class Backend(QObject):
         from core.key_simulator import ACTIONS
         from ui.actions_ring_overlay import _resolve_ring_label
         custom_labels = self._active_ring_slot_labels(slots)
+        language = self._cfg.get("settings", {}).get("language", "en")
         labels = [
             _resolve_ring_label(
                 action_id,
                 ACTIONS.get(action_id, {}).get("label", action_id),
                 custom_labels[index],
+                language=language,
             )
             for index, action_id in enumerate(slots)
         ]

@@ -1,6 +1,6 @@
 """
 Locale Manager — provides i18n support for the QML UI.
-Supports English (en), Simplified Chinese (zh_CN), and Traditional Chinese (zh_TW).
+Supports English (en), French (fr), Simplified Chinese (zh_CN), and Traditional Chinese (zh_TW).
 Exposed to QML as the context property `lm`.
 """
 
@@ -14,10 +14,12 @@ _TRANSLATIONS = {
         "nav.haptic_feedback": "Haptic Feedback",
         "nav.actions_ring": "Actions Ring",
         "nav.about": "About",
+        "nav.open": "Open %1",
 
         # Haptic Feedback page
         "haptic.title": "Haptic Feedback",
         "haptic.subtitle": "Configure the haptic motor in your MX Master 4",
+        "haptic.enabled": "Enable Haptic Feedback",
         "haptic.level": "Feedback Intensity",
         "haptic.level_desc": "Choose how strongly the haptic motor responds. Higher levels use more battery.",
         "haptic.level_subtle": "Subtle",
@@ -46,6 +48,8 @@ _TRANSLATIONS = {
         "haptic.buttons_empty": "No buttons selected. Pick from Available.",
         "haptic.dedup_title": "Prevent Duplicate Haptics",
         "haptic.dedup_desc": "When two haptic events fire close together, play only one pulse. Disable to allow both.",
+        "haptic.ring_hover_title": "Actions Ring Slot Feedback",
+        "haptic.ring_hover_desc": "Fire a haptic pulse each time the cursor lands on a slot while the Actions Ring is open.",
         "haptic.gesture_swipe_title": "Gesture Swipe Feedback",
         "haptic.gesture_swipe_desc": "Fire a haptic pulse the moment a Gesture button swipe direction is recognized.",
         "haptic.experimental_note": "Haptic feedback support is experimental. Some settings may not take effect until the protocol is fully documented.",
@@ -55,6 +59,10 @@ _TRANSLATIONS = {
         "ring.subtitle": "Configure hold delay and sector actions for the radial menu",
         "ring.hold_delay": "Hold Delay",
         "ring.hold_delay_desc": "How long to hold the thumb button before the ring appears",
+        "ring.scope_title": "Same ring for every app",
+        "ring.scope_app": "App",
+        "ring.scope_global_desc": "All apps share one set of ring actions.",
+        "ring.scope_perapp_desc": "Each app has its own ring actions. Pick an app below to edit its ring.",
         "ring.slots_title": "Ring Actions",
         "ring.slots_desc": "Choose the actions available in each sector of the radial menu",
         "ring.slot_prefix": "Slot ",
@@ -74,6 +82,7 @@ _TRANSLATIONS = {
         # Mouse page — profile list
         "mouse.profiles": "Profiles",
         "mouse.all_applications": "All applications",
+        "mouse.default_profile": "Default (All Apps)",
         "mouse.add_app_profile": "Add App Profile",
         "mouse.search_installed_apps": "Search installed apps or browse for one manually",
         "mouse.delete_profile": "Delete Profile",
@@ -105,6 +114,7 @@ _TRANSLATIONS = {
         # Mouse page — action / mapping helpers
         "mouse.do_nothing": "Do Nothing",
         "mouse.horizontal_scroll": "Horizontal Scroll",
+        "mouse.horizontal_summary": "L: %1 | R: %2",
         "mouse.tap": "Tap: ",
         "mouse.swipes_configured": "Swipes configured",
         "mouse.installed_app": "Installed app",
@@ -127,6 +137,18 @@ _TRANSLATIONS = {
         "mouse.swipe_down": "Swipe down",
         "mouse.threshold": "Threshold",
         "mouse.haptic_feedback": "Haptic",
+        "mouse.gesture": "Gesture",
+        "mouse.gesture_swipe": "Gesture Swipe",
+        "mouse.remove": "Remove",
+        "mouse.share_device_details": "Help us support your mouse",
+        "mouse.copy_device_info": "Copy device info",
+        "mouse.device_info_copied": "Device info copied to clipboard -- paste it into a GitHub issue!",
+        "mouse.no_device_connected": "No device connected",
+        "mouse.dpi_presets": "DPI PRESETS",
+        "mouse.dpi_slot": "Slot %1: %2 DPI",
+        "mouse.cycle_presets": "Press the button to cycle: ",
+        "mouse.debug_source": "Source: ",
+        "mouse.device_info_clipboard": "Device info copied to clipboard",
 
         # Mouse page — debug panel
         "mouse.debug_events": "Debug Events",
@@ -327,8 +349,357 @@ _TRANSLATIONS = {
 
         # Language names
         "lang.en": "English",
+        "lang.fr": "Français",
         "lang.zh_CN": "\u7b80\u4f53\u4e2d\u6587",
         "lang.zh_TW": "\u7e41\u9ad4\u4e2d\u6587",
+    },
+
+    # ── French ───────────────────────────────────────────────────
+    "fr": {
+        # Navigation sidebar
+        "nav.mouse_profiles": "Souris et profils",
+        "nav.point_scroll": "Général",
+        "nav.haptic_feedback": "Retour haptique",
+        "nav.actions_ring": "Menu radial",
+        "nav.about": "À propos",
+        "nav.open": "Ouvrir %1",
+
+        # Haptic Feedback page
+        "haptic.title": "Retour haptique",
+        "haptic.subtitle": "Réglez les vibrations de votre MX Master 4.",
+        "haptic.enabled": "Activer le retour haptique",
+        "haptic.level": "Intensité des vibrations",
+        "haptic.level_desc": "Les vibrations fortes consomment davantage de batterie.",
+        "haptic.level_subtle": "Discrète",
+        "haptic.level_low": "Faible",
+        "haptic.level_medium": "Moyenne",
+        "haptic.level_high": "Forte",
+        "haptic.force_title": "Sensibilité du bouton Actions",
+        "haptic.force_desc": "Réglez la pression nécessaire pour activer le bouton Actions.",
+        "haptic.force_light": "Très légère",
+        "haptic.force_low": "Légère",
+        "haptic.force_medium": "Moyenne",
+        "haptic.force_firm": "Ferme",
+        "haptic.force_warning": "Une pression trop légère risque de déclencher des actions involontaires.",
+        "haptic.test_title": "Test des vibrations",
+        "haptic.test_desc": "Déclenchez une brève vibration pour tester l’intensité choisie.",
+        "haptic.test": "Tester",
+        "haptic.actions_title": "Vibrations par action",
+        "haptic.actions_desc": "Cliquez sur une action pour la déplacer entre les listes « Activées » et « Disponibles ».",
+        "haptic.actions_enabled": "Activées",
+        "haptic.actions_available": "Disponibles",
+        "haptic.actions_empty": "Choisissez une action dans « Disponibles ».",
+        "haptic.buttons_title": "Vibrations par bouton",
+        "haptic.buttons_desc": "Choisissez les boutons qui déclenchent une vibration en plus des actions sélectionnées ci-dessus.",
+        "haptic.buttons_enabled": "Activés",
+        "haptic.buttons_available": "Disponibles",
+        "haptic.buttons_empty": "Choisissez un bouton dans « Disponibles ».",
+        "haptic.dedup_title": "Éviter les doubles vibrations",
+        "haptic.dedup_desc": "Si deux vibrations se suivent de près, n’en produire qu’une. Désactivez cette option pour ressentir les deux.",
+        "haptic.ring_hover_title": "Vibration au survol du menu radial",
+        "haptic.ring_hover_desc": "Déclencher une vibration quand le pointeur entre dans un secteur du menu radial.",
+        "haptic.gesture_swipe_title": "Vibration lors d’un geste",
+        "haptic.gesture_swipe_desc": "Déclencher une vibration dès que Mouser reconnaît la direction du geste.",
+        "haptic.experimental_note": "Le retour haptique est expérimental. Certains réglages peuvent rester sans effet tant que la documentation du protocole est incomplète.",
+
+        # Actions Ring page
+        "ring.title": "Menu radial",
+        "ring.subtitle": "Réglez la durée d’appui et les actions de chaque secteur.",
+        "ring.hold_delay": "Durée d’appui",
+        "ring.hold_delay_desc": "Temps d’appui sur le bouton du pouce avant l’affichage du menu",
+        "ring.scope_title": "Même menu pour toutes les applications",
+        "ring.scope_app": "Application",
+        "ring.scope_global_desc": "Les mêmes actions sont disponibles dans toutes les applications.",
+        "ring.scope_perapp_desc": "Chaque application a son propre menu. Sélectionnez-en une ci-dessous pour modifier ses actions.",
+        "ring.slots_title": "Actions du menu",
+        "ring.slots_desc": "Choisissez une action pour chaque secteur du menu radial.",
+        "ring.slot_prefix": "Emplacement ",
+        "ring.layout": "Disposition du menu",
+        "ring.layout_desc": "Choisissez le nombre d’actions. Les quatre directions principales conservent leurs actions.",
+        "ring.sectors_4": "4 actions",
+        "ring.sectors_8": "8 actions",
+        "ring.dir_top": "Haut",
+        "ring.dir_top_right": "En haut à droite",
+        "ring.dir_right": "Droite",
+        "ring.dir_bottom_right": "En bas à droite",
+        "ring.dir_bottom": "Bas",
+        "ring.dir_bottom_left": "En bas à gauche",
+        "ring.dir_left": "Gauche",
+        "ring.dir_top_left": "En haut à gauche",
+
+        # Mouse page — profile list
+        "mouse.profiles": "Profils",
+        "mouse.all_applications": "Toutes les applications",
+        "mouse.default_profile": "Profil par défaut",
+        "mouse.add_app_profile": "Ajouter un profil",
+        "mouse.search_installed_apps": "Choisir une application",
+        "mouse.delete_profile": "Supprimer le profil",
+
+        # Mouse page — connection / status
+        "mouse.connected": "Connectée",
+        "mouse.not_connected": "Déconnectée",
+        "mouse.battery_charging": "En charge",
+        "mouse.battery_charging_last": "En charge (dernier relevé à {level}\u00a0%)",
+        "mouse.battery_charged": "Chargée",
+        "mouse.waiting_for_connection": "En attente de connexion",
+        "mouse.connect_mouse": "Connectez votre souris Logitech",
+        "mouse.connect_mouse_desc": "Dès que Mouser détecte votre souris, il affiche le schéma correspondant et vous permet de configurer les boutons.",
+        "mouse.layout_appears_auto": "Le schéma s’affiche automatiquement",
+        "mouse.per_device_settings": "Chaque appareil conserve ses réglages",
+
+        # Mouse page — header subtitles
+        "mouse.turn_on_mouse": "Allumez votre souris Logitech pour personnaliser les boutons.",
+        "mouse.click_dot": "Cliquez sur un point pour choisir une action.",
+        "mouse.choose_layout": "En attendant un schéma dédié, choisissez une disposition ci-dessous.",
+
+        # Mouse page — layout mode
+        "mouse.layout_mode": "Disposition",
+        "mouse.experimental_override_prefix": "Disposition expérimentale\u00a0– ",
+        "mouse.experimental_override_suffix": ". Si les points sont mal placés, réactivez la détection automatique.",
+        "mouse.interactive_layout_coming": "Schéma interactif à venir",
+        "mouse.auto_detect": "Détection automatique",
+
+        # Mouse page — action / mapping helpers
+        "mouse.do_nothing": "Ne rien faire",
+        "mouse.horizontal_scroll": "Défilement horizontal",
+        "mouse.horizontal_summary": "G\u00a0: %1 | D\u00a0: %2",
+        "mouse.tap": "Clic\u00a0: ",
+        "mouse.swipes_configured": "Gestes configurés",
+        "mouse.installed_app": "Application installée",
+        "mouse.applications": "Applications",
+        "mouse.system_applications": "Applications système",
+        "mouse.macos_coreservices": "CoreServices de macOS",
+
+        # Mouse page — action picker
+        "mouse.choose_action_suffix": " — Choisir une action",
+        "mouse.configure_scroll_actions": "Choisissez une action par sens de défilement horizontal.",
+        "mouse.configure_gesture": "Configurez le clic et les mouvements du bouton de gestes.",
+        "mouse.select_button_action": "Choisissez l’action de ce bouton.",
+        "mouse.scroll_left": "VERS LA GAUCHE",
+        "mouse.scroll_right": "VERS LA DROITE",
+        "mouse.tap_action": "CLIC SIMPLE",
+        "mouse.swipe_actions": "GESTES",
+        "mouse.swipe_left": "Vers la gauche",
+        "mouse.swipe_right": "Vers la droite",
+        "mouse.swipe_up": "Vers le haut",
+        "mouse.swipe_down": "Vers le bas",
+        "mouse.threshold": "Seuil",
+        "mouse.haptic_feedback": "Vibration",
+        "mouse.gesture": "Geste",
+        "mouse.gesture_swipe": "Geste avec appui",
+        "mouse.remove": "Retirer",
+        "mouse.share_device_details": "Aidez-nous à prendre en charge votre souris",
+        "mouse.copy_device_info": "Copier les infos",
+        "mouse.device_info_copied": "Infos copiées dans le presse-papiers. Collez-les dans un ticket GitHub.",
+        "mouse.no_device_connected": "Aucun appareil connecté",
+        "mouse.dpi_presets": "PRÉRÉGLAGES DPI",
+        "mouse.dpi_slot": "Position %1\u00a0: %2 DPI",
+        "mouse.cycle_presets": "À chaque appui\u00a0: ",
+        "mouse.debug_source": "Source\u00a0: ",
+        "mouse.device_info_clipboard": "Infos copiées dans le presse-papiers",
+
+        # Mouse page — debug panel
+        "mouse.debug_events": "Événements de débogage",
+        "mouse.debug_events_desc": "Enregistre les boutons, gestes et actions associés.",
+        "mouse.debug_active_profile": "Profil actif",
+        "mouse.clear": "Effacer",
+        "mouse.clear_rec": "Effacer le relevé",
+        "mouse.on": "Activé",
+        "mouse.off": "Désactivé",
+        "mouse.rec": "Enr.",
+        "mouse.record": "Enregistrer",
+        "mouse.live_gesture_monitor": "Suivi des gestes en direct",
+        "mouse.held": "Maintenu",
+        "mouse.idle": "Au repos",
+        "mouse.move_seen": "Mouvement",
+        "mouse.no_move": "Immobile",
+        "mouse.debug_placeholder": "Activez le débogage, puis appuyez sur un bouton ou effectuez un geste.",
+        "mouse.gesture_placeholder": "Cliquez sur « Enregistrer », puis effectuez quelques gestes.",
+
+        # Mouse page — add app dialog
+        "mouse.add_app_dialog.title": "Ajouter un profil",
+        "mouse.add_app_dialog.desc": "Mouser utilisera ce profil quand l’application choisie sera au premier plan.",
+        "mouse.search_placeholder": "Rechercher une application par nom",
+        "mouse.browse": "Parcourir",
+        "mouse.search_results": "Résultats",
+        "mouse.suggested_apps": "Applications suggérées",
+        "mouse.no_matched": "Aucune application trouvée.",
+        "mouse.no_suggested": "Aucune suggestion disponible.",
+        "mouse.try_different": "Essayez un autre nom ou cliquez sur « Parcourir » pour choisir l’application.",
+        "mouse.use_search": "Utilisez le champ de recherche ou cliquez sur « Parcourir ».",
+        "mouse.create_profile": "Créer le profil",
+        "mouse.cancel": "Annuler",
+
+        # Mouse page — delete dialog
+        "mouse.delete_dialog.title": "Supprimer le profil\u00a0?",
+        "mouse.delete_dialog.confirm_prefix": "Supprimer le profil de ",
+        "mouse.delete_dialog.confirm_suffix": "\u00a0?",
+        "mouse.delete_dialog.desc": "Les affectations de boutons de ce profil seront supprimées. Le profil par défaut sera conservé.",
+
+        # Scroll / Settings page
+        "scroll.title": "Réglages généraux",
+        "scroll.subtitle": "Personnalisez Mouser, le pointeur, les captures d’écran et le défilement.",
+        "scroll.pointer_speed": "Vitesse du pointeur (DPI)",
+        "scroll.pointer_speed_desc": "Plus la sensibilité du capteur est élevée, plus le pointeur se déplace vite.",
+        "scroll.pointer_speed_desc_range_prefix": "Réglez la sensibilité du capteur de ",
+        "scroll.pointer_speed_desc_range_to": " à ",
+        "scroll.pointer_speed_desc_range_suffix": " DPI.",
+        "scroll.presets": "Préréglages",
+        "scroll.wheel_mode": "Mode de la molette",
+        "scroll.wheel_mode_desc": "Choisissez entre le défilement cranté et la roue libre.",
+        "scroll.ratchet": "Cranté",
+        "scroll.freespin": "Roue libre",
+        "scroll.hscroll_speed": "Vitesse de la molette latérale",
+        "scroll.hscroll_speed_desc": "Réglez la distance de défilement par tour de molette ou la variation du volume si vous lui avez attribué cette action.",
+        "scroll.smart_shift": "SmartShift",
+        "scroll.smart_shift_desc": "Passez automatiquement du défilement cranté à la roue libre en faisant tourner la molette plus vite.",
+        "scroll.sensitivity_value": "SENSIBILITÉ",
+        "scroll.scroll_mode_section": "MODE DE DÉFILEMENT",
+        "scroll.scroll_force": "Résistance des crans",
+        "scroll.scroll_force_desc": "Réduisez la résistance pour un défilement plus doux ou augmentez-la pour des crans plus marqués.",
+        "scroll.scroll_force_value": "FORCE",
+        "scroll.appearance": "Apparence",
+        "scroll.appearance_desc": "Suivez le thème du système ou choisissez un thème clair ou sombre.",
+        "scroll.system": "Système",
+        "scroll.light": "Clair",
+        "scroll.dark": "Sombre",
+        "scroll.startup": "Démarrage",
+        "scroll.startup_desc": "Choisissez quand lancer Mouser et si la fenêtre des réglages doit s’ouvrir au démarrage.",
+        "scroll.start_at_login": "Lancer à l’ouverture de session",
+        "scroll.start_minimized": "Démarrer en mode réduit",
+        "scroll.hide_menu_bar_icon": "Masquer l’icône de la barre des menus",
+        "scroll.hide_menu_bar_icon_desc": "Mouser reste actif en arrière-plan. Pour revenir ici, ouvrez Mouser depuis Applications ou Spotlight.",
+        "scroll.screenshots": "Captures d’écran",
+        "scroll.screenshots_desc": "Choisissez où enregistrer les captures d’écran. Ce réglage ne concerne pas les copies dans le presse-papiers.",
+        "scroll.screenshots_save_to": "Enregistrer dans",
+        "scroll.screenshots_choose": "Choisir…",
+        "scroll.screenshots_default": "Par défaut",
+        "scroll.screenshots_system_default": "Emplacement par défaut du système",
+        "scroll.check_for_updates": "Rechercher les mises à jour",
+        "scroll.check_for_updates_desc": "Recevez une notification à chaque nouvelle version. Vous gardez la main sur le téléchargement et l’installation.",
+        "scroll.update_idle": "Mouser peut rechercher de nouvelles versions.",
+        "scroll.update_available": "Mouser %1 est disponible.",
+        "scroll.update_checking": "Recherche de mises à jour…",
+        "scroll.update_downloading": "Téléchargement de la mise à jour…",
+        "scroll.update_verifying": "Vérification de la mise à jour…",
+        "scroll.update_ready": "L’installation pourra commencer à la fermeture de Mouser.",
+        "scroll.update_installing": "Installation en cours…",
+        "scroll.update_installed": "Mise à jour installée.",
+        "scroll.update_installed_version": "Mise à jour vers la version %1 terminée.",
+        "scroll.update_cancelled": "Mise à jour annulée.",
+        "scroll.update_manual": "Une nouvelle version est disponible. Téléchargez-la sur la page des versions et installez-la manuellement.",
+        "scroll.update_manual_windows": "Une nouvelle version est disponible. Téléchargez-la sur la page des versions et installez-la manuellement sous Windows.",
+        "scroll.update_manual_macos": "Une nouvelle version est disponible. Téléchargez-la sur la page des versions et installez-la manuellement sous macOS.",
+        "scroll.update_manual_linux": "Une nouvelle version est disponible. Téléchargez-la sur la page des versions et installez-la manuellement sous Linux.",
+        "scroll.update_no_asset": "Aucune mise à jour disponible pour cet ordinateur.",
+        "scroll.update_error": "Impossible de préparer la mise à jour.",
+        "scroll.update_error_check_first": "Recherchez d’abord les mises à jour.",
+        "scroll.update_error_network_error": "Le service de mise à jour est inaccessible. Réessayez plus tard.",
+        "scroll.update_error_metadata_missing": "Les informations de mise à jour ne sont pas encore disponibles. Ouvrez la page des versions pour une installation manuelle.",
+        "scroll.update_error_metadata_invalid": "Impossible de lire les informations de mise à jour. Ouvrez la page des versions pour une installation manuelle.",
+        "scroll.update_error_permission_denied": "Mouser n’a pas les autorisations nécessaires pour préparer la mise à jour.",
+        "scroll.update_error_file_error": "Mouser n’a pas pu écrire les fichiers de mise à jour.",
+        "scroll.update_error_install_failed": "La mise à jour a échoué. Ouvrez la page des versions pour une installation manuelle.",
+        "scroll.update_error_sha256_mismatch": "La vérification du fichier téléchargé a échoué. Réessayez plus tard.",
+        "scroll.update_error_size_mismatch": "La vérification du fichier téléchargé a échoué. Réessayez plus tard.",
+        "scroll.update_error_expired_metadata": "Les informations de mise à jour ont expiré. Réessayez plus tard.",
+        "scroll.update_error_older_build": "Mouser a refusé une version antérieure.",
+        "scroll.update_check": "Rechercher",
+        "scroll.update_download": "Télécharger",
+        "scroll.update_verify": "Vérifier",
+        "scroll.update_install": "Installer",
+        "scroll.update_cancel": "Annuler",
+        "scroll.update_open_release": "Voir la version",
+        "scroll.scroll_speed": "Vitesse de défilement",
+        "scroll.scroll_speed_desc": "Réglez la distance parcourue à chaque cran de molette. La valeur par défaut du système est de 1,0×.",
+        "scroll.scroll_speed_presets": "Préréglages",
+        "scroll.smooth_scroll": "Défilement fluide",
+        "scroll.smooth_scroll_desc": "Ajoutez de l’inertie pour que le défilement s’arrête progressivement après chaque cran.",
+        "scroll.scroll_direction": "Sens du défilement",
+        "scroll.scroll_direction_desc": "Inversez le sens du défilement pour un défilement naturel.",
+        "scroll.invert_vertical": "Inverser le défilement vertical",
+        "scroll.invert_horizontal": "Inverser le défilement horizontal",
+        "scroll.shift_wheel_hscroll": "Maj + molette pour défiler horizontalement",
+        "scroll.ignore_trackpad": "Ignorer le trackpad",
+        "scroll.ignore_trackpad_desc": "Appliquer ces réglages à la souris uniquement, sans modifier le trackpad ni la Magic Mouse.",
+        "scroll.dpi_note": "Les réglages DPI nécessitent une connexion HID++ avec la souris. Leur application peut prendre quelques instants.",
+        "scroll.gnome_focus_watcher": "Suivi de l’application active sous GNOME",
+        "scroll.gnome_focus_watcher_desc": "Installez l’extension GNOME Shell fournie pour que Mouser détecte l’application active sous GNOME/Wayland et applique son profil.",
+        "scroll.gnome_focus_install": "Installer l’extension",
+        "scroll.gnome_focus_reinstall": "Réinstaller l’extension",
+        "scroll.gnome_focus_enable": "Activer l’extension",
+        "scroll.gnome_focus_not_installed": "Non installée",
+        "scroll.gnome_focus_not_installed_desc": "Mouser ne détecte pas encore l’application active sous GNOME/Wayland. Installez l’extension, puis fermez et rouvrez votre session.",
+        "scroll.gnome_focus_restart": "Installée – session à relancer",
+        "scroll.gnome_focus_restart_desc": "Fermez et rouvrez votre session, puis cliquez sur « Activer l’extension ».",
+        "scroll.gnome_focus_active": "Active",
+        "scroll.gnome_focus_active_desc": "L’extension permet à Mouser de détecter l’application active sous GNOME/Wayland.",
+        "scroll.language": "Langue",
+        "scroll.language_desc": "Choisissez la langue d’affichage de Mouser.",
+
+        # Key-capture dialog
+        "key_capture.title": "Raccourci personnalisé",
+        "key_capture.placeholder": "Ex. super+shift+f5",
+        "key_capture.placeholder_recording": "Appuyez sur les touches du raccourci…",
+        "key_capture.custom_label": "Libellé dans le menu radial (facultatif)",
+        "key_capture.custom_label_placeholder": "Ex. Capture ShareX",
+        "key_capture.record_hint": "Appuyez sur les touches souhaitées. Les touches de modification comme Win sont enregistrées ici sans être transmises au système.",
+        "key_capture.type_hint": "Séparez les touches par un signe +, par exemple super+shift+f5.",
+        "key_capture.mode_type": "Saisie manuelle",
+        "key_capture.mode_record": "Enregistrer",
+        "key_capture.valid_keys": "Touches acceptées\u00a0: ctrl/control, shift, alt/option/opt, super (ou cmd, command, meta, win, windows),\n0–9, a–z, f1–f24, space, tab, enter, esc, left, right, up, down, delete…",
+        "key_capture.hold_hint": "Le raccourci reste actif tant que vous maintenez le bouton enfoncé.",
+        "key_capture.reserved_warning": "Le système peut intercepter ce raccourci. Vous pouvez l’enregistrer, mais son fonctionnement dépend du système.",
+        "key_capture.error.unsupported_key": "Mouser ne prend pas en charge la touche %1. Choisissez-en une autre.",
+        "key_capture.error.unknown_key": "Touche inconnue\u00a0: %1.",
+        "key_capture.error.duplicate_key": "Supprimez la touche en double.",
+        "key_capture.error.multiple_main_keys": "Utilisez une seule touche principale, avec ou sans Ctrl, Maj, Alt ou Super.",
+        "key_capture.error.missing_main_key": "Ajoutez une touche, par exemple A, F5 ou Page Down.",
+        "key_capture.error.empty_segment": "Utilisez + uniquement entre deux touches. Pour la touche +, saisissez « plus ».",
+        "key_capture.error.unsupported": "Ce raccourci n’est pas pris en charge.",
+        "key_capture.cancel": "Annuler",
+        "key_capture.confirm": "Confirmer",
+
+        # System tray (used from Python)
+        "tray.open_settings": "Ouvrir les réglages",
+        "tray.disable_remapping": "Désactiver les affectations",
+        "tray.enable_remapping": "Activer les affectations",
+        "tray.enable_debug": "Activer le débogage",
+        "tray.disable_debug": "Désactiver le débogage",
+        "tray.check_for_updates": "Rechercher les mises à jour…",
+        "tray.open_latest_release": "Voir la dernière version",
+        "tray.update_available": "Mouser {version} est disponible. Ouvrez la page des versions pour la télécharger.",
+        "tray.quit": "Quitter Mouser",
+        "tray.tray_message": "Mouser reste actif en arrière-plan. Cliquez sur son icône pour ouvrir les réglages.",
+        "tray.battery_low": "Batterie de {device} à {level}\u00a0%. Rechargez-la ou remplacez-la bientôt.",
+
+        # Accessibility dialog (macOS)
+        "accessibility.title": "Autorisation d’accessibilité requise",
+        "accessibility.text": (
+            "Mouser a besoin de votre autorisation pour détecter les clics des boutons de la souris.\n"
+            "\n"
+            "macOS devrait avoir affiché une demande d’accès.\n"
+            "Accordez l’autorisation, puis relancez Mouser."
+        ),
+        "accessibility.info": "Réglages Système → Confidentialité et sécurité → Accessibilité ou, sous macOS 27, Ignorer les protections du système et des apps",
+
+        # Common dialog chrome
+        "dialog.close": "Fermer",
+
+        # About dialog
+        "about.title": "À propos de Mouser",
+        "about.subtitle": "Informations utiles pour l’assistance et le débogage.",
+        "about.version": "Version",
+        "about.build_mode": "Mode de compilation",
+        "about.commit": "Commit",
+        "about.launch_path": "Chemin de lancement",
+        "about.close": "Fermer",
+
+        # Language names
+        "lang.en": "English",
+        "lang.fr": "Français",
+        "lang.zh_CN": "简体中文",
+        "lang.zh_TW": "繁體中文",
     },
 
     # ── Simplified Chinese ────────────────────────────────────────
@@ -339,6 +710,7 @@ _TRANSLATIONS = {
 
         "haptic.title": "\u89e6\u89c9\u53cd\u9988",
         "haptic.subtitle": "\u914d\u7f6e MX Master 4 \u7684\u89e6\u89c9\u9a6c\u8fbe",
+        "haptic.enabled": "\u542f\u7528\u89e6\u89c9\u53cd\u9988",
         "haptic.level": "\u53cd\u9988\u5f3a\u5ea6",
         "haptic.level_desc": "\u9009\u62e9\u89e6\u89c9\u9a6c\u8fbe\u7684\u54cd\u5e94\u5f3a\u5ea6\u3002\u8f83\u9ad8\u7ea7\u522b\u4f1a\u6d88\u8017\u66f4\u591a\u7535\u91cf\u3002",
         "haptic.level_subtle": "\u5fae\u5f31",
@@ -367,6 +739,8 @@ _TRANSLATIONS = {
         "haptic.buttons_empty": "\u672a\u9009\u62e9\u4efb\u4f55\u6309\u952e\u3002\u8bf7\u4ece\u201c\u53ef\u9009\u201d\u4e2d\u6dfb\u52a0\u3002",
         "haptic.dedup_title": "\u9632\u6b62\u91cd\u590d\u89e6\u89c9",
         "haptic.dedup_desc": "\u5f53\u4e24\u4e2a\u89e6\u89c9\u4e8b\u4ef6\u77ed\u65f6\u95f4\u5185\u540c\u65f6\u89e6\u53d1\u65f6\uff0c\u4ec5\u64ad\u653e\u4e00\u6b21\u3002\u7981\u7528\u5219\u5141\u8bb8\u4e24\u6b21\u90fd\u89e6\u53d1\u3002",
+        "haptic.ring_hover_title": "\u52a8\u4f5c\u73af\u60ac\u505c\u53cd\u9988",
+        "haptic.ring_hover_desc": "\u6253\u5f00\u52a8\u4f5c\u73af\u540e\uff0c\u5149\u6807\u6bcf\u6b21\u79fb\u5230\u6247\u533a\u4e0a\u65f6\u89e6\u53d1\u632f\u52a8\u3002",
         "haptic.gesture_swipe_title": "\u624b\u52bf\u6ed1\u52a8\u53cd\u9988",
         "haptic.gesture_swipe_desc": "\u8bc6\u522b\u5230\u624b\u52bf\u6309\u952e\u7684\u6ed1\u52a8\u65b9\u5411\u65f6\u7acb\u5373\u64ad\u653e\u4e00\u6b21\u89e6\u89c9\u8109\u51b2\u3002",
         "haptic.experimental_note": "\u89e6\u89c9\u53cd\u9988\u652f\u6301\u4e3a\u5b9e\u9a8c\u6027\u529f\u80fd\u3002\u90e8\u5206\u8bbe\u7f6e\u53ef\u80fd\u5728\u534f\u8bae\u5b8c\u5168\u6587\u6863\u5316\u540e\u624d\u751f\u6548\u3002",
@@ -376,6 +750,10 @@ _TRANSLATIONS = {
         "ring.subtitle": "\u914d\u7f6e\u5f84\u5411\u83dc\u5355\u7684\u6309\u4f4f\u5ef6\u8fdf\u548c\u6247\u533a\u52a8\u4f5c",
         "ring.hold_delay": "\u6309\u4f4f\u5ef6\u8fdf",
         "ring.hold_delay_desc": "\u6309\u4f4f\u62c7\u6307\u6309\u94ae\u591a\u957f\u65f6\u95f4\u540e\u663e\u793a\u52a8\u4f5c\u73af",
+        "ring.scope_title": "\u6240\u6709\u5e94\u7528\u5171\u7528\u4e00\u4e2a\u52a8\u4f5c\u73af",
+        "ring.scope_app": "\u5e94\u7528",
+        "ring.scope_global_desc": "\u6240\u6709\u5e94\u7528\u5171\u7528\u4e00\u7ec4\u52a8\u4f5c\u73af\u52a8\u4f5c\u3002",
+        "ring.scope_perapp_desc": "\u6bcf\u4e2a\u5e94\u7528\u6709\u81ea\u5df1\u7684\u52a8\u4f5c\u73af\u3002\u8bf7\u5728\u4e0b\u65b9\u9009\u62e9\u8981\u7f16\u8f91\u7684\u5e94\u7528\u3002",
         "ring.slots_title": "\u73af\u5f62\u52a8\u4f5c",
         "ring.slots_desc": "\u9009\u62e9\u5f84\u5411\u83dc\u5355\u6bcf\u4e2a\u6247\u533a\u4e2d\u53ef\u7528\u7684\u52a8\u4f5c",
         "ring.slot_prefix": "\u4f4d\u7f6e ",
@@ -394,9 +772,11 @@ _TRANSLATIONS = {
 
         "nav.actions_ring": "\u52a8\u4f5c\u73af",
         "nav.about": "\u5173\u4e8e",
+        "nav.open": "\u6253\u5f00%1",
 
         "mouse.profiles": "\u914d\u7f6e\u6587\u4ef6",
         "mouse.all_applications": "\u6240\u6709\u5e94\u7528\u7a0b\u5e8f",
+        "mouse.default_profile": "\u9ed8\u8ba4\uff08\u6240\u6709\u5e94\u7528\uff09",
         "mouse.add_app_profile": "\u6dfb\u52a0\u5e94\u7528\u914d\u7f6e",
         "mouse.search_installed_apps": "\u641c\u7d22\u5df2\u5b89\u88c5\u7684\u5e94\u7528\u6216\u624b\u52a8\u6d4f\u89c8",
         "mouse.delete_profile": "\u5220\u9664\u914d\u7f6e",
@@ -424,6 +804,7 @@ _TRANSLATIONS = {
 
         "mouse.do_nothing": "\u65e0\u64cd\u4f5c",
         "mouse.horizontal_scroll": "\u6c34\u5e73\u6eda\u52a8",
+        "mouse.horizontal_summary": "\u5de6\uff1a%1 | \u53f3\uff1a%2",
         "mouse.tap": "\u70b9\u51fb\uff1a",
         "mouse.swipes_configured": "\u5df2\u914d\u7f6e\u6ed1\u52a8",
         "mouse.installed_app": "\u5df2\u5b89\u88c5\u7684\u5e94\u7528",
@@ -445,6 +826,18 @@ _TRANSLATIONS = {
         "mouse.swipe_down": "\u5411\u4e0b\u6ed1\u52a8",
         "mouse.threshold": "\u9608\u5024",
         "mouse.haptic_feedback": "\u9707\u52a8\u53cd\u9988",
+        "mouse.gesture": "\u624b\u52bf",
+        "mouse.gesture_swipe": "\u6309\u4f4f\u6ed1\u52a8",
+        "mouse.remove": "\u79fb\u9664",
+        "mouse.share_device_details": "\u5e2e\u52a9\u6211\u4eec\u652f\u6301\u60a8\u7684\u9f20\u6807",
+        "mouse.copy_device_info": "\u590d\u5236\u8bbe\u5907\u4fe1\u606f",
+        "mouse.device_info_copied": "\u8bbe\u5907\u4fe1\u606f\u5df2\u590d\u5236\u5230\u526a\u8d34\u677f\uff0c\u8bf7\u7c98\u8d34\u5230 GitHub \u8bae\u9898\u4e2d\u3002",
+        "mouse.no_device_connected": "\u672a\u8fde\u63a5\u8bbe\u5907",
+        "mouse.dpi_presets": "DPI \u9884\u8bbe",
+        "mouse.dpi_slot": "\u4f4d\u7f6e %1\uff1a%2 DPI",
+        "mouse.cycle_presets": "\u6309\u4e0b\u6309\u94ae\u4f9d\u6b21\u5207\u6362\uff1a",
+        "mouse.debug_source": "\u6765\u6e90\uff1a",
+        "mouse.device_info_clipboard": "\u8bbe\u5907\u4fe1\u606f\u5df2\u590d\u5236\u5230\u526a\u8d34\u677f",
 
         "mouse.debug_events": "\u8c03\u8bd5\u4e8b\u4ef6",
         "mouse.debug_events_desc": "\u6536\u96c6\u68c0\u6d4b\u5230\u7684\u6309\u952e\u3001\u624b\u52bf\u548c\u6620\u5c04\u52a8\u4f5c",
@@ -634,6 +1027,7 @@ _TRANSLATIONS = {
         "about.close": "\u5173\u95ed",
 
         "lang.en": "English",
+        "lang.fr": "Français",
         "lang.zh_CN": "\u7b80\u4f53\u4e2d\u6587",
         "lang.zh_TW": "\u7e41\u9ad4\u4e2d\u6587",
     },
@@ -646,6 +1040,7 @@ _TRANSLATIONS = {
 
         "haptic.title": "\u89f8\u89ba\u56de\u994b",
         "haptic.subtitle": "\u8a2d\u5b9a MX Master 4 \u7684\u89f8\u89ba\u99ac\u9054",
+        "haptic.enabled": "\u555f\u7528\u89f8\u89ba\u56de\u994b",
         "haptic.level": "\u56de\u994b\u5f37\u5ea6",
         "haptic.level_desc": "\u9078\u64c7\u89f8\u89ba\u99ac\u9054\u7684\u97ff\u61c9\u5f37\u5ea6\u3002\u8f03\u9ad8\u7d1a\u5225\u6703\u6d88\u8017\u66f4\u591a\u96fb\u91cf\u3002",
         "haptic.level_subtle": "\u5fae\u5f31",
@@ -674,6 +1069,8 @@ _TRANSLATIONS = {
         "haptic.buttons_empty": "\u672a\u9078\u64c7\u4efb\u4f55\u6309\u9375\u3002\u8acb\u5f9e\u300c\u53ef\u9078\u300d\u4e2d\u52a0\u5165\u3002",
         "haptic.dedup_title": "\u9632\u6b62\u91cd\u8907\u89f8\u89ba",
         "haptic.dedup_desc": "\u7576\u5169\u500b\u89f8\u89ba\u4e8b\u4ef6\u77ed\u6642\u9593\u5167\u540c\u6642\u89f8\u767c\u6642\uff0c\u50c5\u64ad\u653e\u4e00\u6b21\u3002\u505c\u7528\u5247\u5141\u8a31\u5169\u6b21\u90fd\u89f8\u767c\u3002",
+        "haptic.ring_hover_title": "\u52d5\u4f5c\u74b0\u61f8\u505c\u56de\u994b",
+        "haptic.ring_hover_desc": "\u958b\u555f\u52d5\u4f5c\u74b0\u5f8c\uff0c\u6e38\u6a19\u6bcf\u6b21\u79fb\u5230\u6247\u5340\u4e0a\u6642\u89f8\u767c\u9707\u52d5\u3002",
         "haptic.gesture_swipe_title": "\u624b\u52e2\u6ed1\u52d5\u56de\u994b",
         "haptic.gesture_swipe_desc": "\u8fa8\u8b58\u5230\u624b\u52e2\u6309\u9375\u7684\u6ed1\u52d5\u65b9\u5411\u6642\u7acb\u5373\u64ad\u653e\u4e00\u6b21\u89f8\u89ba\u8108\u885d\u3002",
         "haptic.experimental_note": "\u89f8\u89ba\u56de\u994b\u652f\u63f4\u70ba\u5be6\u9a57\u6027\u529f\u80fd\u3002\u90e8\u5206\u8a2d\u5b9a\u53ef\u80fd\u5728\u5354\u5b9a\u5b8c\u5168\u6587\u4ef6\u5316\u5f8c\u624d\u751f\u6548\u3002",
@@ -683,6 +1080,10 @@ _TRANSLATIONS = {
         "ring.subtitle": "\u8a2d\u5b9a\u5f91\u5411\u9078\u55ae\u7684\u6309\u4f4f\u5ef6\u9072\u548c\u6247\u5340\u52d5\u4f5c",
         "ring.hold_delay": "\u6309\u4f4f\u5ef6\u9072",
         "ring.hold_delay_desc": "\u6309\u4f4f\u62c7\u6307\u6309\u9375\u591a\u9577\u6642\u9593\u5f8c\u986f\u793a\u52d5\u4f5c\u74b0",
+        "ring.scope_title": "\u6240\u6709\u61c9\u7528\u7a0b\u5f0f\u5171\u7528\u4e00\u500b\u52d5\u4f5c\u74b0",
+        "ring.scope_app": "\u61c9\u7528\u7a0b\u5f0f",
+        "ring.scope_global_desc": "\u6240\u6709\u61c9\u7528\u7a0b\u5f0f\u5171\u7528\u4e00\u7d44\u52d5\u4f5c\u74b0\u52d5\u4f5c\u3002",
+        "ring.scope_perapp_desc": "\u6bcf\u500b\u61c9\u7528\u7a0b\u5f0f\u90fd\u6709\u81ea\u5df1\u7684\u52d5\u4f5c\u74b0\u3002\u8acb\u5728\u4e0b\u65b9\u9078\u64c7\u8981\u7de8\u8f2f\u7684\u61c9\u7528\u7a0b\u5f0f\u3002",
         "ring.slots_title": "\u74b0\u5f62\u52d5\u4f5c",
         "ring.slots_desc": "\u9078\u64c7\u5f91\u5411\u9078\u55ae\u6bcf\u500b\u6247\u5340\u4e2d\u53ef\u7528\u7684\u52d5\u4f5c",
         "ring.slot_prefix": "\u4f4d\u7f6e ",
@@ -701,9 +1102,11 @@ _TRANSLATIONS = {
 
         "nav.actions_ring": "\u52d5\u4f5c\u74b0",
         "nav.about": "\u95dc\u65bc",
+        "nav.open": "\u958b\u555f%1",
 
         "mouse.profiles": "\u8a2d\u5b9a\u6a94",
         "mouse.all_applications": "\u6240\u6709\u61c9\u7528\u7a0b\u5f0f",
+        "mouse.default_profile": "\u9810\u8a2d\uff08\u6240\u6709\u61c9\u7528\u7a0b\u5f0f\uff09",
         "mouse.add_app_profile": "\u65b0\u589e\u61c9\u7528\u7a0b\u5f0f\u8a2d\u5b9a\u6a94",
         "mouse.search_installed_apps": "\u641c\u5c0b\u5df2\u5b89\u88dd\u7684\u61c9\u7528\u7a0b\u5f0f\u6216\u624b\u52d5\u700f\u89bd",
         "mouse.delete_profile": "\u522a\u9664\u8a2d\u5b9a\u6a94",
@@ -731,6 +1134,7 @@ _TRANSLATIONS = {
 
         "mouse.do_nothing": "\u7121\u52d5\u4f5c",
         "mouse.horizontal_scroll": "\u6c34\u5e73\u6372\u52d5",
+        "mouse.horizontal_summary": "\u5de6\uff1a%1 | \u53f3\uff1a%2",
         "mouse.tap": "\u9ede\u64ca\uff1a",
         "mouse.swipes_configured": "\u5df2\u8a2d\u5b9a\u6ed1\u52d5",
         "mouse.installed_app": "\u5df2\u5b89\u88dd\u7684\u61c9\u7528\u7a0b\u5f0f",
@@ -752,6 +1156,18 @@ _TRANSLATIONS = {
         "mouse.swipe_down": "\u5411\u4e0b\u6ed1\u52d5",
         "mouse.threshold": "\u95be\u5024",
         "mouse.haptic_feedback": "\u9707\u52d5\u56de\u9994",
+        "mouse.gesture": "\u624b\u52e2",
+        "mouse.gesture_swipe": "\u6309\u4f4f\u6ed1\u52d5",
+        "mouse.remove": "\u79fb\u9664",
+        "mouse.share_device_details": "\u5354\u52a9\u6211\u5011\u652f\u63f4\u60a8\u7684\u6ed1\u9f20",
+        "mouse.copy_device_info": "\u8907\u88fd\u88dd\u7f6e\u8cc7\u8a0a",
+        "mouse.device_info_copied": "\u88dd\u7f6e\u8cc7\u8a0a\u5df2\u8907\u88fd\u5230\u526a\u8cbc\u7c3f\uff0c\u8acb\u8cbc\u5230 GitHub \u8b70\u984c\u4e2d\u3002",
+        "mouse.no_device_connected": "\u672a\u9023\u63a5\u88dd\u7f6e",
+        "mouse.dpi_presets": "DPI \u9810\u8a2d",
+        "mouse.dpi_slot": "\u4f4d\u7f6e %1\uff1a%2 DPI",
+        "mouse.cycle_presets": "\u6309\u4e0b\u6309\u9215\u4f9d\u5e8f\u5207\u63db\uff1a",
+        "mouse.debug_source": "\u4f86\u6e90\uff1a",
+        "mouse.device_info_clipboard": "\u88dd\u7f6e\u8cc7\u8a0a\u5df2\u8907\u88fd\u5230\u526a\u8cbc\u7c3f",
 
         "mouse.debug_events": "\u9664\u932f\u4e8b\u4ef6",
         "mouse.debug_events_desc": "\u6536\u96c6\u5075\u6e2c\u5230\u7684\u6309\u9375\u3001\u624b\u52e2\u548c\u5c0d\u6620\u52d5\u4f5c",
@@ -941,6 +1357,7 @@ _TRANSLATIONS = {
         "about.close": "\u95dc\u9589",
 
         "lang.en": "English",
+        "lang.fr": "Français",
         "lang.zh_CN": "\u7b80\u4f53\u4e2d\u6587",
         "lang.zh_TW": "\u7e41\u9ad4\u4e2d\u6587",
     },
@@ -948,6 +1365,7 @@ _TRANSLATIONS = {
 
 AVAILABLE_LANGUAGES = [
     {"code": "en",    "name": "English"},
+    {"code": "fr",    "name": "Français"},
     {"code": "zh_CN", "name": "\u7b80\u4f53\u4e2d\u6587"},
     {"code": "zh_TW", "name": "\u7e41\u9ad4\u4e2d\u6587"},
 ]
@@ -955,6 +1373,52 @@ AVAILABLE_LANGUAGES = [
 # ── Button name translations ──────────────────────────────────────────────────
 # Key = English name from config.py BUTTON_NAMES / PROFILE_BUTTON_NAMES
 _BUTTON_TR: dict[str, dict[str, str]] = {
+    "fr": {
+        "Middle button": "Bouton central",
+        "Gesture button": "Bouton de gestes",
+        "Back button": "Précédent",
+        "Forward button": "Suivant",
+        "Thumb button": "Bouton du pouce",
+        "Horizontal scroll": "Molette latérale",
+        "Horizontal scroll right": "Défilement à droite",
+        "Scroll left": "Défiler à gauche",
+        "Scroll right": "Défiler à droite",
+        "Horizontal Scroll": "Molette latérale",
+        "Mode shift button": "Mode molette",
+        "Gesture swipe left": "Geste vers la gauche",
+        "Gesture swipe right": "Geste vers la droite",
+        "Gesture swipe up": "Geste vers le haut",
+        "Gesture swipe down": "Geste vers le bas",
+        "Actions Ring swipe left": "Menu radial vers la gauche",
+        "Actions Ring swipe right": "Menu radial vers la droite",
+        "Actions Ring swipe up": "Menu radial vers le haut",
+        "Actions Ring swipe down": "Menu radial vers le bas",
+        "Actions Ring": "Menu radial",
+        "DPI switch": "Réglage DPI",
+        "DPI switch button": "Bouton DPI",
+        "Gesture tap": "Clic du bouton de gestes",
+        "Actions Ring tap": "Clic du menu radial",
+        "Mode shift tap": "Mode de la molette (clic)",
+        "Mode shift swipe left": "Mode de la molette vers la gauche",
+        "Mode shift swipe right": "Mode de la molette vers la droite",
+        "Mode shift swipe up": "Mode de la molette vers le haut",
+        "Mode shift swipe down": "Mode de la molette vers le bas",
+        "Back tap": "Précédent (clic)",
+        "Back swipe left": "Précédent vers la gauche",
+        "Back swipe right": "Précédent vers la droite",
+        "Back swipe up": "Précédent vers le haut",
+        "Back swipe down": "Précédent vers le bas",
+        "Forward tap": "Suivant (clic)",
+        "Forward swipe left": "Suivant vers la gauche",
+        "Forward swipe right": "Suivant vers la droite",
+        "Forward swipe up": "Suivant vers le haut",
+        "Forward swipe down": "Suivant vers le bas",
+        "Middle tap": "Bouton central (clic)",
+        "Middle swipe left": "Bouton central vers la gauche",
+        "Middle swipe right": "Bouton central vers la droite",
+        "Middle swipe up": "Bouton central vers le haut",
+        "Middle swipe down": "Bouton central vers le bas",
+    },
     "zh_CN": {
         "Middle button":          "\u4e2d\u952e",
         "Gesture button":         "\u624b\u52bf\u952e",
@@ -1003,6 +1467,17 @@ _BUTTON_TR: dict[str, dict[str, str]] = {
 
 # ── Action category translations ──────────────────────────────────────────────
 _CATEGORY_TR: dict[str, dict[str, str]] = {
+    "fr": {
+        "Other": "Autres",
+        "Browser": "Navigateur",
+        "Editing": "Édition",
+        "Media": "Multimédia",
+        "Navigation": "Navigation",
+        "Scroll": "Défilement",
+        "Screenshot": "Capture d’écran",
+        "Custom": "Personnalisé",
+        "Mouse": "Souris",
+    },
     "zh_CN": {
         "Other":      "\u5176\u4ed6",
         "Browser":    "\u6d4f\u89c8\u5668",
@@ -1029,6 +1504,79 @@ _CATEGORY_TR: dict[str, dict[str, str]] = {
 # Key = exact English label returned by key_simulator.py / backend.
 # Key combos in parentheses are preserved verbatim in the translated string.
 _ACTION_TR: dict[str, dict[str, str]] = {
+    "fr": {
+        "Do Nothing (Pass-through)": "Action par défaut",
+        "Alt + Tab (Switch Windows)": "Alt + Tab (fenêtre suivante)",
+        "Alt + Shift + Tab (Switch Windows Reverse)": "Alt + Shift + Tab (fenêtre précédente)",
+        "Show Desktop (Win+D)": "Afficher le bureau (Win+D)",
+        "Task View (Win+Tab)": "Vue des tâches (Win+Tab)",
+        "Previous Desktop": "Bureau précédent",
+        "Next Desktop": "Bureau suivant",
+        "Cycle Desktops": "Parcourir les bureaux",
+        "Page Up": "Page précédente",
+        "Page Down": "Page suivante",
+        "Home": "Début",
+        "End": "Fin",
+        "Zoom In": "Zoom avant",
+        "Zoom Out": "Zoom arrière",
+        "Cmd + Tab (Switch Windows)": "Cmd + Tab (app suivante)",
+        "Cmd + Shift + Tab (Switch Windows Reverse)": "Cmd + Shift + Tab (app précédente)",
+        "Mission Control (Ctrl+Up)": "Mission Control (Ctrl+Up)",
+        "Mission Control": "Mission Control",
+        "App Expose": "App Exposé",
+        "Show Desktop": "Afficher le bureau",
+        "Launchpad": "Launchpad",
+        "Show Desktop (Super+D)": "Afficher le bureau (Super+D)",
+        "Activities (Super)": "Activités (Super)",
+        "Browser Back": "Page précédente du navigateur",
+        "Browser Forward": "Page suivante du navigateur",
+        "Browser Back (Cmd+[)": "Page précédente (Cmd+[)",
+        "Browser Forward (Cmd+])": "Page suivante (Cmd+])",
+        "Close Tab (Ctrl+W)": "Fermer l’onglet (Ctrl+W)",
+        "Close Tab (Cmd+W)": "Fermer l’onglet (Cmd+W)",
+        "New Tab (Ctrl+T)": "Nouvel onglet (Ctrl+T)",
+        "New Tab (Cmd+T)": "Nouvel onglet (Cmd+T)",
+        "Next Tab (Ctrl+Tab)": "Onglet suivant (Ctrl+Tab)",
+        "Next Tab (Cmd+Shift+])": "Onglet suivant (Cmd+Shift+])",
+        "Previous Tab (Ctrl+Shift+Tab)": "Onglet précédent (Ctrl+Shift+Tab)",
+        "Previous Tab (Cmd+Shift+[)": "Onglet précédent (Cmd+Shift+[)",
+        "Copy (Ctrl+C)": "Copier (Ctrl+C)",
+        "Copy (Cmd+C)": "Copier (Cmd+C)",
+        "Paste (Ctrl+V)": "Coller (Ctrl+V)",
+        "Paste (Cmd+V)": "Coller (Cmd+V)",
+        "Cut (Ctrl+X)": "Couper (Ctrl+X)",
+        "Cut (Cmd+X)": "Couper (Cmd+X)",
+        "Undo (Ctrl+Z)": "Annuler (Ctrl+Z)",
+        "Undo (Cmd+Z)": "Annuler (Cmd+Z)",
+        "Select All (Ctrl+A)": "Tout sélectionner (Ctrl+A)",
+        "Select All (Cmd+A)": "Tout sélectionner (Cmd+A)",
+        "Save (Ctrl+S)": "Enregistrer (Ctrl+S)",
+        "Save (Cmd+S)": "Enregistrer (Cmd+S)",
+        "Find (Ctrl+F)": "Rechercher (Ctrl+F)",
+        "Find (Cmd+F)": "Rechercher (Cmd+F)",
+        "Volume Up": "Augmenter le volume",
+        "Volume Down": "Baisser le volume",
+        "Volume Mute": "Couper ou rétablir le son",
+        "Play / Pause": "Lecture / Pause",
+        "Next Track": "Piste suivante",
+        "Previous Track": "Piste précédente",
+        "Toggle SmartShift": "Activer ou désactiver SmartShift",
+        "Switch Scroll Mode (Ratchet / Free Spin)": "Crans / roue libre",
+        "Screenshot Region → Clipboard": "Capturer une zone → Presse-papiers",
+        "Screenshot Region → File": "Capturer une zone → Fichier",
+        "Screenshot Full Screen → Clipboard": "Capturer l’écran → Presse-papiers",
+        "Screenshot Full Screen → File": "Capturer l’écran → Fichier",
+        "Custom Shortcut…": "Raccourci personnalisé…",
+        "Cycle DPI Presets": "Parcourir les préréglages DPI",
+        "Gesture Swipe": "Geste avec appui",
+        "Left Click": "Clic gauche",
+        "Right Click": "Clic droit",
+        "Middle Click": "Clic central",
+        "Back (Mouse Button 4)": "Retour (n° 4)",
+        "Forward (Mouse Button 5)": "Avance (n° 5)",
+        "Actions Ring": "Menu radial",
+        "Do Nothing": "Ne rien faire",
+    },
     "zh_CN": {
         # ── Other ─────────────────────────────────────────────────────
         "Do Nothing (Pass-through)":                "\u65e0\u64cd\u4f5c\uff08\u76f4\u901a\uff09",
@@ -1198,6 +1746,127 @@ _ACTION_TR: dict[str, dict[str, str]] = {
 }
 
 
+# Compact labels for the pie menu, keyed by the built-in action's short name.
+# Never translate user-supplied shortcut labels.
+_RING_TR = {
+    "fr": {
+        "Mission Control": "Mission Control",
+        "App Expose": "App Exposé",
+        "Show Desktop": "Afficher le bureau",
+        "Launchpad": "Launchpad",
+        "Task View": "Vue des tâches",
+        "Screenshot": "Capture de zone",
+        "Play / Pause": "Lecture / Pause",
+        "Next Track": "Piste suivante",
+        "Prev Track": "Piste précédente",
+        "Volume Up": "Volume +",
+        "Volume Down": "Volume −",
+        "Mute": "Mode muet",
+        "Back": "Précédent",
+        "Forward": "Suivant",
+        "Copy": "Copier",
+        "Paste": "Coller",
+        "Cut": "Couper",
+        "Undo": "Annuler",
+        "Select All": "Tout sélectionner",
+        "Save": "Enregistrer",
+        "Find": "Rechercher",
+        "Next Tab": "Onglet suivant",
+        "Prev Tab": "Onglet précédent",
+        "Close Tab": "Fermer l’onglet",
+        "New Tab": "Nouvel onglet",
+        "Desk Left": "Bureau à gauche",
+        "Desk Right": "Bureau à droite",
+        "Switch App": "App suivante",
+        "Switch Back": "App précédente",
+        "Page Up": "Page précédente",
+        "Page Down": "Page suivante",
+        "Home": "Début",
+        "End": "Fin",
+        "Cycle DPI": "Changer de DPI",
+        "SmartShift": "SmartShift",
+        "Scroll Mode": "Mode de défilement",
+        "Actions Ring": "Menu radial",
+        "Left Click": "Clic gauche",
+        "Right Click": "Clic droit",
+        "Middle Click": "Clic central",
+        "None": "Aucune action",
+        "Desktops": "Bureaux",
+        "Zoom In": "Zoom avant",
+        "Zoom Out": "Zoom arrière",
+        "Screenshot to File": "Enregistrer la zone",
+        "Full Screenshot": "Copier l’écran",
+        "Full Screenshot to File": "Enregistrer l’écran",
+    },
+}
+
+
+# The backend and screenshot controllers emit English messages. Translate
+# them only for display so log output and signal payloads stay unchanged.
+_STATUS_TR = {
+    "fr": {
+        "Saved": "Enregistré",
+        "Profile already exists": "Ce profil existe déjà.",
+        "Profile created": "Profil créé",
+        "Profile deleted": "Profil supprimé",
+        "Connect a device first": "Connectez d’abord un appareil.",
+        "Unknown layout option": "Disposition inconnue",
+        "Experimental layout applied": "Disposition expérimentale appliquée",
+        "Layout reset to auto-detect": "Détection automatique réactivée",
+        "Update check already running": "Recherche déjà en cours",
+        "Checking for updates...": "Recherche de mises à jour…",
+        "Mouser is up to date": "Mouser est à jour.",
+        "Could not check for updates": "Impossible de rechercher des mises à jour.",
+        "Update installed": "Mise à jour installée.",
+        "Update is already in progress": "Mise à jour déjà en cours",
+        "Open the release page to install manually": "Ouvrez la page des versions pour une installation manuelle.",
+        "Update is not ready to install": "La mise à jour n’est pas prête à être installée.",
+        "Start at login enabled": "Lancement à l’ouverture de session activé",
+        "Start at login disabled": "Lancement à l’ouverture de session désactivé",
+        "Start at login is not available on this platform": "Le lancement à l’ouverture de session est indisponible sur ce système.",
+        "Start at login could not be enabled. Please try again.": "Impossible d’activer le lancement à l’ouverture de session. Réessayez.",
+        "Start-at-login state is inconsistent; please restart Mouser to recover.": "Relancez Mouser pour rétablir le réglage de démarrage.",
+        "Choose a valid screenshot folder": "Choisissez un dossier valide pour les captures.",
+        "Screenshot backend unavailable": "La capture d’écran est indisponible.",
+        "Finish the current screenshot first": "Terminez d’abord la capture en cours.",
+        "Finish the current screenshot selection first": "Terminez d’abord la sélection en cours.",
+        "Screenshot cancelled": "Capture annulée",
+        "Screenshot copied to clipboard": "Capture copiée dans le presse-papiers",
+        "Screenshot failed: macOS screenshot shortcut unavailable": "Le raccourci de capture de macOS est indisponible.",
+        "Could not save to selected folder; used macOS screenshot shortcut instead.":
+            "Impossible d’enregistrer dans ce dossier. Mouser a utilisé le raccourci de capture de macOS.",
+        "Custom screenshot folder requires macOS Screen Recording permission; used macOS default screenshot shortcut instead.":
+            "Le dossier choisi nécessite l’autorisation d’enregistrer l’écran. Mouser a utilisé le raccourci de macOS.",
+        "Mouse reconnected, but saved device settings could not be restored yet.":
+            "Souris reconnectée. Les réglages enregistrés n’ont pas encore pu être rétablis.",
+        "Using startup fallback to replay saved device settings": "Restauration des réglages de la souris au démarrage…",
+        "Firmware wheel invert FAILED on a capable device -- falling back to OS-level inversion.":
+            "La souris n’a pas pu inverser le défilement. Le système s’en charge.",
+        "Mouser Focus Watcher extension installed. Log out and back in, then enable it.":
+            "Extension installée. Fermez et rouvrez votre session, puis activez l’extension.",
+        "Could not install the GNOME extension.": "Impossible d’installer l’extension GNOME.",
+        "Mouser Focus Watcher extension enabled.": "Extension Mouser Focus Watcher activée.",
+        "Could not enable the GNOME extension. Restart GNOME Shell and try again.":
+            "Impossible d’activer l’extension GNOME. Relancez GNOME Shell et réessayez.",
+    },
+}
+
+_STATUS_PREFIX_TR = {
+    "fr": {
+        "Profile: ": "Profil actif\u00a0: ",
+        "Screenshot saved to ": "Capture enregistrée dans ",
+        "Screenshot failed: ": "Échec de la capture\u00a0: ",
+        "Failed to update login item: ": "Impossible de modifier le lancement automatique\u00a0: ",
+        "Failed to save login item setting: ": "Impossible d’enregistrer le réglage de démarrage\u00a0: ",
+        "Updated to ": "Mise à jour vers la version ",
+    },
+}
+
+
+def translate_ring_label(language: str, label: str) -> str:
+    return _RING_TR.get(language, {}).get(label, label)
+
+
 class LocaleManager(QObject):
     """Manages the active UI language and exposes translations to QML."""
 
@@ -1234,6 +1903,29 @@ class LocaleManager(QObject):
     @Slot(str, result=str)
     def tr(self, key: str) -> str:  # pyright: ignore[reportIncompatibleMethodOverride]
         return self._strings.get(key, key)
+
+    @Slot(str, str, result=str)
+    def trProfile(self, name: str, label: str) -> str:
+        """Localize the built-in profile without changing user-defined names."""
+        if name == "default" and label == _TRANSLATIONS["en"]["mouse.default_profile"]:
+            return self.tr("mouse.default_profile")
+        return label
+
+    @Slot(str, result=str)
+    def trStatus(self, message: str) -> str:
+        """Preserve arbitrary profile names, file paths and OS error details."""
+        messages = _STATUS_TR.get(self._language)
+        if not messages:
+            return message
+        if message in messages:
+            return messages[message]
+        if message.startswith("Mouser ") and message.endswith(" is available"):
+            version = message.removeprefix("Mouser ").removesuffix(" is available")
+            return self.tr("scroll.update_available").replace("%1", version)
+        for prefix, translated in _STATUS_PREFIX_TR.get(self._language, {}).items():
+            if message.startswith(prefix):
+                return translated + message[len(prefix):]
+        return message
 
     # ── button / action / category translation slots for QML ─────
     @Slot(str, result=str)

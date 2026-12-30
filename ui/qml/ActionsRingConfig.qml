@@ -291,6 +291,7 @@ Item {
                         visible: !backend.actionsRingUseGlobal
 
                         Text {
+                            id: ringProfileLabel
                             text: s["ring.scope_app"] || "App"
                             font { family: uiState.fontFamily; pixelSize: 12; bold: true }
                             color: actionsRingConfig.theme.textPrimary
@@ -299,9 +300,10 @@ Item {
 
                         ComboBox {
                             id: ringProfileCombo
-                            width: parent.width - 60
-                            model: backend.profiles
-                            textRole: "label"
+                            width: parent.width - ringProfileLabel.width - parent.spacing
+                            model: backend.profiles.map(function(profile) {
+                                return (lm.strings, lm.trProfile(profile.name, profile.label))
+                            })
                             Material.accent: actionsRingConfig.theme.accent
                             font { family: uiState.fontFamily; pixelSize: 11 }
                             currentIndex: {
