@@ -11,6 +11,7 @@ from core.mouse_hook import MouseHook, MouseEvent
 from core.key_simulator import (
     ACTIONS, execute_action, is_mouse_button_action,
     inject_mouse_down, inject_mouse_up, is_modifier_hold, hold_modifiers,
+    is_scroll_action,
 )
 from core.config import (
     load_config, get_active_mappings, get_profile_for_app_identity,
@@ -1091,7 +1092,11 @@ class Engine:
             threshold = self._hscroll_threshold()
             now = getattr(event, "timestamp", None) or time.time()
 
-            cooldown = HSCROLL_VOLUME_COOLDOWN_S if action_id in _VOLUME_ACTIONS else HSCROLL_ACTION_COOLDOWN_S
+            cooldown = (
+                HSCROLL_VOLUME_COOLDOWN_S
+                if action_id in _VOLUME_ACTIONS or is_scroll_action(action_id)
+                else HSCROLL_ACTION_COOLDOWN_S
+            )
             if now - state["last_fire_at"] < cooldown:
                 state["accum"] = 0.0
                 return

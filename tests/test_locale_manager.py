@@ -1,6 +1,6 @@
 import unittest
 
-from ui.locale_manager import _TRANSLATIONS
+from ui.locale_manager import LocaleManager, _TRANSLATIONS
 
 
 class LocaleManagerTranslationTests(unittest.TestCase):
@@ -134,6 +134,31 @@ class AccessibilityLocaleTests(unittest.TestCase):
                     "SmartShift",
                     f"{locale}.scroll.smart_shift still ships English",
                 )
+
+
+class ScrollActionLocaleTests(unittest.TestCase):
+    EXPECTED = {
+        "zh_CN": {
+            "Scroll Up": "\u5411\u4e0a\u6eda\u52a8",
+            "Scroll Down": "\u5411\u4e0b\u6eda\u52a8",
+            "Scroll Left": "\u5411\u5de6\u6eda\u52a8",
+            "Scroll Right": "\u5411\u53f3\u6eda\u52a8",
+        },
+        "zh_TW": {
+            "Scroll Up": "\u5411\u4e0a\u6372\u52d5",
+            "Scroll Down": "\u5411\u4e0b\u6372\u52d5",
+            "Scroll Left": "\u5411\u5de6\u6372\u52d5",
+            "Scroll Right": "\u5411\u53f3\u6372\u52d5",
+        },
+    }
+
+    def test_tr_action_translates_scroll_actions_in_chinese_locales(self):
+        for locale, labels in self.EXPECTED.items():
+            lm = LocaleManager(locale)
+            for english_label, translated in labels.items():
+                with self.subTest(locale=locale, label=english_label):
+                    self.assertEqual(lm.trAction(english_label), translated)
+                    self.assertNotEqual(lm.trAction(english_label), english_label)
 
 
 if __name__ == "__main__":

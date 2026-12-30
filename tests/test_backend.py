@@ -1922,5 +1922,78 @@ class BackendGenericFallbackLabelTests(unittest.TestCase):
         self.assertEqual(_TRANSLATIONS["zh_TW"]["mouse.connect_mouse"], "連接您的滑鼠")
 
 
+@unittest.skipIf(Backend is None, "PySide6 not installed in test environment")
+class BackendScrollActionTests(unittest.TestCase):
+    SCROLL_ACTIONS = ("scroll_up", "scroll_down", "scroll_left", "scroll_right")
+
+    def _make_tecknet_backend(self, engine=None):
+        from core.device_profiles import TECKNET_MS029_PROFILE, profile_to_device_info
+
+        device = profile_to_device_info(
+            TECKNET_MS029_PROFILE,
+            vendor_id=0x25A7,
+            product_id=0xFAA0,
+            product_name="TK-MS029 BT1",
+            transport="Bluetooth",
+        )
+        engine = engine or _FakeEngine(device_connected=True, connected_device=device)
+        engine.reload_mappings = unittest.mock.Mock()
+        _ensure_qapp()
+        with (
+            patch("ui.backend.load_config", return_value=copy.deepcopy(DEFAULT_CONFIG)),
+            patch("ui.backend.save_config"),
+            patch("core.config.save_config"),
+            patch("ui.backend.supports_login_startup", return_value=False),
+        ):
+            backend = Backend(engine=engine)
+        return engine, backend
+
+    def test_tecknet_exposes_scroll_actions_and_hides_none_of_them(self):
+        _, backend = self._make_tecknet_backend()
+
+        from core.device_profiles import TECKNET_MS029_PROFILE
+
+        supported = set(backend._effective_supported_buttons or ())
+        self.assertTrue(set(TECKNET_MS029_PROFILE.buttons).issubset(supported))
+        self.assertIn("hscroll_left", supported)
+        self.assertIn("xbutton1", supported)
+
+        hidden = backend._hidden_actions()
+        all_action_ids = {entry["id"] for entry in backend.allActions}
+        category_action_ids = {
+            action["id"]
+            for group in backend.actionCategories
+            for action in group["actions"]
+        }
+        scroll_group = next(
+            (g for g in backend.actionCategories if g["category"] == "Scroll"),
+            None,
+        )
+        self.assertIsNotNone(scroll_group)
+        scroll_group_ids = {action["id"] for action in scroll_group["actions"]}
+
+        for aid in self.SCROLL_ACTIONS:
+            with self.subTest(action_id=aid):
+                self.assertNotIn(aid, hidden)
+                self.assertIn(aid, all_action_ids)
+                self.assertIn(aid, category_action_ids)
+                self.assertIn(aid, scroll_group_ids)
+
+    def test_set_profile_mapping_maps_hscroll_and_side_button_to_scroll(self):
+        engine, backend = self._make_tecknet_backend()
+
+        with (
+            patch("core.config.save_config"),
+            patch("ui.backend.save_config"),
+        ):
+            backend.setProfileMapping("default", "hscroll_left", "scroll_down")
+            backend.setProfileMapping("default", "xbutton1", "scroll_up")
+
+        mappings = backend._cfg["profiles"]["default"]["mappings"]
+        self.assertEqual(mappings["hscroll_left"], "scroll_down")
+        self.assertEqual(mappings["xbutton1"], "scroll_up")
+        self.assertEqual(engine.reload_mappings.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

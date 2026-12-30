@@ -1022,6 +1022,10 @@ _ACTION_TR: dict[str, dict[str, str]] = {
         # ── Scroll ────────────────────────────────────────────────────
         "Toggle SmartShift":                        "\u5207\u6362 SmartShift \u5f00\u5173",
         "Switch Scroll Mode (Ratchet / Free Spin)": "\u5207\u6362\u6eda\u8f6e\u6a21\u5f0f\uff08\u68d8\u8f6e / \u98de\u8f6e\uff09",
+        "Scroll Up":                                "\u5411\u4e0a\u6eda\u52a8",
+        "Scroll Down":                              "\u5411\u4e0b\u6eda\u52a8",
+        "Scroll Left":                              "\u5411\u5de6\u6eda\u52a8",
+        "Scroll Right":                             "\u5411\u53f3\u6eda\u52a8",
 
         # ── Screenshot ────────────────────────────────────────────────
         "Screenshot Region \u2192 Clipboard":       "\u533a\u57df\u622a\u56fe \u2192 \u526a\u8d34\u677f",
@@ -1105,6 +1109,10 @@ _ACTION_TR: dict[str, dict[str, str]] = {
         # ── Scroll ────────────────────────────────────────────────────
         "Toggle SmartShift":                        "\u5207\u63db SmartShift \u958b\u95dc",
         "Switch Scroll Mode (Ratchet / Free Spin)": "\u5207\u63db\u6eda\u8f2a\u6a21\u5f0f\uff08\u68d8\u8f2a / \u98db\u8f2a\uff09",
+        "Scroll Up":                                "\u5411\u4e0a\u6372\u52d5",
+        "Scroll Down":                              "\u5411\u4e0b\u6372\u52d5",
+        "Scroll Left":                              "\u5411\u5de6\u6372\u52d5",
+        "Scroll Right":                             "\u5411\u53f3\u6372\u52d5",
 
         # ── Screenshot ────────────────────────────────────────────────
         "Screenshot Region \u2192 Clipboard":       "\u5340\u57df\u622a\u5716 \u2192 \u526a\u8cbc\u7c3f",

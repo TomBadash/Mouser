@@ -159,6 +159,53 @@ class EngineHorizontalScrollTests(unittest.TestCase):
 
         self.assertEqual(execute_action_mock.call_count, 2)
 
+    def test_hscroll_scroll_actions_use_fast_cooldown(self):
+        from core.engine import HSCROLL_ACTION_COOLDOWN_S, HSCROLL_VOLUME_COOLDOWN_S
+
+        self.assertLess(HSCROLL_VOLUME_COOLDOWN_S, 0.07)
+        self.assertGreater(HSCROLL_ACTION_COOLDOWN_S, 0.3)
+
+        cases = (
+            ("scroll_up", MouseEvent.HSCROLL_LEFT),
+            ("scroll_down", MouseEvent.HSCROLL_LEFT),
+            ("scroll_left", MouseEvent.HSCROLL_RIGHT),
+            ("scroll_right", MouseEvent.HSCROLL_RIGHT),
+        )
+        for action_id, event_type in cases:
+            with self.subTest(action_id=action_id):
+                engine = self._make_engine()
+                handler = engine._make_hscroll_handler(action_id)
+
+                with patch("core.engine.execute_action") as execute_action_mock:
+                    for ts in (1.00, 1.03, 1.07):
+                        handler(SimpleNamespace(
+                            event_type=event_type,
+                            raw_data=1,
+                            timestamp=ts,
+                        ))
+
+                self.assertEqual(
+                    [call.args for call in execute_action_mock.call_args_list],
+                    [(action_id,), (action_id,)],
+                )
+
+    def test_hscroll_non_scroll_action_keeps_desktop_cooldown(self):
+        engine = self._make_engine()
+        handler = engine._make_hscroll_handler("space_left")
+
+        with patch("core.engine.execute_action") as execute_action_mock:
+            for ts in (1.00, 1.20, 1.30, 1.36):
+                handler(SimpleNamespace(
+                    event_type=MouseEvent.HSCROLL_LEFT,
+                    raw_data=1,
+                    timestamp=ts,
+                ))
+
+        self.assertEqual(
+            [call.args for call in execute_action_mock.call_args_list],
+            [("space_left",), ("space_left",)],
+        )
+
     def test_hscroll_accumulates_fractional_mac_deltas(self):
         engine = self._make_engine()
         handler = engine._make_hscroll_handler("space_right")
