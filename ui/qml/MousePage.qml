@@ -19,26 +19,6 @@ Item {
     // Reactive i18n shortcut — all s["key"] bindings update on lm.languageChanged
     property var s: lm.strings
 
-    // Shared delegate for action-picker ComboBoxes: translates every list item.
-    Component {
-        id: actionComboDelegate
-        ItemDelegate {
-            width: parent ? parent.width : implicitWidth
-            highlighted: ListView.isCurrentItem
-            font { family: uiState.fontFamily; pixelSize: 11 }
-            contentItem: Text {
-                leftPadding: 10; rightPadding: 10
-                text: (lm.strings, lm.trAction(modelData ? modelData.label : ""))
-                font { family: uiState.fontFamily; pixelSize: 11 }
-                color: highlighted ? mousePage.theme.accent : mousePage.theme.textPrimary
-                verticalAlignment: Text.AlignVCenter
-            }
-            background: Rectangle {
-                color: highlighted ? Qt.rgba(0, 0.83, 0.67, 0.1) : "transparent"
-            }
-        }
-    }
-
     // Shared delegate for the device-layout override ComboBox (translates "Auto-detect").
     Component {
         id: layoutComboDelegate
@@ -106,9 +86,7 @@ Item {
         }
         refreshSelectedProfileMappings()
         // Clear hotspot selection when switching profiles
-        selectedButton = ""
-        selectedButtonName = ""
-        selectedActionId = ""
+        clearSelection()
     }
 
     function appMatchesSearch(app, query) {
@@ -331,102 +309,103 @@ Item {
     // ── Button / hotspot state ────────────────────────────────
     property string selectedButton: ""
     property string selectedButtonName: ""
-    property string selectedActionId: ""
-    readonly property string hscrollLeftActionId: selectedProfileMappingState.hscroll_left
-                                             ? selectedProfileMappingState.hscroll_left.actionId
-                                             : "none"
-    readonly property string hscrollLeftActionLabel: selectedProfileMappingState.hscroll_left
-                                                ? selectedProfileMappingState.hscroll_left.actionLabel
-                                                : (s["mouse.do_nothing"] || "Do Nothing")
-    readonly property string hscrollRightActionId: selectedProfileMappingState.hscroll_right
-                                              ? selectedProfileMappingState.hscroll_right.actionId
-                                              : "none"
-    readonly property string hscrollRightActionLabel: selectedProfileMappingState.hscroll_right
-                                                 ? selectedProfileMappingState.hscroll_right.actionLabel
-                                                 : (s["mouse.do_nothing"] || "Do Nothing")
-    // Unified model: every button uses the categorized action picker. Gesture
-    // controls no longer get a dedicated always-on swipe editor (isSwipeButton
-    // retired); instead any swipe-capable button opts in via the "Gesture
-    // Swipe" action, which reveals the tap + swipe sub-editor below.
-    readonly property bool isSwipeButton: false
     // A swipe-capable button (thumb gesture, Sense Panel, mode shift, back,
     // forward, middle -- whichever the device advertises) can be put into
-    // gesture mode by choosing "Gesture Swipe". isGestureSwipeMode is true once
-    // opted in; its keys are "<button>_tap" and "<button>_left/right/up/down".
+    // gesture mode by mapping it to "gesture_swipe". Its actions are then kept
+    // under "<button>_tap" and "<button>_left/right/up/down".
     readonly property bool isGestureSwipeEligible:
         selectedButton !== ""
+        && !selectedIsHScroll
+        && backend.supportsGestureDirections
         && backend.gestureSwipeButtons.indexOf(selectedButton) !== -1
-    readonly property string _selButtonActionId:
-        (selectedButton !== "" && selectedProfileMappingState[selectedButton])
-        ? selectedProfileMappingState[selectedButton].actionId : "none"
     readonly property bool isGestureSwipeMode:
-        isGestureSwipeEligible && _selButtonActionId === "gesture_swipe"
-    // Tap + direction bindings for a gesture-pad button ("<owner>_tap" and
-    // "<owner>_left/right/up/down").
-    readonly property var _gsTapMap: isGestureSwipeMode
-        ? selectedProfileMappingState[selectedButton + "_tap"] : null
-    readonly property string gsTapActionId: _gsTapMap ? _gsTapMap.actionId : "none"
-    readonly property var _gsLeftMap: isGestureSwipeMode
-        ? selectedProfileMappingState[selectedButton + "_left"] : null
-    readonly property string gsLeftActionId: _gsLeftMap ? _gsLeftMap.actionId : "none"
-    readonly property var _gsRightMap: isGestureSwipeMode
-        ? selectedProfileMappingState[selectedButton + "_right"] : null
-    readonly property string gsRightActionId: _gsRightMap ? _gsRightMap.actionId : "none"
-    readonly property var _gsUpMap: isGestureSwipeMode
-        ? selectedProfileMappingState[selectedButton + "_up"] : null
-    readonly property string gsUpActionId: _gsUpMap ? _gsUpMap.actionId : "none"
-    readonly property var _gsDownMap: isGestureSwipeMode
-        ? selectedProfileMappingState[selectedButton + "_down"] : null
-    readonly property string gsDownActionId: _gsDownMap ? _gsDownMap.actionId : "none"
-    readonly property var _swipeTapMap: isSwipeButton
-        ? selectedProfileMappingState[selectedButton] : null
-    readonly property string swipeTapActionId: _swipeTapMap
-        ? _swipeTapMap.actionId : "none"
-    readonly property string swipeTapActionLabel: _swipeTapMap
-        ? _swipeTapMap.actionLabel : (s["mouse.do_nothing"] || "Do Nothing")
-    readonly property var _swipeLeftMap: isSwipeButton
-        ? selectedProfileMappingState[selectedButton + "_left"] : null
-    readonly property string swipeLeftActionId: _swipeLeftMap
-        ? _swipeLeftMap.actionId : "none"
-    readonly property var _swipeRightMap: isSwipeButton
-        ? selectedProfileMappingState[selectedButton + "_right"] : null
-    readonly property string swipeRightActionId: _swipeRightMap
-        ? _swipeRightMap.actionId : "none"
-    readonly property var _swipeUpMap: isSwipeButton
-        ? selectedProfileMappingState[selectedButton + "_up"] : null
-    readonly property string swipeUpActionId: _swipeUpMap
-        ? _swipeUpMap.actionId : "none"
-    readonly property var _swipeDownMap: isSwipeButton
-        ? selectedProfileMappingState[selectedButton + "_down"] : null
-    readonly property string swipeDownActionId: _swipeDownMap
-        ? _swipeDownMap.actionId : "none"
+        selectedButton !== "" && !selectedIsHScroll
+        && actionFor_id(selectedButton) === "gesture_swipe"
+    readonly property bool selectedIsHScroll: selectedButtonIsHScroll()
+
+    // The mappings the open button holds: one, or one for each direction.
+    readonly property var editKeys:
+        selectedButton === "" ? []
+        : selectedIsHScroll ? ["hscroll_left", "hscroll_right"]
+        : isGestureSwipeMode ? ["_tap", "_left", "_right", "_up", "_down"].map(
+                                   function(d) { return selectedButton + d })
+        : [selectedButton]
+    // The one the action panel changes.
+    property string pickedKey: ""
+    readonly property string editKey:
+        editKeys.indexOf(pickedKey) >= 0 ? pickedKey : (editKeys[0] || "")
+    readonly property string editActionId: actionFor_id(editKey)
+
+    readonly property var panelTargets: {
+        if (editKeys.length < 2)
+            return []
+        var names = selectedIsHScroll
+            ? [s["mouse.scroll_left"], s["mouse.scroll_right"]]
+            : [s["mouse.tap_action"], s["mouse.swipe_left"], s["mouse.swipe_right"],
+               s["mouse.swipe_up"], s["mouse.swipe_down"]]
+        return editKeys.map(function(key, i) {
+            return { key: key, label: names[i], actionName: shortActionFor(key),
+                     icon: actionIcon(actionFor_id(key)) }
+        })
+    }
+
+    readonly property bool panelOpen: selectedButton !== ""
+
+    function clearSelection() {
+        selectedButton = ""
+        selectedButtonName = ""
+        pickedKey = ""
+    }
+
+    // Returns whether there was a panel to close.
+    function closePanel() {
+        var wasOpen = selectedButton !== ""
+        clearSelection()
+        return wasOpen
+    }
+
+    function pickAction(actionId) {
+        if (actionId === "__custom__")
+            keyCaptureDialog.open(selectedProfile, editKey)
+        else
+            backend.setProfileMapping(selectedProfile, editKey, actionId)
+    }
+
+    function setGestureSwipe(on) {
+        pickedKey = ""
+        backend.setProfileMapping(
+            selectedProfile, selectedButton, on ? "gesture_swipe" : "none")
+    }
+
+    function actionIcon(actionId) {
+        if (actionId === "gesture_swipe")
+            return "hand-swipe-right"
+        return backend.ringIconFor(actionId) || "ring/keyboard"
+    }
 
     function selectButton(key) {
         if (selectedButton === key) {
-            selectedButton = ""
-            selectedButtonName = ""
-            selectedActionId = ""
+            clearSelection()
             return
         }
         var mapping = mappingFor(key)
         if (mapping) {
+            pickedKey = ""
             selectedButton = key
-            selectedButtonName = lm.trButton(mapping.name)
-            selectedActionId = mapping.actionId
+            selectedButtonName = mapping.name
+            actionPanel.revealCurrent()
         }
     }
 
     function selectHScroll() {
         if (selectedButton === "hscroll_left") {
-            selectedButton = ""
-            selectedButtonName = ""
-            selectedActionId = ""
+            clearSelection()
             return
         }
+        pickedKey = ""
         selectedButton = "hscroll_left"
-        selectedButtonName = s["mouse.horizontal_scroll"] || "Horizontal Scroll"
-        var mapping = mappingFor("hscroll_left")
-        selectedActionId = mapping ? mapping.actionId : "none"
+        selectedButtonName = ""
+        actionPanel.revealCurrent()
     }
 
     function selectedButtonIsHScroll() {
@@ -442,14 +421,7 @@ Item {
     Connections {
         id: mappingsConn
         target: backend
-        function onMappingsChanged() {
-            refreshSelectedProfileMappings()
-            if (selectedButton === "") return
-            var mapping = mappingFor(selectedButton)
-            if (mapping) {
-                selectedActionId = mapping.actionId
-            }
-        }
+        function onMappingsChanged() { refreshSelectedProfileMappings() }
     }
 
     function actionFor(key) {
@@ -459,29 +431,16 @@ Item {
         return s["mouse.do_nothing"] || "Do Nothing"
     }
 
+    // Without the shortcut or note in brackets, for places with little room.
+    function shortActionFor(key) {
+        return actionFor(key).replace(/\s*[(\uff08].*$/, "") || actionFor(key)
+    }
+
     function actionFor_id(key) {
         var mapping = mappingFor(key)
         if (mapping)
             return mapping.actionId
         return "none"
-    }
-
-    function actionIndexForId(actionId) {
-        var actions = backend.allActions
-        for (var i = 0; i < actions.length; i++)
-            if (actions[i].id === actionId) return i
-        // Custom shortcut: point to the __custom__ sentinel at the end
-        if (actionId.startsWith("custom:")) return actions.length - 1
-        return 0
-    }
-
-    function customLabel(actionId) {
-        if (!actionId.startsWith("custom:")) return ""
-        return backend.actionLabelFor(actionId)
-    }
-
-    function isCustomAction(actionId) {
-        return actionId.startsWith("custom:")
     }
 
     function gestureSummary(key) {
@@ -505,12 +464,21 @@ Item {
         if (hotspot.summaryType === "gesture")
             return gestureSummary(hotspot.buttonKey)
         if (hotspot.summaryType === "hscroll") {
-            if (hscrollLeftActionId === hscrollRightActionId)
-                return (lm.strings, lm.trAction(hscrollLeftActionLabel))
-            return s["mouse.horizontal_summary"].arg(lm.trAction(hscrollLeftActionLabel))
-                                                .arg(lm.trAction(hscrollRightActionLabel))
+            if (actionFor_id("hscroll_left") === actionFor_id("hscroll_right"))
+                return actionFor("hscroll_left")
+            return s["mouse.horizontal_summary"].arg(shortActionFor("hscroll_left"))
+                                                .arg(shortActionFor("hscroll_right"))
         }
         return actionFor(hotspot.buttonKey)
+    }
+
+    function hotspotIcon(hotspot) {
+        if (!hotspot)
+            return ""
+        if (hotspot.summaryType === "hscroll"
+                && actionFor_id("hscroll_left") !== actionFor_id("hscroll_right"))
+            return "ring/mouse-scroll"
+        return actionIcon(actionFor_id(hotspot.buttonKey))
     }
 
     function layoutHasButton(buttonKey) {
@@ -543,9 +511,7 @@ Item {
         target: backend
         function onDeviceLayoutChanged() {
             if (selectedButton !== "" && !layoutHasButton(selectedButton)) {
-                selectedButton = ""
-                selectedButtonName = ""
-                selectedActionId = ""
+                clearSelection()
             }
         }
     }
@@ -560,7 +526,13 @@ Item {
         // ══════════════════════════════════════════════════════
         Rectangle {
             id: leftPanel
-            width: 248
+            // Makes room for the action panel in a narrow window.
+            width: mousePage.panelOpen && mousePage.width < 1290 ? 0 : 248
+            visible: width > 0
+            clip: true
+            Behavior on width {
+                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+            }
             height: parent.height
             color: theme.bgCard
             border.width: 1; border.color: theme.border
@@ -756,10 +728,12 @@ Item {
         // ── Right panel: mouse image + hotspots + picker ─────
         // ══════════════════════════════════════════════════════
         ScrollView {
-            width: parent.width - leftPanel.width
+            id: mouseView
+            width: parent.width - leftPanel.width - actionPanelHolder.width
             height: parent.height
             contentWidth: availableWidth
             clip: true
+            readonly property bool headerIsNarrow: mousePage.panelOpen && width < 640
 
             Flickable {
                 contentHeight: rightCol.implicitHeight + 32
@@ -836,6 +810,7 @@ Item {
                             Rectangle {
                                 visible: selectedProfile !== ""
                                          && selectedProfile !== "default"
+                                         && !mouseView.headerIsNarrow
                                 width: delRow.implicitWidth + 18
                                 height: 28
                                 radius: 10
@@ -968,7 +943,7 @@ Item {
 
                             // Layout picker pill
                             Rectangle {
-                                visible: backend.mouseConnected
+                                visible: backend.mouseConnected && !mouseView.headerIsNarrow
                                 width: layoutPillRow.implicitWidth + 16
                                 height: 24; radius: 12
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1182,6 +1157,7 @@ Item {
                                 isHScroll: hotspot["isHScroll"] === true
                                 label: String(hotspot["label"] || hotspot["buttonKey"] || "")
                                 sublabel: hotspotSublabel(hotspot)
+                                iconName: hotspotIcon(hotspot)
                                 labelSide: String(hotspot["labelSide"] || "right")
                                 labelOffX: hotspot["labelOffX"] === undefined ? 120 : Number(hotspot["labelOffX"])
                                 labelOffY: hotspot["labelOffY"] === undefined ? -30 : Number(hotspot["labelOffY"])
@@ -1276,543 +1252,36 @@ Item {
                         }
                     }
 
-                    // ── Separator ─────────────────────────────
-                    Rectangle {
-                        width: parent.width - 56; height: 1
-                        color: theme.border
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        visible: selectedButton !== ""
-                    }
-
-                    // ── Action picker ─────────────────────────
-                    Rectangle {
-                        id: actionPicker
+                    // ── Settings of the chosen action ─────────
+                    Column {
+                        id: actionSettings
                         width: parent.width - 56
                         anchors.horizontalCenter: parent.horizontalCenter
-                        height: selectedButton !== ""
-                                ? pickerCol.implicitHeight + 32 : 0
-                        clip: true
-                        color: "transparent"
-                        visible: height > 0
+                        bottomPadding: visible ? 16 : 0
+                        spacing: 12
+                        visible: isGestureSwipeMode || editActionId === "cycle_dpi"
 
-                        Behavior on height {
-                            NumberAnimation { duration: 250; easing.type: Easing.OutQuad }
-                        }
-
-                        Column {
-                            id: pickerCol
-                            anchors {
-                                left: parent.left; right: parent.right
-                                top: parent.top; topMargin: 16
-                            }
-                            spacing: 16
-
-                            RowLayout {
-                                width: parent.width
-                                spacing: 12
-
-                                Rectangle {
-                                    width: 6; height: pickerTitleCol.height
-                                    radius: 3; color: theme.accent
-                                    Layout.alignment: Qt.AlignVCenter
-                                }
-
-                                Column {
-                                    id: pickerTitleCol
-                                    spacing: 2
-                                    Layout.fillWidth: true
-
-                                    Text {
-                                        text: selectedButtonName
-                                              ? selectedButtonName + (s["mouse.choose_action_suffix"] || " — Choose Action")
-                                              : ""
-                                        font { family: uiState.fontFamily; pixelSize: 15; bold: true }
-                                        color: theme.textPrimary
-                                    }
-                                    Text {
-                                        text: selectedButton !== "" && selectedButtonIsHScroll()
-                                              ? s["mouse.configure_scroll_actions"]
-                                              : isSwipeButton
-                                                && backend.supportsGestureDirections
-                                                ? s["mouse.configure_gesture"]
-                                              : s["mouse.select_button_action"]
-                                        font { family: uiState.fontFamily; pixelSize: 12 }
-                                        color: theme.textSecondary
-                                        visible: selectedButton !== ""
-                                    }
-                                }
-
-                            }
-
-                            // Horizontal scroll: left + right rows
-                            Column {
-                                width: parent.width
-                                spacing: 14
-                                visible: selectedButton !== "" && selectedButtonIsHScroll()
-
-                                Text {
-                                    text: s["mouse.scroll_left"]
-                                    font { family: uiState.fontFamily; pixelSize: 11;
-                                           capitalization: Font.AllUppercase; letterSpacing: 1 }
-                                    color: theme.textDim
-                                }
-
-                                Flow {
-                                    width: parent.width; spacing: 8
-                                    Repeater {
-                                        model: backend.allActions
-                                        delegate: ActionChip {
-                                            visible: modelData.id !== "activate_actions_ring"
-                                            actionId: modelData.id
-                                            actionLabel: modelData.id === "__custom__" && isCustomAction(hscrollLeftActionId)
-                                                         ? customLabel(hscrollLeftActionId)
-                                                         : (lm.strings, lm.trAction(modelData.label))
-                                            isCurrent: modelData.id === "__custom__"
-                                                       ? isCustomAction(hscrollLeftActionId)
-                                                       : modelData.id === hscrollLeftActionId
-                                            onPicked: function(aid) {
-                                                if (aid === "__custom__") {
-                                                    keyCaptureDialog.open(selectedProfile, "hscroll_left")
-                                                    return
-                                                }
-                                                backend.setProfileMapping(
-                                                    selectedProfile, "hscroll_left", aid)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Item { width: 1; height: 4 }
-
-                                Text {
-                                    text: s["mouse.scroll_right"]
-                                    font { family: uiState.fontFamily; pixelSize: 11;
-                                           capitalization: Font.AllUppercase; letterSpacing: 1 }
-                                    color: theme.textDim
-                                }
-
-                                Flow {
-                                    width: parent.width; spacing: 8
-                                    Repeater {
-                                        model: backend.allActions
-                                        delegate: ActionChip {
-                                            visible: modelData.id !== "activate_actions_ring"
-                                            actionId: modelData.id
-                                            actionLabel: modelData.id === "__custom__" && isCustomAction(hscrollRightActionId)
-                                                         ? customLabel(hscrollRightActionId)
-                                                         : (lm.strings, lm.trAction(modelData.label))
-                                            isCurrent: modelData.id === "__custom__"
-                                                       ? isCustomAction(hscrollRightActionId)
-                                                       : modelData.id === hscrollRightActionId
-                                            onPicked: function(aid) {
-                                                if (aid === "__custom__") {
-                                                    keyCaptureDialog.open(selectedProfile, "hscroll_right")
-                                                    return
-                                                }
-                                                backend.setProfileMapping(
-                                                    selectedProfile, "hscroll_right", aid)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                        Rectangle {
+                            visible: isGestureSwipeMode
+                            width: parent.width
+                            height: thresholdCol.implicitHeight + 28
+                            radius: 12
+                            color: theme.bgCard
+                            border.width: 1
+                            border.color: theme.border
 
                             Column {
-                                width: parent.width
-                                spacing: 14
-                                visible: isSwipeButton
-                                         && backend.supportsGestureDirections
-
-                                Text {
-                                    text: s["mouse.tap_action"]
-                                    font { family: uiState.fontFamily; pixelSize: 11;
-                                           capitalization: Font.AllUppercase; letterSpacing: 1 }
-                                    color: theme.textDim
+                                id: thresholdCol
+                                anchors {
+                                    left: parent.left; right: parent.right
+                                    top: parent.top; margins: 14
                                 }
-
-                                ComboBox {
-                                    width: parent.width
-                                    model: backend.allActions
-                                    textRole: "label"
-                                    delegate: actionComboDelegate
-                                    Material.accent: theme.accent
-                                    font { family: uiState.fontFamily; pixelSize: 11 }
-                                    currentIndex: actionIndexForId(swipeTapActionId)
-                                    displayText: isCustomAction(swipeTapActionId)
-                                                 ? customLabel(swipeTapActionId)
-                                                 : (lm.strings, lm.trAction(currentText))
-                                    onActivated: function(index) {
-                                        var aid = backend.allActions[index].id
-                                        if (aid === "__custom__") {
-                                            keyCaptureDialog.open(selectedProfile, selectedButton)
-                                            return
-                                        }
-                                        backend.setProfileMapping(selectedProfile, selectedButton, aid)
-                                        selectedActionId = aid
-                                    }
-                                }
-
-                                Rectangle {
-                                    visible: swipeTapActionId === "none"
-                                    width: parent.width
-                                    height: 1
-                                    color: theme.border
-                                }
+                                spacing: 6
 
                                 Row {
-                                    visible: swipeTapActionId === "none"
-                                    width: parent.width
-                                    spacing: 12
-
-                                Text {
-                                    text: s["mouse.threshold"]
-                                    font { family: uiState.fontFamily; pixelSize: 12; bold: true }
-                                    color: theme.textPrimary
-                                }
-
-                                    Text {
-                                        text: (
-                                            gestureThresholdSlider.pressed
-                                            ? Math.round(gestureThresholdSlider.value / 5.0) * 5
-                                            : backend.gestureThreshold
-                                        ) + " px"
-                                        font { family: uiState.fontFamily; pixelSize: 12 }
-                                        color: theme.textSecondary
-                                    }
-                                }
-
-                                WheelSafeSlider {
-                                    id: gestureThresholdSlider
-                                    visible: swipeTapActionId === "none"
-                                    width: parent.width
-                                    from: 20
-                                    to: 400
-                                    stepSize: 5
-                                    value: backend.gestureThreshold
-                                    accentColor: theme.accent
-                                    accentDimColor: theme.accentDim
-                                    trackColor: theme.border
-                                    onMoved: gestureThresholdSave.restart()
-                                    onPressedChanged: {
-                                        if (!pressed) {
-                                            gestureThresholdSave.stop()
-                                            backend.setGestureThreshold(
-                                                Math.round(value / 5.0) * 5)
-                                        }
-                                    }
-                                }
-
-                                Timer {
-                                    id: gestureThresholdSave
-                                    interval: 250
-                                    repeat: false
-                                    onTriggered: backend.setGestureThreshold(
-                                        Math.round(gestureThresholdSlider.value / 5.0) * 5)
-                                }
-
-                                Text {
-                                    visible: swipeTapActionId === "none"
-                                    text: s["mouse.swipe_actions"]
-                                    font { family: uiState.fontFamily; pixelSize: 11;
-                                           capitalization: Font.AllUppercase; letterSpacing: 1 }
-                                    color: theme.textDim
-                                }
-
-                                RowLayout {
-                                    visible: swipeTapActionId === "none"
-                                    width: parent.width
-                                    spacing: 12
-
-                                    Text {
-                                        text: s["mouse.swipe_left"]
-                                        Layout.preferredWidth: 100
-                                        font { family: uiState.fontFamily; pixelSize: 12 }
-                                        color: theme.textPrimary
-                                    }
-
-                                    ComboBox {
-                                        Layout.fillWidth: true
-                                        model: backend.allActions
-                                        textRole: "label"
-                                        delegate: actionComboDelegate
-                                        Material.accent: theme.accent
-                                        font { family: uiState.fontFamily; pixelSize: 11 }
-                                        currentIndex: actionIndexForId(swipeLeftActionId)
-                                        displayText: isCustomAction(swipeLeftActionId)
-                                                     ? customLabel(swipeLeftActionId)
-                                                     : (lm.strings, lm.trAction(currentText))
-                                        onActivated: function(index) {
-                                            var aid = backend.allActions[index].id
-                                            if (aid === "__custom__") {
-                                                keyCaptureDialog.open(selectedProfile, selectedButton + "_left")
-                                                return
-                                            }
-                                            backend.setProfileMapping(
-                                                selectedProfile, selectedButton + "_left", aid)
-                                        }
-                                    }
-                                }
-
-                                RowLayout {
-                                    visible: swipeTapActionId === "none"
-                                    width: parent.width
-                                    spacing: 12
-
-                                    Text {
-                                        text: s["mouse.swipe_right"]
-                                        Layout.preferredWidth: 100
-                                        font { family: uiState.fontFamily; pixelSize: 12 }
-                                        color: theme.textPrimary
-                                    }
-
-                                    ComboBox {
-                                        Layout.fillWidth: true
-                                        model: backend.allActions
-                                        textRole: "label"
-                                        delegate: actionComboDelegate
-                                        Material.accent: theme.accent
-                                        font { family: uiState.fontFamily; pixelSize: 11 }
-                                        currentIndex: actionIndexForId(swipeRightActionId)
-                                        displayText: isCustomAction(swipeRightActionId)
-                                                     ? customLabel(swipeRightActionId)
-                                                     : (lm.strings, lm.trAction(currentText))
-                                        onActivated: function(index) {
-                                            var aid = backend.allActions[index].id
-                                            if (aid === "__custom__") {
-                                                keyCaptureDialog.open(selectedProfile, selectedButton + "_right")
-                                                return
-                                            }
-                                            backend.setProfileMapping(
-                                                selectedProfile, selectedButton + "_right", aid)
-                                        }
-                                    }
-                                }
-
-                                RowLayout {
-                                    visible: swipeTapActionId === "none"
-                                    width: parent.width
-                                    spacing: 12
-
-                                    Text {
-                                        text: s["mouse.swipe_up"]
-                                        Layout.preferredWidth: 100
-                                        font { family: uiState.fontFamily; pixelSize: 12 }
-                                        color: theme.textPrimary
-                                    }
-
-                                    ComboBox {
-                                        Layout.fillWidth: true
-                                        model: backend.allActions
-                                        textRole: "label"
-                                        delegate: actionComboDelegate
-                                        Material.accent: theme.accent
-                                        font { family: uiState.fontFamily; pixelSize: 11 }
-                                        currentIndex: actionIndexForId(swipeUpActionId)
-                                        displayText: isCustomAction(swipeUpActionId)
-                                                     ? customLabel(swipeUpActionId)
-                                                     : (lm.strings, lm.trAction(currentText))
-                                        onActivated: function(index) {
-                                            var aid = backend.allActions[index].id
-                                            if (aid === "__custom__") {
-                                                keyCaptureDialog.open(selectedProfile, selectedButton + "_up")
-                                                return
-                                            }
-                                            backend.setProfileMapping(
-                                                selectedProfile, selectedButton + "_up", aid)
-                                        }
-                                    }
-                                }
-
-                                RowLayout {
-                                    visible: swipeTapActionId === "none"
-                                    width: parent.width
-                                    spacing: 12
-
-                                    Text {
-                                        text: s["mouse.swipe_down"]
-                                        Layout.preferredWidth: 100
-                                        font { family: uiState.fontFamily; pixelSize: 12 }
-                                        color: theme.textPrimary
-                                    }
-
-                                    ComboBox {
-                                        Layout.fillWidth: true
-                                        model: backend.allActions
-                                        textRole: "label"
-                                        delegate: actionComboDelegate
-                                        Material.accent: theme.accent
-                                        font { family: uiState.fontFamily; pixelSize: 11 }
-                                        currentIndex: actionIndexForId(swipeDownActionId)
-                                        displayText: isCustomAction(swipeDownActionId)
-                                                     ? customLabel(swipeDownActionId)
-                                                     : (lm.strings, lm.trAction(currentText))
-                                        onActivated: function(index) {
-                                            var aid = backend.allActions[index].id
-                                            if (aid === "__custom__") {
-                                                keyCaptureDialog.open(selectedProfile, selectedButton + "_down")
-                                                return
-                                            }
-                                            backend.setProfileMapping(
-                                                selectedProfile, selectedButton + "_down", aid)
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Single button: categorized chips
-                            Column {
-                                width: parent.width
-                                spacing: 14
-                                visible: selectedButton !== ""
-                                         && !selectedButtonIsHScroll()
-                                         && !(isSwipeButton
-                                              && backend.supportsGestureDirections)
-                                         && !isGestureSwipeMode
-
-                                // Opt-in: turn an eligible button (back/forward/
-                                // middle the device advertises) into a gesture pad.
-                                Column {
-                                    width: parent.width
-                                    spacing: 8
-                                    visible: isGestureSwipeEligible
-                                             && backend.supportsGestureDirections
-
-                                    Text {
-                                        text: s["mouse.gesture"] || "Gesture"
-                                        font { family: uiState.fontFamily; pixelSize: 11;
-                                               capitalization: Font.AllUppercase; letterSpacing: 1 }
-                                        color: theme.textDim
-                                    }
-
-                                    Flow {
-                                        width: parent.width; spacing: 8
-                                        ActionChip {
-                                            actionId: "gesture_swipe"
-                                            actionLabel: s["mouse.gesture_swipe"] || "Gesture Swipe"
-                                            isCurrent: selectedActionId === "gesture_swipe"
-                                            onPicked: function(aid) {
-                                                backend.setProfileMapping(
-                                                    selectedProfile, selectedButton, "gesture_swipe")
-                                                selectedActionId = "gesture_swipe"
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Repeater {
-                                    model: backend.actionCategories
-
-                                    delegate: Column {
-                                        width: parent.width
-                                        spacing: 8
-
-                                        Text {
-                                            text: { var _lang = lm.strings; return lm.trCategory(modelData.category) }
-                                            font { family: uiState.fontFamily; pixelSize: 11;
-                                                   capitalization: Font.AllUppercase;
-                                                   letterSpacing: 1 }
-                                            color: theme.textDim
-                                        }
-
-                                        Flow {
-                                            width: parent.width; spacing: 8
-                                            Repeater {
-                                                model: modelData.actions
-                                                delegate: ActionChip {
-                                                    actionId: modelData.id
-                                                    actionLabel: modelData.id === "__custom__" && isCustomAction(selectedActionId)
-                                                                 ? customLabel(selectedActionId)
-                                                                 : (lm.strings, lm.trAction(modelData.label))
-                                                    isCurrent: modelData.id === "__custom__"
-                                                               ? isCustomAction(selectedActionId)
-                                                               : modelData.id === selectedActionId
-                                                    onPicked: function(aid) {
-                                                        if (aid === "__custom__") {
-                                                            keyCaptureDialog.open(selectedProfile, selectedButton)
-                                                            return
-                                                        }
-                                                        backend.setProfileMapping(
-                                                            selectedProfile,
-                                                            selectedButton, aid)
-                                                        selectedActionId = aid
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // ── Per-button Gesture Swipe editor ──────────────
-                            // Shown when an eligible button's action is set to
-                            // "Gesture Swipe": a tap action plus four swipe
-                            // directions, like the thumb Gesture button. Keys are
-                            // "<button>_tap" and "<button>_left/right/up/down".
-                            Column {
-                                width: parent.width
-                                spacing: 14
-                                visible: isGestureSwipeMode
-
-                                RowLayout {
-                                    width: parent.width
-                                    Text {
-                                        text: s["mouse.gesture_swipe"] || "Gesture Swipe"
-                                        Layout.fillWidth: true
-                                        font { family: uiState.fontFamily; pixelSize: 11;
-                                               capitalization: Font.AllUppercase; letterSpacing: 1 }
-                                        color: theme.textDim
-                                    }
-                                    Text {
-                                        text: s["mouse.remove"] || "Remove"
-                                        font { family: uiState.fontFamily; pixelSize: 11; underline: true }
-                                        color: theme.accent
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                backend.setProfileMapping(
-                                                    selectedProfile, selectedButton, "none")
-                                                selectedActionId = "none"
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    text: s["mouse.tap_action"] || "Tap action"
-                                    font { family: uiState.fontFamily; pixelSize: 11;
-                                           capitalization: Font.AllUppercase; letterSpacing: 1 }
-                                    color: theme.textDim
-                                }
-                                ComboBox {
-                                    width: parent.width
-                                    model: backend.allActions
-                                    textRole: "label"
-                                    delegate: actionComboDelegate
-                                    Material.accent: theme.accent
-                                    font { family: uiState.fontFamily; pixelSize: 11 }
-                                    currentIndex: actionIndexForId(gsTapActionId)
-                                    displayText: isCustomAction(gsTapActionId)
-                                                 ? customLabel(gsTapActionId)
-                                                 : (lm.strings, lm.trAction(currentText))
-                                    onActivated: function(index) {
-                                        var aid = backend.allActions[index].id
-                                        if (aid === "__custom__") {
-                                            keyCaptureDialog.open(selectedProfile, selectedButton + "_tap")
-                                            return
-                                        }
-                                        backend.setProfileMapping(
-                                            selectedProfile, selectedButton + "_tap", aid)
-                                    }
-                                }
-
-                                Rectangle { width: parent.width; height: 1; color: theme.border }
-
-                                Row {
-                                    width: parent.width
                                     spacing: 12
                                     Text {
-                                        text: s["mouse.threshold"] || "Threshold"
+                                        text: s["mouse.threshold"]
                                         font { family: uiState.fontFamily; pixelSize: 12; bold: true }
                                         color: theme.textPrimary
                                     }
@@ -1837,224 +1306,180 @@ Item {
                                             backend.setGestureThreshold(Math.round(value / 5.0) * 5)
                                     }
                                 }
+                            }
+                        }
+
+                        // ── DPI Presets editor (when cycle_dpi is selected)
+                        Rectangle {
+                            id: dpiPresetsCard
+                            property int activeSlot: 0
+                            readonly property var slotColors: ["#e8d44d", "#5da5e8", "#e8943a", "#e05daa"]
+                            visible: editActionId === "cycle_dpi"
+                            width: parent.width
+                            height: dpiPresetsCol.implicitHeight + 28
+                            radius: 12
+                            color: Qt.rgba(0.5, 0.5, 0.5, 0.06)
+                            border.width: 1
+                            border.color: theme.border
+
+                            Column {
+                                id: dpiPresetsCol
+                                anchors {
+                                    left: parent.left; right: parent.right
+                                    top: parent.top; margins: 14
+                                }
+                                spacing: 14
 
                                 Text {
-                                    text: s["mouse.swipe_actions"] || "Swipe actions"
+                                    text: s["mouse.dpi_presets"]
                                     font { family: uiState.fontFamily; pixelSize: 11;
                                            capitalization: Font.AllUppercase; letterSpacing: 1 }
                                     color: theme.textDim
                                 }
 
-                                Repeater {
-                                    model: [
-                                        { dir: "left",  label: s["mouse.swipe_left"]  || "Swipe left",  aid: gsLeftActionId },
-                                        { dir: "right", label: s["mouse.swipe_right"] || "Swipe right", aid: gsRightActionId },
-                                        { dir: "up",    label: s["mouse.swipe_up"]    || "Swipe up",    aid: gsUpActionId },
-                                        { dir: "down",  label: s["mouse.swipe_down"]  || "Swipe down",  aid: gsDownActionId }
-                                    ]
-                                    delegate: RowLayout {
-                                        width: parent.width
-                                        spacing: 12
-                                        Text {
-                                            text: modelData.label
-                                            Layout.preferredWidth: 100
-                                            font { family: uiState.fontFamily; pixelSize: 12 }
-                                            color: theme.textPrimary
-                                        }
-                                        ComboBox {
-                                            Layout.fillWidth: true
-                                            model: backend.allActions
-                                            textRole: "label"
-                                            delegate: actionComboDelegate
-                                            Material.accent: theme.accent
-                                            font { family: uiState.fontFamily; pixelSize: 11 }
-                                            currentIndex: actionIndexForId(modelData.aid)
-                                            displayText: isCustomAction(modelData.aid)
-                                                         ? customLabel(modelData.aid)
-                                                         : (lm.strings, lm.trAction(currentText))
-                                            onActivated: function(index) {
-                                                var aid = backend.allActions[index].id
-                                                var key = selectedButton + "_" + modelData.dir
-                                                if (aid === "__custom__") {
-                                                    keyCaptureDialog.open(selectedProfile, key)
-                                                    return
+                                // Slot pills row
+                                Row {
+                                    spacing: 10
+                                    Repeater {
+                                        model: 4
+                                        Rectangle {
+                                            width: slotVal.implicitWidth + 24
+                                            height: 32; radius: 8
+                                            color: dpiPresetsCard.activeSlot === index
+                                                   ? Qt.rgba(0.5, 0.5, 0.5, 0.14)
+                                                   : "transparent"
+                                            border.width: dpiPresetsCard.activeSlot === index ? 2 : 1
+                                            border.color: dpiPresetsCard.slotColors[index]
+
+                                            Text {
+                                                id: slotVal
+                                                anchors.centerIn: parent
+                                                text: {
+                                                    var presets = backend.dpiPresets
+                                                    return presets[index] !== undefined ? presets[index] : "---"
                                                 }
-                                                backend.setProfileMapping(selectedProfile, key, aid)
+                                                font { family: uiState.fontFamily; pixelSize: 13; bold: true }
+                                                color: dpiPresetsCard.slotColors[index]
+                                            }
+
+                                            // Active indicator dot
+                                            Rectangle {
+                                                width: 5; height: 5; radius: 3
+                                                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 2 }
+                                                color: dpiPresetsCard.slotColors[index]
+                                                visible: {
+                                                    var presets = backend.dpiPresets
+                                                    return presets[index] !== undefined && presets[index] === backend.dpi
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    dpiPresetsCard.activeSlot = index
+                                                    var presets = backend.dpiPresets
+                                                    if (presets[index] !== undefined)
+                                                        dpiPresetSlider.value = presets[index]
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            }
 
-                            // ── DPI Presets editor (when cycle_dpi is selected)
-                            Rectangle {
-                                id: dpiPresetsCard
-                                property int activeSlot: 0
-                                readonly property var slotColors: ["#e8d44d", "#5da5e8", "#e8943a", "#e05daa"]
-                                visible: selectedActionId === "cycle_dpi"
-                                width: parent.width
-                                height: dpiPresetsCol.implicitHeight + 28
-                                radius: 12
-                                color: Qt.rgba(0.5, 0.5, 0.5, 0.06)
-                                border.width: 1
-                                border.color: theme.border
-
+                                // Slider for active slot
                                 Column {
-                                    id: dpiPresetsCol
-                                    anchors {
-                                        left: parent.left; right: parent.right
-                                        top: parent.top; margins: 14
-                                    }
-                                    spacing: 14
+                                    width: parent.width
+                                    spacing: 6
 
-                                    Text {
-                                        text: s["mouse.dpi_presets"]
-                                        font { family: uiState.fontFamily; pixelSize: 11;
-                                               capitalization: Font.AllUppercase; letterSpacing: 1 }
-                                        color: theme.textDim
-                                    }
-
-                                    // Slot pills row
                                     Row {
-                                        spacing: 10
-                                        Repeater {
-                                            model: 4
-                                            Rectangle {
-                                                width: slotVal.implicitWidth + 24
-                                                height: 32; radius: 8
-                                                color: dpiPresetsCard.activeSlot === index
-                                                       ? Qt.rgba(0.5, 0.5, 0.5, 0.14)
-                                                       : "transparent"
-                                                border.width: dpiPresetsCard.activeSlot === index ? 2 : 1
-                                                border.color: dpiPresetsCard.slotColors[index]
-
-                                                Text {
-                                                    id: slotVal
-                                                    anchors.centerIn: parent
-                                                    text: {
-                                                        var presets = backend.dpiPresets
-                                                        return presets[index] !== undefined ? presets[index] : "---"
-                                                    }
-                                                    font { family: uiState.fontFamily; pixelSize: 13; bold: true }
-                                                    color: dpiPresetsCard.slotColors[index]
-                                                }
-
-                                                // Active indicator dot
-                                                Rectangle {
-                                                    width: 5; height: 5; radius: 3
-                                                    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 2 }
-                                                    color: dpiPresetsCard.slotColors[index]
-                                                    visible: {
-                                                        var presets = backend.dpiPresets
-                                                        return presets[index] !== undefined && presets[index] === backend.dpi
-                                                    }
-                                                }
-
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        dpiPresetsCard.activeSlot = index
-                                                        var presets = backend.dpiPresets
-                                                        if (presets[index] !== undefined)
-                                                            dpiPresetSlider.value = presets[index]
-                                                    }
-                                                }
-                                            }
+                                        spacing: 8
+                                        Rectangle {
+                                            width: 10; height: 10; radius: 5
+                                            color: dpiPresetsCard.slotColors[dpiPresetsCard.activeSlot]
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                        Text {
+                                            text: s["mouse.dpi_slot"].arg(dpiPresetsCard.activeSlot + 1)
+                                                                     .arg(Math.round(dpiPresetSlider.value))
+                                            font { family: uiState.fontFamily; pixelSize: 12; bold: true }
+                                            color: dpiPresetsCard.slotColors[dpiPresetsCard.activeSlot]
                                         }
                                     }
 
-                                    // Slider for active slot
-                                    Column {
+                                    WheelSafeSlider {
+                                        id: dpiPresetSlider
                                         width: parent.width
-                                        spacing: 6
-
-                                        Row {
-                                            spacing: 8
-                                            Rectangle {
-                                                width: 10; height: 10; radius: 5
-                                                color: dpiPresetsCard.slotColors[dpiPresetsCard.activeSlot]
-                                                anchors.verticalCenter: parent.verticalCenter
-                                            }
-                                            Text {
-                                                text: s["mouse.dpi_slot"].arg(dpiPresetsCard.activeSlot + 1)
-                                                                         .arg(Math.round(dpiPresetSlider.value))
-                                                font { family: uiState.fontFamily; pixelSize: 12; bold: true }
-                                                color: dpiPresetsCard.slotColors[dpiPresetsCard.activeSlot]
-                                            }
+                                        from: backend.deviceDpiMin
+                                        to: backend.deviceDpiMax
+                                        stepSize: 50
+                                        value: {
+                                            var presets = backend.dpiPresets
+                                            var idx = dpiPresetsCard.activeSlot
+                                            return presets[idx] !== undefined ? presets[idx] : 1000
                                         }
-
-                                        WheelSafeSlider {
-                                            id: dpiPresetSlider
-                                            width: parent.width
-                                            from: backend.deviceDpiMin
-                                            to: backend.deviceDpiMax
-                                            stepSize: 50
-                                            value: {
-                                                var presets = backend.dpiPresets
-                                                var idx = dpiPresetsCard.activeSlot
-                                                return presets[idx] !== undefined ? presets[idx] : 1000
-                                            }
-                                            accentColor: dpiPresetsCard.slotColors[dpiPresetsCard.activeSlot]
-                                            accentDimColor: Qt.rgba(0.5, 0.5, 0.5, 0.12)
-                                            trackColor: theme.border
-                                            onMoved: {
-                                                backend.setDpiPreset(dpiPresetsCard.activeSlot, Math.round(value))
-                                            }
-                                        }
-
-                                        Row {
-                                            width: parent.width
-                                            Text {
-                                                text: backend.deviceDpiMin
-                                                font { family: uiState.fontFamily; pixelSize: 10 }
-                                                color: theme.textDim
-                                            }
-                                            Item { width: parent.width - minDpiLabel.implicitWidth - maxDpiLabel.implicitWidth; height: 1 }
-                                            Text {
-                                                id: maxDpiLabel
-                                                text: backend.deviceDpiMax
-                                                font { family: uiState.fontFamily; pixelSize: 10 }
-                                                color: theme.textDim
-                                            }
-                                            Text {
-                                                id: minDpiLabel
-                                                visible: false
-                                                text: backend.deviceDpiMin
-                                            }
+                                        accentColor: dpiPresetsCard.slotColors[dpiPresetsCard.activeSlot]
+                                        accentDimColor: Qt.rgba(0.5, 0.5, 0.5, 0.12)
+                                        trackColor: theme.border
+                                        onMoved: {
+                                            backend.setDpiPreset(dpiPresetsCard.activeSlot, Math.round(value))
                                         }
                                     }
 
-                                    Text {
+                                    Row {
                                         width: parent.width
-                                        wrapMode: Text.WordWrap
-                                        text: s["mouse.cycle_presets"]
-                                              + (function() {
-                                                  var p = backend.dpiPresets
-                                                  var parts = []
-                                                  for (var i = 0; i < p.length; i++)
-                                                      parts.push(p[i])
-                                                  return parts.join(" \u2192 ")
-                                              })()
-                                        font { family: uiState.fontFamily; pixelSize: 11 }
-                                        color: theme.textSecondary
+                                        Text {
+                                            text: backend.deviceDpiMin
+                                            font { family: uiState.fontFamily; pixelSize: 10 }
+                                            color: theme.textDim
+                                        }
+                                        Item { width: parent.width - minDpiLabel.implicitWidth - maxDpiLabel.implicitWidth; height: 1 }
+                                        Text {
+                                            id: maxDpiLabel
+                                            text: backend.deviceDpiMax
+                                            font { family: uiState.fontFamily; pixelSize: 10 }
+                                            color: theme.textDim
+                                        }
+                                        Text {
+                                            id: minDpiLabel
+                                            visible: false
+                                            text: backend.deviceDpiMin
+                                        }
                                     }
                                 }
-                            }
 
-                            Item { width: 1; height: 8 }
+                                Text {
+                                    width: parent.width
+                                    wrapMode: Text.WordWrap
+                                    text: s["mouse.cycle_presets"]
+                                          + (function() {
+                                              var p = backend.dpiPresets
+                                              var parts = []
+                                              for (var i = 0; i < p.length; i++)
+                                                  parts.push(p[i])
+                                              return parts.join(" \u2192 ")
+                                          })()
+                                    font { family: uiState.fontFamily; pixelSize: 11 }
+                                    color: theme.textSecondary
+                                }
+                            }
                         }
                     }
 
-                    // ── Device info share card (always visible when connected)
+                    // ── Device info: asks for help with a mouse we do not
+                    //    recognise, and is only a small button for the others
                     Rectangle {
+                        id: shareDevCard
+                        readonly property bool mouseRecognised:
+                            backend.hasInteractiveDeviceLayout
+                            && backend.deviceLayoutOverrideKey === ""
                         visible: backend.mouseConnected
                         width: parent.width - 56
                         anchors.horizontalCenter: parent.horizontalCenter
                         height: shareDevRow.implicitHeight + 24
                         radius: 14
-                        color: theme.bgCard
-                        border.width: 1
+                        color: mouseRecognised ? "transparent" : theme.bgCard
+                        border.width: mouseRecognised ? 0 : 1
                         border.color: theme.border
 
                         Row {
@@ -2063,6 +1488,7 @@ Item {
                             spacing: 10
 
                             Text {
+                                visible: !shareDevCard.mouseRecognised
                                 text: s["mouse.share_device_details"] || "Help us support your mouse"
                                 font { family: uiState.fontFamily; pixelSize: 12 }
                                 color: theme.textSecondary
@@ -2074,7 +1500,9 @@ Item {
                                 height: 30; radius: 10
                                 color: shareDevBtnMa.containsMouse
                                        ? Qt.rgba(0, 0.83, 0.67, 0.22)
-                                       : Qt.rgba(0, 0.83, 0.67, 0.12)
+                                       : shareDevCard.mouseRecognised
+                                         ? "transparent"
+                                         : Qt.rgba(0, 0.83, 0.67, 0.12)
                                 anchors.verticalCenter: parent.verticalCenter
 
                                 Row {
@@ -2082,15 +1510,19 @@ Item {
                                     anchors.centerIn: parent
                                     spacing: 6
 
-                                    Text {
-                                        text: "\uD83D\uDCCB"
-                                        font.pixelSize: 13
+                                    AppIcon {
+                                        width: 14; height: 14
+                                        name: "ring/clipboard-text"
+                                        iconColor: shareDevCard.mouseRecognised
+                                                   ? theme.textDim : theme.accent
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
                                     Text {
                                         text: s["mouse.copy_device_info"] || "Copy device info"
-                                        font { family: uiState.fontFamily; pixelSize: 11; bold: true }
-                                        color: theme.accent
+                                        font { family: uiState.fontFamily; pixelSize: 11;
+                                               bold: !shareDevCard.mouseRecognised }
+                                        color: shareDevCard.mouseRecognised
+                                               ? theme.textDim : theme.accent
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
                                 }
@@ -2437,6 +1869,44 @@ Item {
 
                     Item { width: 1; height: 24 }
                 }
+            }
+        }
+
+        // ── Action panel, on the right side of the window ────────
+        Item {
+            id: actionPanelHolder
+            width: mousePage.panelOpen ? actionPanel.width : 0
+            height: parent.height
+            visible: width > 0
+            clip: true
+            Behavior on width {
+                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+            }
+
+            ActionPanel {
+                id: actionPanel
+                width: 340
+                height: parent.height
+                heading: selectedIsHScroll
+                         ? s["mouse.horizontal_scroll"]
+                         : (lm.strings, lm.trButton(selectedButtonName))
+                currentAction: editActionId
+                currentLabel: actionFor(editKey)
+                hiddenActions: selectedIsHScroll ? ["activate_actions_ring"] : []
+                targets: panelTargets
+                currentTarget: editKey
+                gestureOffered: isGestureSwipeEligible
+                gestureOn: isGestureSwipeMode
+                onTargetPicked: function(key) {
+                    pickedKey = key
+                    revealCurrent()
+                }
+                onGestureToggled: function(on) {
+                    setGestureSwipe(on)
+                    revealCurrent()
+                }
+                onActionPicked: function(actionId) { pickAction(actionId) }
+                onCloseRequested: clearSelection()
             }
         }
     }
@@ -2977,8 +2447,6 @@ Item {
                 keyCaptureDialog.targetProfile,
                 keyCaptureDialog.targetButton,
                 "custom:" + comboString)
-            refreshSelectedProfileMappings()
-            selectedActionId = "custom:" + comboString
         }
     }
 }

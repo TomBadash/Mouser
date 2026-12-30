@@ -21,6 +21,8 @@ Item {
 
     property string label: ""
     property string sublabel: ""
+    property string iconName: ""          // icon of the current action
+    readonly property real iconRoom: iconName ? 28 : 0
     property string labelSide: "right"    // "left" or "right"
     property real labelOffX: 120          // x offset for annotation
     property real labelOffY: -30          // y offset for annotation
@@ -38,7 +40,7 @@ Item {
     // cover the mouse and the other buttons.
     property real naturalLabelWidth: Math.max(
         titleText.implicitWidth,
-        sublabelText.visible ? Math.min(sublabelText.implicitWidth, 220) : 0) + 20
+        sublabelText.visible ? Math.min(sublabelText.implicitWidth, 220) : 0) + 20 + iconRoom
     property real labelRoom: labelSide === "left"
                              ? cx + labelOffX - 14 - 8
                              : width - 8 - (cx + labelOffX + 6)
@@ -169,17 +171,28 @@ Item {
 
         Behavior on color { ColorAnimation { duration: 200 } }
 
+        AppIcon {
+            visible: hotspot.iconName !== ""
+            anchors {
+                left: parent.left; leftMargin: 10
+                verticalCenter: parent.verticalCenter
+            }
+            width: 18; height: 18
+            name: hotspot.iconName
+            iconColor: isSelected ? theme.accent : theme.textSecondary
+        }
+
         Column {
             id: labelCol
             anchors {
-                left: parent.left; leftMargin: 10
+                left: parent.left; leftMargin: 10 + hotspot.iconRoom
                 verticalCenter: parent.verticalCenter
             }
             spacing: 1
 
             Text {
                 id: titleText
-                width: hotspot.labelWidth - 20
+                width: hotspot.labelWidth - 20 - hotspot.iconRoom
                 elide: Text.ElideRight
                 // lm.strings read creates a binding dependency → auto-updates on language change
                 text: { var _lang = lm.strings; return lm.trButton(hotspot.label) }
@@ -193,7 +206,7 @@ Item {
                 font { family: uiState.fontFamily; pixelSize: 10 }
                 color: theme.textSecondary
                 visible: hotspot.sublabel !== ""
-                width: hotspot.labelWidth - 20
+                width: hotspot.labelWidth - 20 - hotspot.iconRoom
                 elide: Text.ElideRight
             }
         }

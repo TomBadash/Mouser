@@ -144,9 +144,9 @@ Pour afficher Mouser en français, ouvrez la page des réglages généraux (**Ge
 
 | Groupe | Actions |
 |---|---|
-| **Fenêtres et bureaux** | Changer de fenêtre, afficher le bureau, bureau précédent ou suivant, Vue des tâches (Windows), Activités (Linux), Mission Control, App Exposé, Launchpad et parcourir les bureaux (Mac) |
-| **Navigateur** | Page précédente, page suivante, nouvel onglet, fermer l’onglet, onglet suivant ou précédent (Windows et Mac) |
-| **Édition** | Copier, coller, couper, annuler, tout sélectionner, enregistrer, rechercher |
+| **Fenêtres et bureaux** | Changer de fenêtre, afficher le bureau, bureau précédent ou suivant, Vue des tâches (Windows), Activités (Linux), Mission Control, App Exposé, Launchpad et parcourir les bureaux (Mac), recherche (Windows et Mac), verrouiller l’écran |
+| **Navigateur** | Page précédente, page suivante, nouvel onglet, fermer l’onglet, rouvrir l’onglet fermé, actualiser, onglet suivant ou précédent (Windows et Mac) |
+| **Édition** | Copier, coller, couper, annuler, rétablir, tout sélectionner, enregistrer, rechercher, sélecteur d’emojis, historique du presse-papiers et saisie vocale (Windows) |
 | **Multimédia** | Augmenter ou baisser le volume, couper le son, lecture / pause, piste suivante ou précédente |
 | **Navigation** | Page précédente, page suivante, début, fin, zoom avant, zoom arrière |
 | **Souris** | Clic gauche, droit, central, retour ou avance |

@@ -142,9 +142,9 @@ Reconnect the mouse, then start Mouser with `./Mouser`. You do not need to run i
 
 | Group | Actions |
 |---|---|
-| **Windows and desktops** | Switch windows, show desktop, previous or next desktop, Task View (Windows), Activities (Linux), Mission Control, App Exposé, Launchpad and Cycle Desktops (Mac) |
-| **Browser** | Back, forward, new tab, close tab, next or previous tab (Windows and Mac) |
-| **Editing** | Copy, paste, cut, undo, select all, save, find |
+| **Windows and desktops** | Switch windows, show desktop, previous or next desktop, Task View (Windows), Activities (Linux), Mission Control, App Exposé, Launchpad and Cycle Desktops (Mac), search (Windows and Mac), lock screen |
+| **Browser** | Back, forward, new tab, close tab, reopen closed tab, reload, next or previous tab (Windows and Mac) |
+| **Editing** | Copy, paste, cut, undo, redo, select all, save, find, emoji picker, clipboard history and voice typing (Windows) |
 | **Media** | Volume up, volume down, mute, play / pause, next or previous track |
 | **Navigation** | Page Up, Page Down, Home, End, zoom in, zoom out |
 | **Mouse** | Left, right, middle, back or forward click |
