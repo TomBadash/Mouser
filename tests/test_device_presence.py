@@ -6,6 +6,7 @@ import unittest
 from core.device_presence import (
     DevicePresenceWatcher,
     enumerate_mouse_devices,
+    find_preview_device_info,
     match_present_profile,
 )
 from core.device_profiles import TECKNET_MS029_PROFILE
@@ -174,6 +175,31 @@ class DevicePresenceWatcherTests(unittest.TestCase):
         # Must not raise.
         watcher.poll_once()
         self.assertIs(watcher.present_profile, TECKNET_MS029_PROFILE)
+
+
+class PreviewDeviceInfoTests(unittest.TestCase):
+    def test_returns_profile_device_info_for_supported_mouse(self):
+        info = find_preview_device_info(
+            enumerate_fn=lambda: [_tecknet_info(product_string="TK-MS029 BT1")]
+        )
+
+        self.assertIsNotNone(info)
+        self.assertEqual(info.key, "tecknet_ms029")
+        self.assertEqual(info.display_name, "Tecknet MS029 Mouse")
+        self.assertEqual(info.ui_layout, "tecknet_ms029")
+        self.assertEqual(
+            tuple(info.supported_buttons), TECKNET_MS029_PROFILE.buttons
+        )
+
+    def test_returns_none_for_unknown_mouse_or_trackpad(self):
+        info = find_preview_device_info(
+            enumerate_fn=lambda: [
+                _tecknet_info(vendor=0x046D, product=0xC52B, product_string="Trackpad"),
+                _tecknet_info(vendor=0x1234, product=0x5678, product_string="Unknown mouse"),
+            ]
+        )
+
+        self.assertIsNone(info)
 
 
 if __name__ == "__main__":

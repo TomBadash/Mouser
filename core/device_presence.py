@@ -21,7 +21,7 @@ import time
 from dataclasses import dataclass
 
 from core import hid_gesture as _hid_gesture
-from core.device_profiles import resolve_device_profile
+from core.device_profiles import profile_to_device_info, resolve_device_profile
 
 HIDAPI_OK = bool(getattr(_hid_gesture, "HIDAPI_OK", False))
 _hid = getattr(_hid_gesture, "_hid", None)
@@ -130,6 +130,27 @@ def match_present_profile(refs):
         if profile is not None:
             return profile, ref
     return None
+
+
+def find_preview_device_info(enumerate_fn=None):
+    """Return ``ConnectedDeviceInfo`` for a recognised mouse, else ``None``.
+
+    Descriptive only: lets the UI show a connected mouse, its name and its
+    layout before remapping hooks are allowed to start (for example while macOS
+    Accessibility permission is still pending). Never starts input hooks.
+    """
+    matched = match_present_profile(enumerate_mouse_devices(enumerate_fn))
+    if not matched:
+        return None
+    profile, ref = matched
+    return profile_to_device_info(
+        profile,
+        vendor_id=ref.vendor_id,
+        product_id=ref.product_id,
+        product_name=ref.product_string,
+        transport=ref.transport,
+        source="hid-preview",
+    )
 
 
 class DevicePresenceWatcher:

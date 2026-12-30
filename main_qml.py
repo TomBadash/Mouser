@@ -1068,10 +1068,17 @@ def _runtime_launch_path() -> str:
     return os.path.abspath(__file__)
 
 
-def _schedule_engine_start(engine, *, accessibility_granted: bool) -> bool:
+def _schedule_engine_start(
+    engine, *, accessibility_granted: bool, on_engine_start=None
+) -> bool:
+    def _start_now():
+        if on_engine_start is not None:
+            on_engine_start()
+        engine.start()
+
     if accessibility_granted:
         QTimer.singleShot(0, lambda: (
-            engine.start(),
+            _start_now(),
             print("[Mouser] Engine started -- remapping is active"),
         ))
         return True
@@ -1083,7 +1090,7 @@ def _schedule_engine_start(engine, *, accessibility_granted: bool) -> bool:
     def _poll_accessibility():
         if is_process_trusted():
             timer.stop()
-            engine.start()
+            _start_now()
             print("[Mouser] Accessibility granted -- engine started")
 
     timer.timeout.connect(_poll_accessibility)
@@ -1334,7 +1341,15 @@ def main():
     accessibility_granted = _check_accessibility(locale_mgr)
 
     # ── Start engine AFTER window is ready (deferred) ──────────
-    _schedule_engine_start(engine, accessibility_granted=accessibility_granted)
+    _schedule_engine_start(
+        engine,
+        accessibility_granted=accessibility_granted,
+        on_engine_start=backend.stopUnprivilegedPreview,
+    )
+    if sys.platform == "darwin" and not accessibility_granted:
+        # Let the UI show the connected mouse even before macOS grants
+        # Accessibility; remapping stays off until engine.start() runs.
+        backend.startUnprivilegedPreview()
 
     # ── System Tray ────────────────────────────────────────────
     tray = QSystemTrayIcon(_tray_icon(), app)

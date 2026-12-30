@@ -1765,5 +1765,106 @@ class BackendListPropertyMemoizationTests(unittest.TestCase):
         self.assertIs(backend.knownApps, first)
 
 
+@unittest.skipIf(Backend is None, "PySide6 not installed in test environment")
+class BackendUnprivilegedPreviewTests(unittest.TestCase):
+    def setUp(self):
+        _ensure_qapp()
+
+    def _make_backend(self):
+        cfg = copy.deepcopy(DEFAULT_CONFIG)
+        engine = _FakeEngine()
+        engine.cfg = cfg
+        engine.hook = SimpleNamespace(_running=False)
+        with (
+            patch("ui.backend.load_config", return_value=cfg),
+            patch("ui.backend.save_config"),
+            patch("ui.backend.supports_login_startup", return_value=False),
+        ):
+            backend = Backend(engine=engine)
+        return engine, backend
+
+    @staticmethod
+    def _tecknet_device_info():
+        from core.device_profiles import TECKNET_MS029_PROFILE, profile_to_device_info
+
+        return profile_to_device_info(
+            TECKNET_MS029_PROFILE,
+            vendor_id=0x25A7,
+            product_id=0xFAA0,
+            product_name="TK-MS029 BT1",
+            transport="Bluetooth",
+        )
+
+    def test_preview_does_not_poll_until_started(self):
+        engine, backend = self._make_backend()
+        with patch("ui.backend.find_preview_device_info", return_value=self._tecknet_device_info()) as find:
+            self.assertFalse(backend._preview_timer.isActive())
+            backend._poll_unprivileged_preview()
+
+            find.assert_not_called()
+            self.assertFalse(backend.mouseConnected)
+
+    def test_preview_shows_connected_mouse_without_starting_engine(self):
+        engine, backend = self._make_backend()
+        info = self._tecknet_device_info()
+        try:
+            with patch("ui.backend.find_preview_device_info", return_value=info):
+                backend.startUnprivilegedPreview()
+
+                self.assertTrue(backend.mouseConnected)
+                self.assertEqual(backend.deviceDisplayName, "Tecknet MS029 Mouse")
+                self.assertEqual(backend.effectiveDeviceLayoutKey, "tecknet_ms029")
+                self.assertFalse(backend.hidFeaturesReady)
+                self.assertTrue(backend.hasInteractiveDeviceLayout)
+                self.assertTrue(backend.deviceHotspots)
+                btn_keys = {row["key"] for row in backend.buttons}
+                self.assertEqual(
+                    btn_keys,
+                    {"middle", "xbutton1", "xbutton2", "hscroll_left", "hscroll_right"},
+                )
+                self.assertEqual(engine.start_count, 0)
+                self.assertTrue(backend._preview_timer.isActive())
+        finally:
+            backend.stopUnprivilegedPreview()
+        self.assertFalse(backend._preview_timer.isActive())
+
+    def test_preview_clears_when_mouse_disappears(self):
+        engine, backend = self._make_backend()
+        info = self._tecknet_device_info()
+        try:
+            with patch("ui.backend.find_preview_device_info", side_effect=[info, None]):
+                backend.startUnprivilegedPreview()
+                self.assertTrue(backend.mouseConnected)
+
+                backend._poll_unprivileged_preview()
+                self.assertFalse(backend.mouseConnected)
+                self.assertFalse(backend.hidFeaturesReady)
+        finally:
+            backend.stopUnprivilegedPreview()
+
+    def test_preview_stops_and_defers_to_engine_once_hook_running(self):
+        engine, backend = self._make_backend()
+        info = self._tecknet_device_info()
+        with patch("ui.backend.find_preview_device_info", return_value=info):
+            backend.startUnprivilegedPreview()
+            self.assertTrue(backend.mouseConnected)
+
+            engine.hook._running = True
+            engine.device_connected = True
+            engine.connected_device = info
+            backend._poll_unprivileged_preview()
+
+            self.assertFalse(backend._preview_enabled)
+            self.assertFalse(backend._preview_timer.isActive())
+            self.assertTrue(backend.mouseConnected)
+
+            # Once preview has handed off, engine state owns the connection.
+            engine.device_connected = False
+            engine.connected_device = None
+            backend._handleConnectionChange(False)
+            self.assertFalse(backend.mouseConnected)
+            backend.stopUnprivilegedPreview()
+
+
 if __name__ == "__main__":
     unittest.main()

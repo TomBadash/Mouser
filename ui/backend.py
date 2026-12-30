@@ -26,6 +26,7 @@ from core.config import (
 )
 from core import app_catalog
 from core.device_layouts import get_device_layout, get_manual_layout_choices
+from core.device_presence import find_preview_device_info
 from core.key_capture import create_super_key_guard
 from core.key_registry import (
     ShortcutParseError,
@@ -230,6 +231,7 @@ def _normalize_directory_path(path: str) -> str:
 
 BATTERY_ALERT_LEVELS = (20, 5)
 BATTERY_ALERT_REARM_LEVEL = 30
+UNPRIVILEGED_PREVIEW_INTERVAL_MS = 1500
 
 
 class Backend(QObject):
@@ -292,6 +294,11 @@ class Backend(QObject):
         engine_cfg = getattr(engine, "cfg", None) if engine is not None else None
         self._cfg = engine_cfg if isinstance(engine_cfg, dict) else load_config()
         self._mouse_connected = False
+        self._preview_device = None
+        self._preview_enabled = False
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setInterval(UNPRIVILEGED_PREVIEW_INTERVAL_MS)
+        self._preview_timer.timeout.connect(self._poll_unprivileged_preview)
         self._device_display_name = "Logitech mouse"
         self._connected_device_key = ""
         self._device_layout_override_key = ""
@@ -2517,10 +2524,58 @@ class Backend(QObject):
                 f"Mouse {'connected' if connected else 'disconnected'}"
             )
 
+    def startUnprivilegedPreview(self):
+        """Show a connected supported mouse before remapping hooks may run.
+
+        Used on macOS while Accessibility permission is pending so the UI
+        shows the real mouse and its layout instead of an empty state. Never
+        calls ``engine.start()``; stops itself as soon as the engine hook runs.
+        """
+        self._preview_enabled = True
+        self._poll_unprivileged_preview()
+        if self._preview_enabled:
+            self._preview_timer.start()
+
+    def stopUnprivilegedPreview(self):
+        """Stop preview polling so the engine owns device state again."""
+        self._preview_enabled = False
+        self._preview_timer.stop()
+
+    def _engine_hook_running(self):
+        if not self._engine:
+            return False
+        hook = getattr(self._engine, "hook", None)
+        return getattr(hook, "_running", False) is True
+
+    def _poll_unprivileged_preview(self):
+        if not self._preview_enabled:
+            return
+        if self._engine_hook_running():
+            self.stopUnprivilegedPreview()
+            self._preview_device = None
+            self._handleConnectionChange(
+                bool(getattr(self._engine, "device_connected", False))
+            )
+            return
+        try:
+            info = find_preview_device_info()
+        except Exception as exc:  # pragma: no cover - defensive
+            print(f"[Backend] Device preview poll failed: {exc}", file=sys.stderr)
+            info = self._preview_device
+        self._preview_device = info
+        prev_hid_ready = self._hid_features_ready
+        self._handleConnectionChange(info is not None)
+        if self._hid_features_ready:
+            self._hid_features_ready = False
+        if self._hid_features_ready != prev_hid_ready:
+            self.hidFeaturesReadyChanged.emit()
+
     def _resolved_connected_device(self):
         device = getattr(self._engine, "connected_device", None) if self._engine else None
         if device is not None:
             return device
+        if self._preview_enabled and self._preview_device is not None:
+            return self._preview_device
         if sys.platform != "linux" or not self._engine:
             return None
         hook = getattr(self._engine, "hook", None)

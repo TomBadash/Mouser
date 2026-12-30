@@ -543,6 +543,52 @@ class MacOSQuitAndAccessibilityTests(unittest.TestCase):
         callback()
         engine.start.assert_called_once()
 
+    def test_engine_start_invokes_handoff_hook_before_starting(self):
+        engine = MagicMock()
+        order = []
+        engine.start.side_effect = lambda: order.append("engine.start")
+
+        class _FakeTimer:
+            last = None
+
+            def __init__(self):
+                _FakeTimer.last = self
+                self.timeout = SimpleNamespace(connect=self._connect)
+                self.stopped = False
+
+            def _connect(self, cb):
+                self.callback = cb
+
+            def setInterval(self, ms):
+                pass
+
+            def start(self):
+                pass
+
+            def stop(self):
+                self.stopped = True
+
+        trusted = iter([False, True])
+        with (
+            patch.object(main_qml, "QTimer", _FakeTimer),
+            patch.object(main_qml, "is_process_trusted", side_effect=lambda: next(trusted)),
+        ):
+            started = main_qml._schedule_engine_start(
+                engine,
+                accessibility_granted=False,
+                on_engine_start=lambda: order.append("stop_preview"),
+            )
+
+            self.assertFalse(started)
+            timer = _FakeTimer.last
+            timer.callback()
+            self.assertEqual(order, [])
+
+            timer.callback()
+            self.assertTrue(timer.stopped)
+            self.assertEqual(order, ["stop_preview", "engine.start"])
+            engine.start.assert_called_once()
+
     def test_accessibility_check_exception_fails_closed(self):
         locale_mgr = SimpleNamespace(tr=lambda key: key)
 
