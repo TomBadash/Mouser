@@ -520,7 +520,7 @@ Item {
                                         model: backend.hapticEnabledActions
                                         delegate: ActionChip {
                                             actionId: modelData.id
-                                            actionLabel: modelData.label
+                                            actionLabel: (lm.strings, lm.trAction(modelData.label))
                                             isCurrent: true
                                             enabled: backend.hapticEnabled
                                             onPicked: backend.setActionHaptic(modelData.id, false)
@@ -566,7 +566,7 @@ Item {
                                         model: backend.hapticAvailableActions
                                         delegate: ActionChip {
                                             actionId: modelData.id
-                                            actionLabel: modelData.label
+                                            actionLabel: (lm.strings, lm.trAction(modelData.label))
                                             isCurrent: false
                                             enabled: backend.hapticEnabled
                                             onPicked: backend.setActionHaptic(modelData.id, true)
@@ -671,7 +671,7 @@ Item {
                                         model: backend.hapticEnabledButtons
                                         delegate: ActionChip {
                                             actionId: modelData.key
-                                            actionLabel: modelData.label
+                                            actionLabel: (lm.strings, lm.trButton(modelData.label))
                                             isCurrent: true
                                             enabled: backend.hapticEnabled
                                             onPicked: backend.setButtonHaptic(modelData.key, false)
@@ -717,7 +717,7 @@ Item {
                                         model: backend.hapticAvailableButtons
                                         delegate: ActionChip {
                                             actionId: modelData.key
-                                            actionLabel: modelData.label
+                                            actionLabel: (lm.strings, lm.trButton(modelData.label))
                                             isCurrent: false
                                             enabled: backend.hapticEnabled
                                             onPicked: backend.setButtonHaptic(modelData.key, true)

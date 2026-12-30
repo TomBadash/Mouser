@@ -150,7 +150,7 @@ ApplicationWindow {
 
                             Accessible.role: Accessible.Button
                             Accessible.name: lm.strings[modelData.tipKey] || modelData.tipKey
-                            Accessible.description: "Open " + (lm.strings[modelData.tipKey] || modelData.tipKey)
+                            Accessible.description: lm.strings["nav.open"].arg(Accessible.name)
 
                             Keys.onReturnPressed: root.openPage(modelData.page)
                             Keys.onEnterPressed: root.openPage(modelData.page)
@@ -234,7 +234,7 @@ ApplicationWindow {
 
                     Accessible.role: Accessible.Button
                     Accessible.name: lm.strings["nav.about"] || "About"
-                    Accessible.description: "Open " + (lm.strings["nav.about"] || "About")
+                    Accessible.description: lm.strings["nav.open"].arg(Accessible.name)
 
                     Keys.onReturnPressed: aboutDialog.open()
                     Keys.onEnterPressed: aboutDialog.open()
@@ -723,6 +723,6 @@ ApplicationWindow {
 
     Connections {
         target: backend
-        function onStatusMessage(msg) { toast.show(msg) }
+        function onStatusMessage(msg) { toast.show(lm.trStatus(msg)) }
     }
 }

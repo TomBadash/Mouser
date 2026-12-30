@@ -21,7 +21,7 @@
 ![Bluetooth, Logi Bolt and Unifying](https://img.shields.io/badge/connects%20by-Bluetooth%20%7C%20Bolt%20%7C%20Unifying-475569?style=flat-square)
 [![Sponsor](https://img.shields.io/badge/sponsor-%E2%9D%A4-ea4aaa?style=flat-square)](https://github.com/sponsors/TomBadash)
 
-[English](README.md) · **简体中文**
+[English](README.md) · [Français](README_FR.md) · **简体中文**
 
 [下载](#下载) · [开始使用](#开始使用) · [功能](#功能) · [支持的鼠标](#支持的鼠标) · [帮助](#帮助) · [参与贡献](#参与贡献)
 
@@ -133,7 +133,7 @@
 | 🌀 **滚动** | 在逐格滚动和自由滚动之间切换，由智能切换 (SmartShift) 自动选择，或反转方向。 |
 | 📸 **截图** | 截取区域或全屏，保存到剪贴板或文件。 |
 | 🔋 **电量** | 查看电量，并在 20% 和 5% 时收到提醒。 |
-| 🌗 **外观与语言** | 浅色和深色主题。支持英文、简体中文和繁体中文。 |
+| 🌗 **外观与语言** | 浅色和深色主题。支持英文、法文、简体中文和繁体中文。 |
 
 <details>
 <summary><b>可以指定给按键的全部动作</b></summary>

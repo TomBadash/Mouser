@@ -850,7 +850,7 @@ Item {
                         color: scrollPage.theme.textSecondary
                     }
 
-                    Row {
+                    Flow {
                         width: parent.width
                         spacing: 10
 
