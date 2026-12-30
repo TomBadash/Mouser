@@ -126,6 +126,19 @@ RING_ICON_MAP: dict[str, str] = {
     "none":                   "minus",
 }
 
+# Icons of the action categories in the settings page.
+RING_CATEGORY_ICONS: dict[str, str] = {
+    "Browser":    "globe",
+    "Editing":    "pencil-simple",
+    "Media":      "music-notes",
+    "Mouse":      "mouse",
+    "Navigation": "compass",
+    "Screenshot": "camera",
+    "Scroll":     "mouse-scroll",
+    "Custom":     "keyboard",
+    "Other":      "dots-three-circle",
+}
+
 _ICON_DIR = Path(__file__).resolve().parent.parent / "images" / "icons" / "ring"
 
 

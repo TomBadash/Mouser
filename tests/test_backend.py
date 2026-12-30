@@ -1797,6 +1797,20 @@ class BackendListPropertyMemoizationTests(unittest.TestCase):
         self.assertEqual(backend.actionsRingSlots, ["copy"] + ["none"] * 7)
         self.assertEqual(backend.actionsRingSlotLabels, [""] * 8)
 
+    def test_ring_action_categories_hold_every_action_with_an_icon(self):
+        from ui.actions_ring_overlay import RING_CATEGORY_ICONS
+        icons = Path(__file__).resolve().parents[1] / "images" / "icons"
+        backend = self._build()
+        categories = backend.ringActionCategories
+        self.assertEqual(categories[-1]["category"], "Other")
+        self.assertCountEqual(
+            [a["id"] for c in categories for a in c["actions"]],
+            [a["id"] for a in backend.allActions])
+        for category in categories:
+            self.assertIn(category["category"], RING_CATEGORY_ICONS)
+            for item in (category, *category["actions"]):
+                self.assertTrue((icons / f'{item["icon"]}.svg').is_file())
+
 
 @unittest.skipIf(Backend is None, "PySide6 not installed in test environment")
 class BackendGnomeFocusTests(unittest.TestCase):

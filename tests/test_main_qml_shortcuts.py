@@ -7,6 +7,9 @@ MAIN_QML = (ROOT / "ui" / "qml" / "Main.qml").read_text(encoding="utf-8")
 MOUSE_PAGE_QML = (ROOT / "ui" / "qml" / "MousePage.qml").read_text(
     encoding="utf-8"
 )
+RING_PAGE_QML = (ROOT / "ui" / "qml" / "ActionsRingConfig.qml").read_text(
+    encoding="utf-8"
+)
 
 
 class MainQmlShortcutGuardTests(unittest.TestCase):
@@ -24,6 +27,13 @@ class MainQmlShortcutGuardTests(unittest.TestCase):
             MAIN_QML.count("enabled: root.visible && !root.shortcutsBlocked"),
             3,
         )
+
+    def test_ring_page_blocks_shortcuts_and_closes_its_panel_first(self):
+        self.assertIn("|| ringPage.hasBlockingDialog", MAIN_QML)
+        self.assertIn("ringPage.item.closePanel()", MAIN_QML)
+        self.assertIn("function closePanel()", RING_PAGE_QML)
+        self.assertIn(
+            "hasBlockingDialog: ringKeyCaptureDialog.visible", RING_PAGE_QML)
 
 
 if __name__ == "__main__":

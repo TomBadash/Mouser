@@ -35,6 +35,7 @@ ApplicationWindow {
     property real hoveredNavCenterY: 0
     readonly property bool shortcutsBlocked: aboutDialog.visible
                                             || mousePageView.hasBlockingDialog
+                                            || ringPage.hasBlockingDialog
 
     property var navModel: {
         var items = [
@@ -289,6 +290,9 @@ ApplicationWindow {
                 source: "HapticPage.qml"
             }
             Loader {
+                id: ringPage
+                readonly property bool hasBlockingDialog:
+                    item !== null && item.hasBlockingDialog
                 active: (root.currentPage === 3 || item) && backend.actionsRingActive
                 source: "ActionsRingConfig.qml"
             }
@@ -699,7 +703,12 @@ ApplicationWindow {
         sequence: "Escape"
         context: Qt.WindowShortcut
         enabled: root.visible && !root.shortcutsBlocked
-        onActivated: root.dismiss()
+        onActivated: {
+            // The ring's action panel closes first.
+            if (root.currentPage === 3 && ringPage.item && ringPage.item.closePanel())
+                return
+            root.dismiss()
+        }
     }
 
     Connections {
