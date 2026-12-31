@@ -233,7 +233,7 @@ mouser/
 ├── build_macos_app.sh           # macOS bundle build + icon/signing flow
 ├── packaging/linux/             # 69-mouser-logitech.rules + install-linux-permissions.sh
 ├── .github/workflows/
-│   ├── ci.yml                   # CI checks (compile, tests, QML lint)
+│   ├── ci.yml                   # CI checks (compile, QML lint, tests on Linux, Windows, macOS)
 │   ├── codeql.yml               # CodeQL vulnerability scan
 │   ├── pr-security.yml          # Blocks sensitive PRs until the owner adds `security-approved`
 │   └── release.yml              # Automated release builds (Windows / macOS arm64+intel / Linux)

@@ -1,5 +1,6 @@
 import copy
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -173,8 +174,9 @@ class BackendDeviceLayoutTests(unittest.TestCase):
     def test_device_image_source_uses_encoded_file_url(self):
         backend = self._make_backend(root_dir="/tmp/Mouser Build")
 
+        # abspath adds the drive letter on Windows.
         expected = QUrl.fromLocalFile(
-            "/tmp/Mouser Build/images/icons/mouse-simple.svg"
+            os.path.abspath("/tmp/Mouser Build/images/icons/mouse-simple.svg")
         ).toString()
 
         self.assertEqual(backend.deviceImageSource, expected)

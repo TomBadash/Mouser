@@ -584,7 +584,9 @@ class HidRequestReplyMatchingTests(unittest.TestCase):
         result, _ = self._request(listener, [other_request], timeout_ms=200)
 
         self.assertIsNone(result)
-        self.assertGreaterEqual(time.monotonic() - start, 0.2)
+        # It waited for the timeout. The margin is for the Windows clock, which
+        # moves in steps of about 16 ms.
+        self.assertGreaterEqual(time.monotonic() - start, 0.15)
 
 
 class HidExtraDivertUpdateTests(unittest.TestCase):
