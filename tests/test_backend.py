@@ -1722,7 +1722,7 @@ class BackendListPropertyMemoizationTests(unittest.TestCase):
     def test_mappings_changed_invalidates_buttons_cache(self):
         backend = self._build()
         before = backend.buttons
-        backend.mappingsChanged.emit()
+        backend._notify_mappings_changed()
         after = backend.buttons
         self.assertIsNot(before, after)
         self.assertEqual(before, after)
@@ -1732,7 +1732,7 @@ class BackendListPropertyMemoizationTests(unittest.TestCase):
         buttons_before = backend.buttons
         cats_before = backend.actionCategories
         actions_before = backend.allActions
-        backend.deviceLayoutChanged.emit()
+        backend._notify_device_layout_changed()
         self.assertIsNot(backend.buttons, buttons_before)
         self.assertIsNot(backend.actionCategories, cats_before)
         self.assertIsNot(backend.allActions, actions_before)
@@ -1743,25 +1743,102 @@ class BackendListPropertyMemoizationTests(unittest.TestCase):
         backend.activeProfileChanged.emit()
         self.assertIsNot(backend.profiles, before)
 
+    def test_profile_list_binding_sees_add_delete_and_browse_immediately(self):
+        from PySide6.QtQml import QQmlComponent, QQmlEngine
+
+        _ensure_qapp()
+        backend = self._build()
+        engine = QQmlEngine()
+        engine.rootContext().setContextProperty("backend", backend)
+        component = QQmlComponent(engine)
+        component.setData(b"""
+            import QtQml
+            QtObject {
+                property var model: backend ? backend.profiles : []
+                property string names: model.map(row => row.name).join(",")
+            }
+        """, QUrl())
+        view = component.create()
+        self.assertIsNotNone(view, component.errorString())
+        self.assertEqual(view.property("names"), "default")
+        entry = {"id": "test.editor", "label": "Editor", "path": "/Applications/Editor.app"}
+        with (
+            patch("core.config.save_config"),
+            patch("ui.backend.app_catalog.get_app_catalog", return_value=[entry]),
+            patch("ui.backend.app_catalog.resolve_app_spec", return_value=entry),
+            patch("ui.backend.get_icon_for_exe", return_value=""),
+            patch("PySide6.QtWidgets.QFileDialog.getOpenFileName",
+                  return_value=(entry["path"], "")),
+        ):
+            backend.addProfile(entry["id"])
+            self.assertEqual(view.property("names"), "default,editor")
+            backend.deleteProfile("editor")
+            self.assertEqual(view.property("names"), "default")
+            backend.browseForAppProfile()
+            self.assertEqual(view.property("names"), "default,editor")
+
+    def test_button_action_and_app_bindings_see_changes_immediately(self):
+        from PySide6.QtQml import QQmlComponent, QQmlEngine
+
+        _ensure_qapp()
+        backend = self._build()
+        engine = QQmlEngine()
+        engine.rootContext().setContextProperty("backend", backend)
+        component = QQmlComponent(engine)
+        component.setData(b"""
+            import QtQml
+            QtObject {
+                property string middle: backend.buttons.filter(b => b.key === "middle")
+                                               .map(b => b.actionId).join(",")
+                property string keys: backend.buttons.map(b => b.key).join(",")
+                property string actions: backend.allActions.map(a => a.id).join(",")
+                property string apps: backend.knownApps.map(a => a.label).join(",")
+            }
+        """, QUrl())
+        entry = {"id": "test.editor", "label": "Editor", "path": "/Applications/Editor.app"}
+        with (
+            patch("core.config.save_config"),
+            patch("ui.backend.save_config"),
+            patch("ui.backend.app_catalog.get_app_catalog", return_value=[]) as catalog,
+            patch("ui.backend.get_icon_for_exe", return_value=""),
+        ):
+            view = component.create()
+            self.assertIsNotNone(view, component.errorString())
+            self.assertNotEqual(view.property("middle"), "copy")
+            backend.setMapping("middle", "copy")
+            self.assertEqual(view.property("middle"), "copy")
+
+            self.assertIn("toggle_smart_shift", view.property("actions").split(","))
+            backend._effective_supported_buttons = ("middle",)
+            backend._notify_mappings_changed()
+            backend._notify_device_layout_changed()
+            self.assertEqual(view.property("keys"), "middle")
+            self.assertNotIn("toggle_smart_shift", view.property("actions").split(","))
+
+            self.assertEqual(view.property("apps"), "")
+            catalog.return_value = [entry]
+            backend.refreshKnownAppsSilently()
+            self.assertEqual(view.property("apps"), "Editor")
+
     def test_known_apps_changed_invalidates_known_apps_cache(self):
         backend = self._build()
         before = backend.knownApps
-        backend.knownAppsChanged.emit()
+        backend._notify_known_apps_changed()
         self.assertIsNot(backend.knownApps, before)
 
     def test_profiles_cache_not_invalidated_by_unrelated_signals(self):
         backend = self._build()
         first = backend.profiles
-        backend.knownAppsChanged.emit()
-        backend.mappingsChanged.emit()
+        backend._notify_known_apps_changed()
+        backend._notify_mappings_changed()
         self.assertIs(backend.profiles, first)
 
     def test_known_apps_cache_not_invalidated_by_unrelated_signals(self):
         backend = self._build()
         first = backend.knownApps
         backend.profilesChanged.emit()
-        backend.mappingsChanged.emit()
-        backend.deviceLayoutChanged.emit()
+        backend._notify_mappings_changed()
+        backend._notify_device_layout_changed()
         self.assertIs(backend.knownApps, first)
 
     def test_ring_size_keeps_the_main_directions(self):
