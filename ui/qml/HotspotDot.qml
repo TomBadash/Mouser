@@ -21,6 +21,8 @@ Item {
 
     property string label: ""
     property string sublabel: ""
+    property string iconName: ""          // icon of the current action
+    readonly property real iconRoom: iconName ? 28 : 0
     property string labelSide: "right"    // "left" or "right"
     property real labelOffX: 120          // x offset for annotation
     property real labelOffY: -30          // y offset for annotation
@@ -31,6 +33,7 @@ Item {
 
     property bool isSelected: isHScroll ? mousePage.selectedButton === "hscroll_left"
                                         : mousePage.selectedButton === buttonKey
+    property bool isPressed: false        // held down on the real mouse
     property bool isHovered: dotMa.containsMouse
     property real labelHeight: labelCol.implicitHeight + 14
     // The offsets place each label beside the mouse. In a narrow window the
@@ -38,7 +41,7 @@ Item {
     // cover the mouse and the other buttons.
     property real naturalLabelWidth: Math.max(
         titleText.implicitWidth,
-        sublabelText.visible ? Math.min(sublabelText.implicitWidth, 220) : 0) + 20
+        sublabelText.visible ? Math.min(sublabelText.implicitWidth, 220) : 0) + 20 + iconRoom
     property real labelRoom: labelSide === "left"
                              ? cx + labelOffX - 14 - 8
                              : width - 8 - (cx + labelOffX + 6)
@@ -69,6 +72,24 @@ Item {
     Keys.onReturnPressed: triggerSelection()
     Keys.onEnterPressed: triggerSelection()
     Keys.onSpacePressed: triggerSelection()
+
+    // ── Light while the real button is held ───────────────────
+    Rectangle {
+        x: cx - width / 2
+        y: cy - height / 2
+        width: 52; height: 52; radius: 26
+        color: Qt.alpha(theme.accent, 0.45)
+        border { width: 2; color: theme.accentHover }
+        opacity: isPressed ? 1 : 0
+        scale: isPressed ? 1 : 0.5
+        // On at once, off slowly, so that a short click is seen too.
+        Behavior on opacity {
+            NumberAnimation { duration: isPressed ? 40 : 450; easing.type: Easing.InQuad }
+        }
+        Behavior on scale {
+            NumberAnimation { duration: isPressed ? 90 : 450; easing.type: Easing.OutQuad }
+        }
+    }
 
     // ── Glow ring ─────────────────────────────────────────────
     Rectangle {
@@ -164,22 +185,33 @@ Item {
                   ? Qt.rgba(0, 0.83, 0.67, 0.12)
                   : Qt.rgba(0.82, 0.97, 0.93, 0.9))
                           : uiState.darkMode ? Qt.rgba(0, 0, 0, 0.35) : Qt.rgba(1, 1, 1, 0.92)
-        border.width: isSelected || hotspot.activeFocus ? 1 : 0
-        border.color: Qt.rgba(0, 0.83, 0.67, 0.3)
+        border.width: isPressed ? 2 : isSelected || hotspot.activeFocus ? 1 : 0
+        border.color: isPressed ? theme.accent : Qt.rgba(0, 0.83, 0.67, 0.3)
 
         Behavior on color { ColorAnimation { duration: 200 } }
+
+        AppIcon {
+            visible: hotspot.iconName !== ""
+            anchors {
+                left: parent.left; leftMargin: 10
+                verticalCenter: parent.verticalCenter
+            }
+            width: 18; height: 18
+            name: hotspot.iconName
+            iconColor: isSelected ? theme.accent : theme.textSecondary
+        }
 
         Column {
             id: labelCol
             anchors {
-                left: parent.left; leftMargin: 10
+                left: parent.left; leftMargin: 10 + hotspot.iconRoom
                 verticalCenter: parent.verticalCenter
             }
             spacing: 1
 
             Text {
                 id: titleText
-                width: hotspot.labelWidth - 20
+                width: hotspot.labelWidth - 20 - hotspot.iconRoom
                 elide: Text.ElideRight
                 // lm.strings read creates a binding dependency → auto-updates on language change
                 text: { var _lang = lm.strings; return lm.trButton(hotspot.label) }
@@ -193,7 +225,7 @@ Item {
                 font { family: uiState.fontFamily; pixelSize: 10 }
                 color: theme.textSecondary
                 visible: hotspot.sublabel !== ""
-                width: hotspot.labelWidth - 20
+                width: hotspot.labelWidth - 20 - hotspot.iconRoom
                 elide: Text.ElideRight
             }
         }

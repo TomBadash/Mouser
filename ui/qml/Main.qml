@@ -704,7 +704,9 @@ ApplicationWindow {
         context: Qt.WindowShortcut
         enabled: root.visible && !root.shortcutsBlocked
         onActivated: {
-            // The ring's action panel closes first.
+            // An open action panel closes first.
+            if (root.currentPage === 0 && mousePageView.closePanel())
+                return
             if (root.currentPage === 3 && ringPage.item && ringPage.item.closePanel())
                 return
             root.dismiss()

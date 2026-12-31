@@ -248,9 +248,13 @@ if sys.platform == "win32":
     VK_N = 0x4E
     VK_F = 0x46
     VK_D = 0x44
+    VK_H = 0x48
+    VK_R = 0x52
+    VK_Y = 0x59
 
     VK_OEM_PLUS = 0xBB    # '=/+' main-row key (Ctrl+= zooms in)
     VK_OEM_MINUS = 0xBD   # '-/_' main-row key (Ctrl+- zooms out)
+    VK_OEM_PERIOD = 0xBE  # '.' main-row key (Win+. opens the emoji panel)
 
     class KEYBDINPUT(Structure):
         _fields_ = [
@@ -531,6 +535,46 @@ if sys.platform == "win32":
             "keys": [VK_CONTROL, VK_F],
             "category": "Editing",
         },
+        "redo": {
+            "label": "Redo (Ctrl+Y)",
+            "keys": [VK_CONTROL, VK_Y],
+            "category": "Editing",
+        },
+        "emoji_picker": {
+            "label": "Emoji Picker (Win+.)",
+            "keys": [VK_LWIN, VK_OEM_PERIOD],
+            "category": "Editing",
+        },
+        "clipboard_history": {
+            "label": "Clipboard History (Win+V)",
+            "keys": [VK_LWIN, VK_V],
+            "category": "Editing",
+        },
+        "voice_typing": {
+            "label": "Voice Typing (Win+H)",
+            "keys": [VK_LWIN, VK_H],
+            "category": "Editing",
+        },
+        "reopen_tab": {
+            "label": "Reopen Closed Tab (Ctrl+Shift+T)",
+            "keys": [VK_CONTROL, VK_SHIFT, VK_T],
+            "category": "Browser",
+        },
+        "reload_page": {
+            "label": "Reload Page (Ctrl+R)",
+            "keys": [VK_CONTROL, VK_R],
+            "category": "Browser",
+        },
+        "system_search": {
+            "label": "Search (Win+S)",
+            "keys": [VK_LWIN, VK_S],
+            "category": "Navigation",
+        },
+        "lock_screen": {
+            "label": "Lock Screen",
+            "keys": [],
+            "category": "Navigation",
+        },
         "win_d": {
             "label": "Show Desktop (Win+D)",
             "keys": [VK_LWIN, VK_D],
@@ -718,6 +762,10 @@ if sys.platform == "win32":
                 inject_mouse_up(action_id)
                 return
             if request_screenshot_action(action_id):
+                return
+            if action_id == "lock_screen":
+                # Windows ignores Win+L when an app sends it.
+                ctypes.windll.user32.LockWorkStation()
                 return
             action = ACTIONS.get(action_id)
             if not action or not action["keys"]:
@@ -1230,6 +1278,36 @@ elif sys.platform == "darwin":
             "keys": [kVK_Command, kVK_ANSI_F],
             "category": "Editing",
         },
+        "redo": {
+            "label": "Redo (Cmd+Shift+Z)",
+            "keys": [kVK_Command, kVK_Shift, kVK_ANSI_Z],
+            "category": "Editing",
+        },
+        "emoji_picker": {
+            "label": "Emoji Picker (Ctrl+Cmd+Space)",
+            "keys": [kVK_Control, kVK_Command, kVK_Space],
+            "category": "Editing",
+        },
+        "reopen_tab": {
+            "label": "Reopen Closed Tab (Cmd+Shift+T)",
+            "keys": [kVK_Command, kVK_Shift, kVK_ANSI_T],
+            "category": "Browser",
+        },
+        "reload_page": {
+            "label": "Reload Page (Cmd+R)",
+            "keys": [kVK_Command, 0x0F],   # kVK_ANSI_R
+            "category": "Browser",
+        },
+        "system_search": {
+            "label": "Spotlight (Cmd+Space)",
+            "keys": [kVK_Command, kVK_Space],
+            "category": "Navigation",
+        },
+        "lock_screen": {
+            "label": "Lock Screen",
+            "keys": [kVK_Control, kVK_Command, 0x0C],   # kVK_ANSI_Q
+            "category": "Navigation",
+        },
         "win_d": {
             "label": "Mission Control (Ctrl+Up)",
             "keys": [kVK_Control, kVK_UpArrow],
@@ -1496,6 +1574,7 @@ elif sys.platform == "linux":
     KEY_0 = 11
     KEY_MINUS = 12
     KEY_EQUAL = 13
+    KEY_DOT = 52
     KEY_A = 30; KEY_B = 48; KEY_C = 46; KEY_D = 32; KEY_E = 18
     KEY_F = 33; KEY_G = 34; KEY_H = 35; KEY_I = 23; KEY_J = 36
     KEY_K = 37; KEY_L = 38; KEY_M = 50; KEY_N = 49; KEY_O = 24
@@ -1531,7 +1610,7 @@ elif sys.platform == "linux":
         KEY_PAGEUP, KEY_PAGEDOWN, KEY_HOME, KEY_END,
         KEY_0, KEY_1, KEY_2, KEY_3, KEY_4,
         KEY_5, KEY_6, KEY_7, KEY_8, KEY_9,
-        KEY_MINUS, KEY_EQUAL,
+        KEY_MINUS, KEY_EQUAL, KEY_DOT,
         KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H, KEY_I,
         KEY_J, KEY_K, KEY_L, KEY_M, KEY_N, KEY_O, KEY_P, KEY_Q, KEY_R,
         KEY_S, KEY_T, KEY_U, KEY_V, KEY_W, KEY_X, KEY_Y, KEY_Z,
@@ -1729,6 +1808,31 @@ elif sys.platform == "linux":
             "label": "Find (Ctrl+F)",
             "keys": [KEY_LEFTCTRL, KEY_F],
             "category": "Editing",
+        },
+        "redo": {
+            "label": "Redo (Ctrl+Shift+Z)",
+            "keys": [KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_Z],
+            "category": "Editing",
+        },
+        "emoji_picker": {
+            "label": "Emoji Picker (Super+.)",
+            "keys": [KEY_LEFTMETA, KEY_DOT],
+            "category": "Editing",
+        },
+        "reopen_tab": {
+            "label": "Reopen Closed Tab (Ctrl+Shift+T)",
+            "keys": [KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_T],
+            "category": "Browser",
+        },
+        "reload_page": {
+            "label": "Reload Page (Ctrl+R)",
+            "keys": [KEY_LEFTCTRL, KEY_R],
+            "category": "Browser",
+        },
+        "lock_screen": {
+            "label": "Lock Screen",
+            "keys": [KEY_LEFTMETA, KEY_L],
+            "category": "Navigation",
         },
         "win_d": {
             "label": "Show Desktop (Super+D)",

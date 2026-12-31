@@ -1296,6 +1296,11 @@ class Engine:
         """Register ``cb(message: str)`` invoked for status messages."""
         self._status_cb = cb
 
+    def set_button_activity_callback(self, cb):
+        """Register ``cb(button_key, down)`` for physical presses, or None."""
+        if hasattr(self.hook, "set_button_activity_callback"):
+            self.hook.set_button_activity_callback(cb)
+
     def set_gesture_event_callback(self, cb):
         """Register ``cb(event: dict)`` invoked for structured gesture debug events."""
         self._gesture_event_cb = cb

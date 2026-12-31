@@ -264,6 +264,7 @@ class Backend(QObject):
     gnomeFocusExtensionChanged = Signal()
     updateInstallChanged = Signal()
     superKeyHeldChanged = Signal()
+    buttonActivity = Signal(str, bool)
 
     # Internal cross-thread signals
     _profileSwitchRequest = Signal(str)
@@ -272,6 +273,7 @@ class Backend(QObject):
     _batteryChangeRequest = Signal(int, bool)
     _debugMessageRequest = Signal(str)
     _gestureEventRequest = Signal(object)
+    _buttonActivityRequest = Signal(str, bool)
     _smartShiftReadRequest = Signal()
     _statusMessageRequest = Signal(str)
     _updateAvailableRequest = Signal(str, str, bool, object)
@@ -370,6 +372,8 @@ class Backend(QObject):
             self._handleDebugMessage, Qt.QueuedConnection)
         self._gestureEventRequest.connect(
             self._handleGestureEvent, Qt.QueuedConnection)
+        self._buttonActivityRequest.connect(
+            self.buttonActivity, Qt.QueuedConnection)
         self._smartShiftReadRequest.connect(
             self._handleSmartShiftRead, Qt.QueuedConnection)
         self._statusMessageRequest.connect(
@@ -404,7 +408,6 @@ class Backend(QObject):
         # subset of caches that depends on it; reads after the next emit
         # rebuild lazily.
         self.mappingsChanged.connect(self._invalidate_buttons_cache)
-        self.profilesChanged.connect(self._invalidate_profiles_cache)
         self.activeProfileChanged.connect(self._invalidate_profiles_cache)
         self.knownAppsChanged.connect(self._invalidate_known_apps_cache)
         self.deviceLayoutChanged.connect(self._invalidate_device_dependent_caches)
@@ -505,6 +508,11 @@ class Backend(QObject):
 
     def _invalidate_profiles_cache(self) -> None:
         self._profiles_cache = None
+
+    def _notify_profiles_changed(self) -> None:
+        # QML can re-read the model before Python slots on the same signal run.
+        self._invalidate_profiles_cache()
+        self.profilesChanged.emit()
 
     def _invalidate_known_apps_cache(self) -> None:
         self._known_apps_cache = None
@@ -1326,7 +1334,7 @@ class Backend(QObject):
     def profiles(self):
         """Profile snapshots for the QML profile selector.
 
-        Cached -- invalidated by ``profilesChanged`` (catalog churn) and
+        Cached -- invalidated before ``profilesChanged`` (catalog churn) and
         ``activeProfileChanged`` (the ``isActive`` flag per row). The
         compute path walks every profile's apps and resolves each through
         ``get_icon_for_exe`` and ``app_catalog.get_app_label`` -- both
@@ -1745,7 +1753,7 @@ class Backend(QObject):
                                 profile=profileName)
         if self._engine:
             self._engine.reload_mappings()
-        self.profilesChanged.emit()
+        self._notify_profiles_changed()
         self.mappingsChanged.emit()
         self.statusMessage.emit("Saved")
 
@@ -2221,6 +2229,14 @@ class Backend(QObject):
         )
         self.debugEventsEnabledChanged.emit()
 
+    @Slot(bool)
+    def setButtonActivityWanted(self, wanted):
+        """The mouse page asks for physical presses only while it is visible."""
+        if self._engine and hasattr(self._engine, "set_button_activity_callback"):
+            # The signal posts from the hook thread to the Qt main thread.
+            self._engine.set_button_activity_callback(
+                self._buttonActivityRequest.emit if wanted else None)
+
     @Slot()
     def clearDebugLog(self):
         self._debug_lines = []
@@ -2257,7 +2273,7 @@ class Backend(QObject):
         self._cfg = create_profile(self._cfg, safe_name, label=label, apps=[app_spec])
         if self._engine:
             self._engine.cfg = self._cfg
-        self.profilesChanged.emit()
+        self._notify_profiles_changed()
         self.statusMessage.emit("Profile created")
 
     @Slot()
@@ -2293,7 +2309,7 @@ class Backend(QObject):
         self._cfg = create_profile(self._cfg, safe_name, label=label, apps=[app_spec])
         if self._engine:
             self._engine.cfg = self._cfg
-        self.profilesChanged.emit()
+        self._notify_profiles_changed()
         self.statusMessage.emit("Profile created")
 
     @Slot()
@@ -2309,7 +2325,7 @@ class Backend(QObject):
         if self._engine:
             self._engine.cfg = self._cfg
             self._engine.reload_mappings()
-        self.profilesChanged.emit()
+        self._notify_profiles_changed()
         self.statusMessage.emit("Profile deleted")
 
     @Slot(str, result=list)
@@ -2640,7 +2656,7 @@ class Backend(QObject):
         self._cfg["active_profile"] = profile_name
         self.activeProfileChanged.emit()
         self.mappingsChanged.emit()
-        self.profilesChanged.emit()
+        self._notify_profiles_changed()
         self.statusMessage.emit(f"Profile: {profile_name}")
 
     @Slot(int)
