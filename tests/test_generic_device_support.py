@@ -493,8 +493,8 @@ class BackendPlainHidDeviceTests(unittest.TestCase):
         self.assertTrue(
             backend.deviceImageSource.endswith("tecknet-mice/ms029/mouse.png")
         )
-        self.assertEqual(backend.deviceImageWidth, 248)
-        self.assertEqual(backend.deviceImageHeight, 400)
+        self.assertEqual(backend.deviceImageWidth, 460)
+        self.assertEqual(backend.deviceImageHeight, 282)
 
     def test_hidpp_only_surfaces_stay_hidden_for_plain_hid_device(self):
         device = profile_to_device_info(

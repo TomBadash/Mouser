@@ -163,24 +163,28 @@ GENERIC_MOUSE_BUTTONS_LAYOUT = {
 }
 
 # Tecknet TK-MS029: original AI-generated illustration created for Mouser
-# with OpenAI image generation in the style of the MX Master cutout (no logos,
-# transparent background), saved as images/tecknet-mice/ms029/mouse.png
-# (988x1591 RGBA).  This three-quarter view shows the main wheel, the side
-# thumbwheel and both side buttons.  Hotspot centres were measured on the
-# 988x1591 PNG: main wheel (680, 322), front/upper side button (354, 675),
-# rear/lower side button (398, 832), side thumbwheel (478, 770).
+# with OpenAI image generation (no logos or text, transparent background),
+# saved as images/tecknet-mice/ms029/mouse.png (1586x971 RGBA).  Wide landscape
+# three-quarter view matching the real TK-MS029 shape and pose (nose on the
+# left, main wheel on the left button shelf, large metallic side thumbwheel on
+# the thumb hump above the side buttons, palm rest to the right).  Hotspot
+# centres were measured on the 1586x971 PNG: main wheel (376, 392),
+# front/upper side button (1068, 435), rear/lower side button (912, 534),
+# side thumbwheel (966, 321).
 #
-# Button set mirrors the MX Master 3S layout minus the gesture button (this
-# mouse has none): wheel click, back/forward, and horizontal scroll from the
-# thumbwheel.  The side wheel reports AC Pan, which macOS delivers as a plain
-# horizontal scroll event, so it is remapped through the same OS hook path as
-# the buttons.
+# Button set covers the four controls remappable on this mouse: wheel click,
+# back/forward, and horizontal scroll from the thumbwheel.  The side wheel
+# reports AC Pan, which macOS delivers as a plain horizontal scroll event,
+# so it is remapped through the same OS hook path as the buttons.  The layout
+# box uses image_width=460 like the landscape MX family layout and centres in
+# the 420 px tall MousePage image area, with label placement mirroring the MX
+# page (Middle/Forward labels on the left, Horizontal scroll/Back on the right).
 TECKNET_MS029_LAYOUT = {
     "key": "tecknet_ms029",
     "label": "Tecknet MS029",
     "image_asset": "tecknet-mice/ms029/mouse.png",
-    "image_width": 248,
-    "image_height": 400,
+    "image_width": 460,
+    "image_height": 282,
     "interactive": True,
     "manual_selectable": True,
     "note": (
@@ -193,41 +197,41 @@ TECKNET_MS029_LAYOUT = {
             "buttonKey": "middle",
             "label": "Middle button",
             "summaryType": "mapping",
-            "normX": 0.6883,
-            "normY": 0.2024,
-            "labelSide": "right",
-            "labelOffX": 74,
-            "labelOffY": -44,
+            "normX": 0.2371,
+            "normY": 0.4037,
+            "labelSide": "left",
+            "labelOffX": -105,
+            "labelOffY": -10,
         },
         {
             "buttonKey": "xbutton2",
             "label": "Forward button",
             "summaryType": "mapping",
-            "normX": 0.3583,
-            "normY": 0.4243,
+            "normX": 0.6734,
+            "normY": 0.448,
             "labelSide": "left",
-            "labelOffX": -63,
-            "labelOffY": -80,
+            "labelOffX": -306,
+            "labelOffY": 65,
         },
         {
             "buttonKey": "xbutton1",
             "label": "Back button",
             "summaryType": "mapping",
-            "normX": 0.4028,
-            "normY": 0.523,
-            "labelSide": "left",
-            "labelOffX": -90,
-            "labelOffY": 60,
+            "normX": 0.575,
+            "normY": 0.5499,
+            "labelSide": "right",
+            "labelOffX": 206,
+            "labelOffY": 40,
         },
         {
             "buttonKey": "hscroll_left",
             "label": "Horizontal scroll",
             "summaryType": "hscroll",
-            "normX": 0.4838,
-            "normY": 0.484,
+            "normX": 0.6091,
+            "normY": 0.3306,
             "labelSide": "right",
-            "labelOffX": 135,
-            "labelOffY": 55,
+            "labelOffX": 190,
+            "labelOffY": -35,
             "isHScroll": True,
         },
     ],

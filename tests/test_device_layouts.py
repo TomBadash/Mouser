@@ -348,6 +348,10 @@ class PlainHidLayoutTests(unittest.TestCase):
         self.assertEqual(spots["hscroll_left"]["label"], "Horizontal scroll")
         self.assertIs(spots["hscroll_left"]["isHScroll"], True)
         self.assertEqual(spots["hscroll_left"]["summaryType"], "hscroll")
+        self.assertEqual(spots["middle"]["labelSide"], "left")
+        self.assertEqual(spots["xbutton2"]["labelSide"], "left")
+        self.assertEqual(spots["hscroll_left"]["labelSide"], "right")
+        self.assertEqual(spots["xbutton1"]["labelSide"], "right")
         for spot in layout["hotspots"]:
             self.assertNotIn("isVScroll", spot)
             self.assertNotIn("dotScale", spot)
@@ -376,15 +380,17 @@ class PlainHidLayoutTests(unittest.TestCase):
         )
         layout = get_device_layout("tecknet_ms029")
         spots = {h["buttonKey"]: h for h in layout["hotspots"]}
+        self.assertEqual(layout["image_width"], 460)
         expected_px = {
-            "middle": (680, 322),
-            "xbutton2": (354, 675),
-            "xbutton1": (398, 832),
-            "hscroll_left": (478, 770),
+            "middle": (376, 392),
+            "xbutton2": (1068, 435),
+            "xbutton1": (912, 534),
+            "hscroll_left": (966, 321),
         }
         with Image.open(image_path) as img:
             img = img.convert("RGBA")
             w, h = img.size
+            self.assertGreater(w, h)  # landscape pose matching real mouse
             for key, (ex, ey) in expected_px.items():
                 with self.subTest(control=key):
                     spot = spots[key]
@@ -394,17 +400,21 @@ class PlainHidLayoutTests(unittest.TestCase):
                     self.assertAlmostEqual(py, ey, delta=3.0)
                     r, g, b, alpha = img.getpixel((round(px), round(py)))
                     luma = 0.299 * r + 0.587 * g + 0.114 * b
-                    if key == "middle":
+                    if key in ("middle", "hscroll_left"):
                         self.assertGreater(alpha, 240)
-                        self.assertGreater(luma, 180)
+                        self.assertGreater(luma, 150)
                     elif key in ("xbutton1", "xbutton2"):
                         self.assertGreater(alpha, 240)
                         self.assertLess(luma, 95)
 
-        order = ("middle", "xbutton2", "xbutton1")
-        ys = [spots[k]["normY"] for k in order]
-        self.assertLess(ys[0], ys[1])
-        self.assertLess(ys[1], ys[2])
+        # Main wheel sits on the left shelf left of the side buttons; thumbwheel
+        # sits above the side buttons; upper side button is xbutton2, lower is
+        # xbutton1 (per verified HID report descriptor buttons 5 and 4).
+        self.assertLess(spots["middle"]["normX"], spots["xbutton1"]["normX"])
+        self.assertLess(spots["hscroll_left"]["normY"], spots["xbutton2"]["normY"])
+        self.assertLess(spots["hscroll_left"]["normY"], spots["xbutton1"]["normY"])
+        self.assertLess(spots["xbutton2"]["normY"], spots["xbutton1"]["normY"])
+        self.assertLess(spots["xbutton1"]["normX"], spots["xbutton2"]["normX"])
 
     def test_spot_spacing_and_label_spacing(self):
         layout = get_device_layout("tecknet_ms029")

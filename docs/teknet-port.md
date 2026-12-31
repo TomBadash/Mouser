@@ -198,26 +198,31 @@ connected, and `tecknet_ms029` is selected automatically for profiled mice.
 * **`tecknet_ms029`** (`TECKNET_MS029_LAYOUT`): four hotspots on
   `images/tecknet-mice/ms029/mouse.png`:
   * `middle` — label `"Middle button"`, `summaryType: "mapping"` (opens the
-    normal middle button editor on click), at measured wheel centre `(680, 322)`
-    (`normX: 0.6883`, `normY: 0.2024`).
+    normal middle button editor on click), at measured wheel centre `(376, 392)`
+    (`normX: 0.2371`, `normY: 0.4037`).
   * `xbutton2` — `"Forward button"` (front/upper side button, HID button 5),
-    measured `(354, 675)` (`normX: 0.3583`, `normY: 0.4243`).
+    measured `(1068, 435)` (`normX: 0.6734`, `normY: 0.448`).
   * `xbutton1` — `"Back button"` (rear/lower side button, HID button 4),
-    measured `(398, 832)` (`normX: 0.4028`, `normY: 0.523`).
+    measured `(912, 534)` (`normX: 0.575`, `normY: 0.5499`).
   * `hscroll_left` — `"Horizontal scroll"`, `summaryType: "hscroll"`,
-    `isHScroll: True`, measured `(478, 770)` (`normX: 0.4838`, `normY: 0.484`).
+    `isHScroll: True`, measured `(966, 321)` (`normX: 0.6091`, `normY: 0.3306`).
 
-  The PNG is **988×1591** RGBA; layout `image_width`/`image_height` are `248`
-  and `400` (same logical box as the MX Master 3S layout, aspect ratio matched
-  to the PNG, fits the 420 px tall QML image area). Hotspots are far enough
-  apart that the default 16 px dot in `HotspotDot.qml` suffices: no `dotScale`,
-  no `isVScroll`, and no changes to `ui/qml/*` or `ui/backend.py`.
+  The PNG is **1586×971** RGBA; layout `image_width`/`image_height` are `460`
+  and `282` (same `460` logical width as the landscape `mx_master` layout and
+  centred in the 420 px tall QML image area, aspect ratio matched to the PNG).
+  Labels mirror the MX layout placement: `middle` and `xbutton2` (`labelSide:
+  "left"`) on the left, `hscroll_left` and `xbutton1` (`labelSide: "right"`) on
+  the right, with offsets that keep label cards separated. Hotspots are far
+  enough apart that the default 16 px dot in `HotspotDot.qml` suffices: no
+  `dotScale`, no `isVScroll`, and no changes to `ui/qml/*` or `ui/backend.py`.
 
   **Artwork provenance:** `images/tecknet-mice/ms029/mouse.png` is an original
   illustration generated for Mouser with OpenAI image generation (`gpt-6-luna`)
-  in the style of the project's MX Master cutout (transparent background, no
-  logos or text). It is not derived from Tecknet's website renders and is
-  shipped under Mouser's MIT license.
+  in a wide landscape three-quarter pose matching the real TK-MS029 shape (main
+  wheel on the left button shelf, large metallic side thumbwheel above two
+  side buttons, blue indicator LEDs, no logos or text). It is an original AI
+  creation, not derived from Tecknet's website renders, and is shipped under
+  Mouser's MIT license.
 
 * **`generic_mouse_buttons`** (`GENERIC_MOUSE_BUTTONS_LAYOUT`): manual-only
   fallback layout on `icons/mouse-simple.svg` with hotspots for `middle`,
