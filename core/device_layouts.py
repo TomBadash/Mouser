@@ -101,6 +101,138 @@ GENERIC_MOUSE_LAYOUT = {
     "hotspots": [],
 }
 
+# Interactive layout for plain HID mice (no HID++).  Only the buttons such a
+# mouse can actually send get hotspots: middle, back, forward, and an optional
+# extra top button reported by the OS as dpi_switch (a sixth OS button, found
+# on some plain HID mice).  Positions follow images/icons/mouse-simple.svg:
+# the body spans x 0.19-0.81 with the wheel at x 0.5, y 0.25-0.44.
+GENERIC_MOUSE_BUTTONS_LAYOUT = {
+    "key": "generic_mouse_buttons",
+    "label": "Generic 5-button mouse",
+    "image_asset": "icons/mouse-simple.svg",
+    "image_width": 260,
+    "image_height": 260,
+    "interactive": True,
+    "manual_selectable": True,
+    "note": (
+        "Plain HID mouse: buttons are remapped through the OS mouse hook. "
+        "No gesture button, no software DPI, no battery."
+    ),
+    "hotspots": [
+        {
+            "buttonKey": "middle",
+            "label": "Middle button",
+            "summaryType": "mapping",
+            "normX": 0.50,
+            "normY": 0.34,
+            "labelSide": "right",
+            "labelOffX": 140,
+            "labelOffY": -20,
+        },
+        {
+            "buttonKey": "dpi_switch",
+            "label": "DPI button",
+            "summaryType": "mapping",
+            "normX": 0.50,
+            "normY": 0.16,
+            "labelSide": "right",
+            "labelOffX": 140,
+            "labelOffY": -110,
+        },
+        {
+            "buttonKey": "xbutton1",
+            "label": "Back button",
+            "summaryType": "mapping",
+            "normX": 0.27,
+            "normY": 0.48,
+            "labelSide": "left",
+            "labelOffX": -180,
+            "labelOffY": -20,
+        },
+        {
+            "buttonKey": "xbutton2",
+            "label": "Forward button",
+            "summaryType": "mapping",
+            "normX": 0.27,
+            "normY": 0.62,
+            "labelSide": "left",
+            "labelOffX": -180,
+            "labelOffY": 30,
+        },
+    ],
+}
+
+# Tecknet TK-MS029: original AI-generated illustration created for Mouser
+# with OpenAI image generation in the style of the MX Master cutout (no logos,
+# transparent background), saved as images/tecknet-mice/ms029/mouse.png
+# (988x1591 RGBA).  This three-quarter view shows the main wheel, the side
+# thumbwheel and both side buttons.  Hotspot centres were measured on the
+# 988x1591 PNG: main wheel (680, 322), front/upper side button (354, 675),
+# rear/lower side button (398, 832), side thumbwheel (478, 770).
+#
+# Button set mirrors the MX Master 3S layout minus the gesture button (this
+# mouse has none): wheel click, back/forward, and horizontal scroll from the
+# thumbwheel.  The side wheel reports AC Pan, which macOS delivers as a plain
+# horizontal scroll event, so it is remapped through the same OS hook path as
+# the buttons.
+TECKNET_MS029_LAYOUT = {
+    "key": "tecknet_ms029",
+    "label": "Tecknet MS029",
+    "image_asset": "tecknet-mice/ms029/mouse.png",
+    "image_width": 248,
+    "image_height": 400,
+    "interactive": True,
+    "manual_selectable": True,
+    "note": (
+        "Plain HID mouse: the wheel click, the two side buttons and the side "
+        "scroll wheel are remapped through the OS mouse hook. No gesture "
+        "button, no software DPI, no battery."
+    ),
+    "hotspots": [
+        {
+            "buttonKey": "middle",
+            "label": "Middle button",
+            "summaryType": "mapping",
+            "normX": 0.6883,
+            "normY": 0.2024,
+            "labelSide": "right",
+            "labelOffX": 74,
+            "labelOffY": -44,
+        },
+        {
+            "buttonKey": "xbutton2",
+            "label": "Forward button",
+            "summaryType": "mapping",
+            "normX": 0.3583,
+            "normY": 0.4243,
+            "labelSide": "left",
+            "labelOffX": -63,
+            "labelOffY": -80,
+        },
+        {
+            "buttonKey": "xbutton1",
+            "label": "Back button",
+            "summaryType": "mapping",
+            "normX": 0.4028,
+            "normY": 0.523,
+            "labelSide": "left",
+            "labelOffX": -90,
+            "labelOffY": 60,
+        },
+        {
+            "buttonKey": "hscroll_left",
+            "label": "Horizontal scroll",
+            "summaryType": "hscroll",
+            "normX": 0.4838,
+            "normY": 0.484,
+            "labelSide": "right",
+            "labelOffX": 135,
+            "labelOffY": 55,
+            "isHScroll": True,
+        },
+    ],
+}
+
 MX_ANYWHERE_LAYOUT = {
     "key": "mx_anywhere",
     "label": "MX Anywhere family",
@@ -213,6 +345,8 @@ DEVICE_LAYOUTS = {
     "mx_anywhere": MX_ANYWHERE_LAYOUT,
     "mx_vertical": MX_VERTICAL_LAYOUT,
     "generic_mouse": GENERIC_MOUSE_LAYOUT,
+    "generic_mouse_buttons": GENERIC_MOUSE_BUTTONS_LAYOUT,
+    "tecknet_ms029": TECKNET_MS029_LAYOUT,
     **LOGI_DEVICE_LAYOUTS,
 }
 

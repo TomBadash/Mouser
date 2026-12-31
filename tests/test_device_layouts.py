@@ -1,5 +1,10 @@
+import math
 import unittest
 from pathlib import Path
+
+from PIL import Image
+
+from core.device_profiles import TECKNET_MS029_PROFILE, iter_device_profiles
 
 from core.device_layouts import _FAMILY_FALLBACKS, get_device_layout, get_manual_layout_choices
 from core.logi_device_catalog import LOGI_DEVICE_LAYOUTS
@@ -279,6 +284,146 @@ class DeviceLayoutTests(unittest.TestCase):
         )
         self.assertIn("hscroll_left", hotspot_keys)
         self.assertIn("mode_shift", hotspot_keys)
+
+
+class PlainHidLayoutTests(unittest.TestCase):
+    def test_generic_mouse_buttons_layout_is_interactive_and_selectable(self):
+        layout = get_device_layout("generic_mouse_buttons")
+
+        self.assertTrue(layout["interactive"])
+        self.assertTrue(layout["manual_selectable"])
+        self.assertEqual(layout["key"], "generic_mouse_buttons")
+        self.assertEqual(layout["image_asset"], "icons/mouse-simple.svg")
+        self.assertIn(
+            {"key": "generic_mouse_buttons", "label": layout["label"]},
+            get_manual_layout_choices(),
+        )
+
+    def test_generic_mouse_buttons_hotspots_are_plain_hid_buttons(self):
+        layout = get_device_layout("generic_mouse_buttons")
+        hotspots = layout["hotspots"]
+        hotspot_keys = {h["buttonKey"] for h in hotspots}
+
+        self.assertEqual(
+            hotspot_keys,
+            {"middle", "xbutton1", "xbutton2", "dpi_switch"},
+        )
+        self.assertNotIn("gesture", hotspot_keys)
+        self.assertNotIn("mode_shift", hotspot_keys)
+        for spot in hotspots:
+            self.assertNotIn("isVScroll", spot)
+
+
+    def test_tecknet_layout_matches_profile_buttons(self):
+        layout = get_device_layout(TECKNET_MS029_PROFILE.ui_layout)
+        hotspot_keys = {h["buttonKey"] for h in layout["hotspots"]}
+
+        self.assertEqual(hotspot_keys, {"middle", "xbutton1", "xbutton2", "hscroll_left"})
+        self.assertTrue(hotspot_keys.issubset(set(TECKNET_MS029_PROFILE.buttons)))
+        self.assertIn("hscroll_right", TECKNET_MS029_PROFILE.buttons)
+
+    def test_every_profile_layout_has_an_asset_and_supported_hotspots(self):
+        image_root = Path(__file__).resolve().parents[1] / "images"
+        for profile in iter_device_profiles():
+            with self.subTest(profile=profile.key):
+                layout = get_device_layout(profile.ui_layout)
+                self.assertTrue(layout["interactive"])
+                asset_path = image_root / layout["image_asset"]
+                self.assertTrue(asset_path.is_file())
+                for spot in layout["hotspots"]:
+                    self.assertIn(spot["buttonKey"], profile.buttons)
+                    self.assertNotIn("isVScroll", spot)
+
+
+    def test_tecknet_layout_uses_artwork_and_middle_button(self):
+        layout = get_device_layout("tecknet_ms029")
+        spots = {h["buttonKey"]: h for h in layout["hotspots"]}
+
+        self.assertEqual(layout["label"], "Tecknet MS029")
+        self.assertEqual(layout["image_asset"], "tecknet-mice/ms029/mouse.png")
+        self.assertTrue(layout["manual_selectable"])
+        self.assertEqual(set(spots), {"middle", "xbutton2", "xbutton1", "hscroll_left"})
+        self.assertEqual(spots["middle"]["label"], "Middle button")
+        self.assertEqual(spots["middle"]["summaryType"], "mapping")
+        self.assertEqual(spots["hscroll_left"]["label"], "Horizontal scroll")
+        self.assertIs(spots["hscroll_left"]["isHScroll"], True)
+        self.assertEqual(spots["hscroll_left"]["summaryType"], "hscroll")
+        for spot in layout["hotspots"]:
+            self.assertNotIn("isVScroll", spot)
+            self.assertNotIn("dotScale", spot)
+
+
+    def test_tecknet_artwork_dimensions_match_layout_aspect_ratio(self):
+        image_path = (
+            Path(__file__).resolve().parents[1]
+            / "images" / "tecknet-mice" / "ms029" / "mouse.png"
+        )
+        layout = get_device_layout("tecknet_ms029")
+        self.assertTrue(image_path.is_file())
+        with Image.open(image_path) as img:
+            self.assertEqual(img.mode, "RGBA")
+            w, h = img.size
+
+        aspect_png = w / h
+        aspect_layout = layout["image_width"] / layout["image_height"]
+        self.assertAlmostEqual(aspect_png, aspect_layout, places=2)
+        self.assertLessEqual(layout["image_height"], 420)
+
+    def test_tecknet_hotspot_positions_land_on_measured_controls(self):
+        image_path = (
+            Path(__file__).resolve().parents[1]
+            / "images" / "tecknet-mice" / "ms029" / "mouse.png"
+        )
+        layout = get_device_layout("tecknet_ms029")
+        spots = {h["buttonKey"]: h for h in layout["hotspots"]}
+        expected_px = {
+            "middle": (680, 322),
+            "xbutton2": (354, 675),
+            "xbutton1": (398, 832),
+            "hscroll_left": (478, 770),
+        }
+        with Image.open(image_path) as img:
+            img = img.convert("RGBA")
+            w, h = img.size
+            for key, (ex, ey) in expected_px.items():
+                with self.subTest(control=key):
+                    spot = spots[key]
+                    px = spot["normX"] * w
+                    py = spot["normY"] * h
+                    self.assertAlmostEqual(px, ex, delta=3.0)
+                    self.assertAlmostEqual(py, ey, delta=3.0)
+                    r, g, b, alpha = img.getpixel((round(px), round(py)))
+                    luma = 0.299 * r + 0.587 * g + 0.114 * b
+                    if key == "middle":
+                        self.assertGreater(alpha, 240)
+                        self.assertGreater(luma, 180)
+                    elif key in ("xbutton1", "xbutton2"):
+                        self.assertGreater(alpha, 240)
+                        self.assertLess(luma, 95)
+
+        order = ("middle", "xbutton2", "xbutton1")
+        ys = [spots[k]["normY"] for k in order]
+        self.assertLess(ys[0], ys[1])
+        self.assertLess(ys[1], ys[2])
+
+    def test_spot_spacing_and_label_spacing(self):
+        layout = get_device_layout("tecknet_ms029")
+        spots = layout["hotspots"]
+        iw = float(layout["image_width"])
+        ih = float(layout["image_height"])
+        for i, a in enumerate(spots):
+            for b in spots[i + 1:]:
+                d = math.hypot((a["normX"] - b["normX"]) * iw, (a["normY"] - b["normY"]) * ih)
+                self.assertGreater(d, 20.0)
+        sides = {}
+        for s in spots:
+            side = s.get("labelSide", "right")
+            y = ih * s["normY"] + s.get("labelOffY", 0)
+            sides.setdefault(side, []).append(y)
+        for vals in sides.values():
+            vals.sort()
+            for a, b in zip(vals, vals[1:]):
+                self.assertGreaterEqual(b - a, 35.0)
 
 
 if __name__ == "__main__":

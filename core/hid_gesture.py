@@ -64,6 +64,14 @@ if HIDAPI_OK:
         _HID_API_STYLE = "hid"
 
 
+# Process-wide serialization of hidapi enumerate/open/open_path/close.
+# Per hidapi's threading notes, these entry points must not run concurrently
+# from different threads.  Both DevicePresenceWatcher (via device_presence)
+# and HidGestureListener hold this RLock around every hidapi enumerate, open
+# and close call.  It is reentrant so nested calls on one thread never deadlock
+# and never acquires other locks while held (no lock-order inversion).
+HID_API_SERIAL_LOCK = threading.RLock()
+
 _LOG_ONCE_KEYS = set()
 _ATEXIT_LISTENERS = weakref.WeakSet()
 _ATEXIT_REGISTERED = False
@@ -1325,7 +1333,7 @@ class HidGestureListener:
         d = self._dev
         if d:
             try:
-                with _AutoreleasePool():
+                with HID_API_SERIAL_LOCK, _AutoreleasePool():
                     d.close()
             except Exception:
                 pass
@@ -1474,7 +1482,7 @@ class HidGestureListener:
 
         if HIDAPI_OK and _BACKEND_PREFERENCE in ("auto", "hidapi"):
             try:
-                with _AutoreleasePool():
+                with HID_API_SERIAL_LOCK, _AutoreleasePool():
                     raw_infos = list(_hid.enumerate(LOGI_VID, 0))
                 if not raw_infos:
                     _log_once(
@@ -3423,25 +3431,25 @@ class HidGestureListener:
 
             for transport, open_info in open_attempts:
                 try:
-                    if transport.startswith("iokit"):
-                        d = _MacNativeHidDevice(
-                            pid,
-                            usage_page=open_info.get("usage_page", 0),
-                            usage=open_info.get("usage", 0),
-                            transport=open_info.get("transport"),
-                        )
-                        d.open()
-                    else:
-                        if not HIDAPI_OK:
-                            continue
-                        if sys.platform.startswith("linux"):
-                            path = open_info.get("path")
-                            _log_once(
-                                ("hid-path-access", _device_path_display(path)),
-                                "[HidGesture] HID path access before open: "
-                                f"{_format_linux_device_access(path)}",
+                    with HID_API_SERIAL_LOCK, _AutoreleasePool():
+                        if transport.startswith("iokit"):
+                            d = _MacNativeHidDevice(
+                                pid,
+                                usage_page=open_info.get("usage_page", 0),
+                                usage=open_info.get("usage", 0),
+                                transport=open_info.get("transport"),
                             )
-                        with _AutoreleasePool():
+                            d.open()
+                        else:
+                            if not HIDAPI_OK:
+                                continue
+                            if sys.platform.startswith("linux"):
+                                path = open_info.get("path")
+                                _log_once(
+                                    ("hid-path-access", _device_path_display(path)),
+                                    "[HidGesture] HID path access before open: "
+                                    f"{_format_linux_device_access(path)}",
+                                )
                             if _HID_API_STYLE == "hidapi":
                                 d = _hid.device()
                                 d.open_path(open_info["path"])
@@ -3777,7 +3785,7 @@ class HidGestureListener:
 
             # Couldn't use this interface -- close and try next
             try:
-                with _AutoreleasePool():
+                with HID_API_SERIAL_LOCK, _AutoreleasePool():
                     self._dev.close()
             except Exception:
                 pass
@@ -3986,7 +3994,7 @@ class HidGestureListener:
             self._undivert()
             try:
                 if self._dev:
-                    with _AutoreleasePool():
+                    with HID_API_SERIAL_LOCK, _AutoreleasePool():
                         self._dev.close()
             except Exception:
                 pass

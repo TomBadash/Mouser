@@ -1,0 +1,214 @@
+"""
+Vendor-agnostic device profiles for mice that do not speak HID++.
+
+Upstream Mouser identifies devices through the Logitech catalog
+(``core/logi_devices.py``) plus live HID++ discovery.  That path can only ever
+describe Logitech hardware: the HID++ listener enumerates VID 0x046D only and
+every capability (gesture CIDs, software DPI, wheel features) comes from HID++
+feature reports.
+
+This module adds a second, deliberately small registry for the other half of
+the world: plain HID mice.  A profile is pure data -- vendor/product ids,
+optional name patterns, the config button keys the mouse physically has, and
+the UI layout to draw for it.  Presence detection lives in
+``core/device_presence.py``; nothing here talks to hardware.
+
+Design rules (see docs/teknet-port.md):
+
+* The Logitech catalog is *not* rewritten.  ``resolve_device_profile`` only
+  answers questions about non-HID++ mice.
+* Profiles never claim a button the mouse cannot send.  A profile with
+  ``supports_dpi=False`` gets no software DPI control even if the mouse has a
+  DPI control on its body (that control then never reaches the host, and the
+  buttons the mouse does report -- e.g. its side buttons -- are listed as
+  ``xbutton1``/``xbutton2`` and go through the ordinary mouse hook).
+* Matching is conservative: exact vendor + product id first, then vendor +
+  name pattern.  Name alone never matches across vendors, so an unrelated
+  device that happens to share a word is never hijacked.  Both the product
+  ids and the name patterns are restricted to hardware-verified models.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from core.logi_devices import (
+    DEFAULT_DPI_MAX,
+    DEFAULT_DPI_MIN,
+    GENERIC_BUTTONS,
+    ConnectedDeviceInfo,
+)
+
+
+@dataclass(frozen=True)
+class DeviceProfile:
+    """Static description of a non-HID++ mouse."""
+
+    key: str
+    display_name: str
+    vendor_ids: tuple[int, ...]
+    product_ids: tuple[int, ...] = ()
+    # Case-insensitive substrings of the HID product string.  Only consulted
+    # when the vendor id already matches.
+    name_patterns: tuple[str, ...] = ()
+    buttons: tuple[str, ...] = GENERIC_BUTTONS
+    ui_layout: str = "generic_mouse_buttons"
+    # HID++ is Logitech's vendor protocol; a plain HID mouse never has it.
+    hidpp: bool = False
+    supports_gesture: bool = False
+    # Software DPI control needs HID++ feature 0x2201.  A mouse with a DPI
+    # button still reports False here: the button is remappable, the sensor
+    # resolution is not.
+    supports_dpi: bool = False
+    supports_battery: bool = False
+    dpi_min: int = DEFAULT_DPI_MIN
+    dpi_max: int = DEFAULT_DPI_MAX
+
+    def matches(self, vendor_id=None, product_id=None, product_name=None) -> bool:
+        if vendor_id is None:
+            return False
+        try:
+            vendor = int(vendor_id)
+        except (TypeError, ValueError):
+            return False
+        if vendor not in self.vendor_ids:
+            return False
+        if product_id is not None:
+            try:
+                pid = int(product_id)
+            except (TypeError, ValueError):
+                pid = None
+            if pid is not None and pid in self.product_ids:
+                return True
+        normalized = _normalize_name(product_name)
+        if normalized:
+            return any(
+                _normalize_name(pattern) in normalized
+                for pattern in self.name_patterns
+                if pattern
+            )
+        return False
+
+
+def _normalize_name(value) -> str:
+    if not value:
+        return ""
+    return " ".join(str(value).strip().lower().replace("_", " ").split())
+
+
+TECKNET_BUTTONS = ("middle", "xbutton1", "xbutton2", "hscroll_left", "hscroll_right")
+
+# Tecknet TK-MS029 (BEKEN radio, verified on real hardware over BLE as
+# "TK-MS029 BT1", VID 0x25A7 / PID 0xFAA0).  Its HID report descriptor exposes
+# exactly five button bits and one AC Pan usage:
+#
+#   button 1 = left, 2 = right, 3 = wheel click,
+#   button 4 = rear side button (below the side wheel),
+#   button 5 = front side button (below the side wheel),
+#   AC Pan   = the side scroll wheel (horizontal scroll, no button).
+#
+# So the two side buttons are ordinary OS buttons (xbutton1/xbutton2), the
+# side wheel drives horizontal scrolling, and there is no sixth button event:
+# the mouse's DPI levels are changed on the device, not reported to the host.
+# The profile claims exactly those five controls -- the same set the MX Master
+# 3S layout uses, minus its gesture button.  Matching is deliberately narrow:
+# only PID 0xFAA0 or a vendor-matched name containing "tk-ms029", so other
+# BEKEN-based mice and other Tecknet models are never claimed.
+TECKNET_MS029_PROFILE = DeviceProfile(
+    key="tecknet_ms029",
+    display_name="Tecknet MS029 Mouse",
+    # 0x25A7 is BEKEN, the OEM radio vendor id seen on the TK-MS029; only the
+    # verified TK-MS029 product id 0xFAA0 and "tk-ms029" name are matched.
+    vendor_ids=(0x25A7,),
+    product_ids=(0xFAA0,),
+    name_patterns=("tk-ms029",),
+    buttons=TECKNET_BUTTONS,
+    ui_layout="tecknet_ms029",
+    # Six on-device DPI levels up to 4800; the sensor is set on the mouse, so
+    # these values are metadata only (supports_dpi stays False).
+    dpi_max=4800,
+)
+
+# Fallback profile: any mouse the user explicitly assigns a layout to.  It
+# claims only the three buttons every mouse has, so it can never advertise a
+# control the hardware cannot send.
+GENERIC_MOUSE_PROFILE = DeviceProfile(
+    key="generic_hid_mouse",
+    display_name="Generic mouse",
+    vendor_ids=(),
+    product_ids=(),
+    name_patterns=(),
+    buttons=GENERIC_BUTTONS,
+    ui_layout="generic_mouse_buttons",
+)
+
+DEVICE_PROFILES = (TECKNET_MS029_PROFILE,)
+
+
+def iter_device_profiles():
+    return DEVICE_PROFILES
+
+
+def resolve_device_profile(vendor_id=None, product_id=None, product_name=None):
+    """Return the profile matching this HID device, or ``None``.
+
+    Exact vendor+product id wins over vendor+name, so a catalogued PID is
+    never re-routed by a renamed product string.
+    """
+    if vendor_id is None:
+        return None
+    try:
+        vendor = int(vendor_id)
+    except (TypeError, ValueError):
+        return None
+    if product_id is not None:
+        try:
+            pid = int(product_id)
+        except (TypeError, ValueError):
+            pid = None
+        if pid is not None:
+            for profile in DEVICE_PROFILES:
+                if vendor in profile.vendor_ids and pid in profile.product_ids:
+                    return profile
+    for profile in DEVICE_PROFILES:
+        if profile.matches(
+            vendor_id=vendor, product_id=None, product_name=product_name
+        ):
+            return profile
+    return None
+
+
+def profile_to_device_info(
+    profile: DeviceProfile,
+    *,
+    vendor_id=None,
+    product_id=None,
+    product_name=None,
+    transport=None,
+    source="hid-enumerate",
+) -> ConnectedDeviceInfo:
+    """Wrap a profile in the ``ConnectedDeviceInfo`` the engine/UI already use.
+
+    Capability flags stay at their HID++-less defaults: no gesture CIDs, no
+    wheel features, no hires/thumb wheel, no software DPI.  That is what keeps
+    every HID++-only UI surface hidden for these devices without any special
+    casing downstream.
+    """
+    try:
+        pid = int(product_id) if product_id not in (None, "") else None
+    except (TypeError, ValueError):
+        pid = None
+    return ConnectedDeviceInfo(
+        key=profile.key,
+        display_name=profile.display_name,
+        product_id=pid,
+        product_name=product_name or profile.display_name,
+        transport=transport,
+        source=source,
+        ui_layout=profile.ui_layout,
+        image_asset="icons/mouse-simple.svg",
+        supported_buttons=tuple(profile.buttons),
+        gesture_cids=(),
+        dpi_min=profile.dpi_min,
+        dpi_max=profile.dpi_max,
+    )

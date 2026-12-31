@@ -1153,6 +1153,7 @@ class MouseHook(BaseMouseHook):
         if not self._startup_ok:
             return False
         self._start_hid_listener()
+        self._start_device_presence()
         self._dispatch_worker_thread = threading.Thread(
             target=self._dispatch_worker,
             daemon=True,
