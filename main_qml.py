@@ -90,6 +90,19 @@ def _print_startup_times():
 LINUX_DESKTOP_FILE_BASENAME = "io.github.tombadash.mouser"
 WINDOWS_APP_USER_MODEL_ID = "TomBadash.Mouser"
 
+_CLI_USAGE = """usage: Mouser [options]
+
+Mouser - MX Master 3S gesture/button controller for Windows, macOS and Linux.
+
+options:
+  -h, --help            show this help message and exit
+  --hid-backend NAME    force HID backend (auto, hidapi, iokit)
+  --start-hidden        start minimized to the tray
+  --show-window         force the main window to be shown
+  --mouser-apply-update PATH
+                        internal: apply a staged Windows update from state file
+"""
+
 
 def _parse_cli_args(argv):
     qt_argv = [argv[0]]
@@ -99,6 +112,9 @@ def _parse_cli_args(argv):
     i = 1
     while i < len(argv):
         arg = argv[i]
+        if arg in ("-h", "--help"):
+            print(_CLI_USAGE, end="")
+            raise SystemExit(0)
         if arg == "--hid-backend":
             if i + 1 >= len(argv):
                 raise SystemExit("Missing value for --hid-backend (expected: auto, hidapi, iokit)")
