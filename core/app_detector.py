@@ -128,10 +128,7 @@ def _macos_app_bundles_in_path(path: str | None) -> tuple[str, ...]:
     bundles = []
     for idx, part in enumerate(parts):
         if part.endswith(".app"):
-            if normalized.startswith(os.sep):
-                bundles.append(os.path.join(os.sep, *parts[1:idx + 1]))
-            else:
-                bundles.append(os.path.join(*parts[:idx + 1]))
+            bundles.append(os.sep.join(parts[:idx + 1]))
     return tuple(reversed(bundles))
 
 

@@ -17,7 +17,10 @@ class MacOSLauncherPathTests(unittest.TestCase):
         executable = "/tmp/Mouser/.venv/bin/python"
 
         def fake_isfile(path):
-            return path in {executable, "/tmp/Mouser/.venv/pyvenv.cfg"}
+            return path in {
+                executable,
+                os.path.join("/tmp/Mouser/.venv", "pyvenv.cfg"),
+            }
 
         with (
             patch.object(main_qml.sys, "executable", executable),
@@ -25,7 +28,7 @@ class MacOSLauncherPathTests(unittest.TestCase):
         ):
             self.assertEqual(
                 main_qml._macos_named_executable_path(),
-                "/tmp/Mouser/.venv/bin/Mouser",
+                os.path.join("/tmp/Mouser/.venv/bin", "Mouser"),
             )
 
     def test_named_executable_uses_project_fallback_outside_venv(self):
@@ -36,7 +39,7 @@ class MacOSLauncherPathTests(unittest.TestCase):
         ):
             self.assertEqual(
                 main_qml._macos_named_executable_path(),
-                "/tmp/Mouser/build/macos/bin/Mouser",
+                os.path.join("/tmp/Mouser", "build", "macos", "bin", "Mouser"),
             )
 
     def test_relaunch_noops_off_macos(self):
@@ -49,11 +52,14 @@ class MacOSLauncherPathTests(unittest.TestCase):
 
     def test_relaunch_stages_symlink_and_execs_named_path(self):
         executable = "/tmp/Mouser/.venv/bin/python"
-        target = "/tmp/Mouser/.venv/bin/Mouser"
+        target = os.path.join("/tmp/Mouser/.venv/bin", "Mouser")
         staging = f"{target}.staging.1234"
 
         def fake_isfile(path):
-            return path in {executable, "/tmp/Mouser/.venv/pyvenv.cfg"}
+            return path in {
+                executable,
+                os.path.join("/tmp/Mouser/.venv", "pyvenv.cfg"),
+            }
 
         with (
             patch.object(main_qml.sys, "platform", "darwin"),
@@ -98,7 +104,7 @@ class AppIdentityTests(unittest.TestCase):
         ):
             self.assertEqual(
                 main_qml._app_icon(),
-                "/tmp/Mouser/images/logo.ico",
+                os.path.join("/tmp/Mouser", "images", "logo.ico"),
             )
 
     def test_windows_app_user_model_id_is_set_on_windows(self):
