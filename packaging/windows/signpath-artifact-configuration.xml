@@ -7,10 +7,10 @@
   </parameters>
   <zip-file>
     <pe-file path="Mouser-Windows/Mouser.exe" product-name="Mouser" product-version="${version}">
-      <authenticode-sign description="Mouser" description-url="https://github.com/TomBadash/Mouser" />
+      <authenticode-sign />
     </pe-file>
     <pe-file path="Mouser-Windows-arm64/Mouser.exe" product-name="Mouser" product-version="${version}">
-      <authenticode-sign description="Mouser" description-url="https://github.com/TomBadash/Mouser" />
+      <authenticode-sign />
     </pe-file>
   </zip-file>
 </artifact-configuration>
