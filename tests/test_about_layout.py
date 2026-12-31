@@ -17,9 +17,11 @@ class AboutLayoutTests(unittest.TestCase):
     def test_metadata_columns(self):
         # Other tests may already have a non-GUI QCoreApplication. Run the
         # window in its own process with a disposable Mouser configuration.
-        run = subprocess.run(
-            [sys.executable, "-X", "utf8", __file__, "--measure"], cwd=ROOT,
-            capture_output=True, text=True, encoding="utf-8", timeout=60)
+        # Windows can remove the log only after the child has exited.
+        with tempfile.TemporaryDirectory() as home:
+            run = subprocess.run(
+                [sys.executable, "-X", "utf8", __file__, "--measure", home],
+                cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
     def measure(self):
@@ -64,12 +66,12 @@ class AboutLayoutTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    if "--measure" in sys.argv:
+    if sys.argv[1:2] == ["--measure"]:
         sys.path.insert(0, str(ROOT))
-        with tempfile.TemporaryDirectory() as home:
-            os.environ.update(HOME=home, USERPROFILE=home, APPDATA=home,
-                              LOCALAPPDATA=home, XDG_CONFIG_HOME=home,
-                              QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
-            AboutLayoutTests().measure()
+        home = sys.argv[2]
+        os.environ.update(HOME=home, USERPROFILE=home, APPDATA=home,
+                          LOCALAPPDATA=home, XDG_CONFIG_HOME=home,
+                          QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
+        AboutLayoutTests().measure()
     else:
         unittest.main()
