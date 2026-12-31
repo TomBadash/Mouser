@@ -62,6 +62,8 @@ class MouseEvent:
     BUTTON_TAP = "button_tap"
     HSCROLL_LEFT = "hscroll_left"
     HSCROLL_RIGHT = "hscroll_right"
+    VSCROLL_UP = "vscroll_up"
+    VSCROLL_DOWN = "vscroll_down"
     MODE_SHIFT_DOWN = "mode_shift_down"
     MODE_SHIFT_UP = "mode_shift_up"
     DPI_SWITCH_DOWN = "dpi_switch_down"
@@ -90,6 +92,21 @@ def hscroll_event_type(delta):
         return MouseEvent.HSCROLL_RIGHT
     if delta < 0:
         return MouseEvent.HSCROLL_LEFT
+    return ""
+
+
+def vscroll_event_type(delta):
+    """Map a vertical-wheel delta to its event type.
+
+    Positive means scrolling up on every platform hook: Quartz's
+    ``kCGScrollWheelEventFixedPtDeltaAxis1``, Win32's ``WM_MOUSEWHEEL`` signed
+    high word, and Linux's ``REL_WHEEL`` all follow that convention.
+    Returns an empty string for a zero delta.
+    """
+    if delta > 0:
+        return MouseEvent.VSCROLL_UP
+    if delta < 0:
+        return MouseEvent.VSCROLL_DOWN
     return ""
 
 

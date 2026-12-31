@@ -94,6 +94,11 @@ def _augment_with_button_gesture_keys(eff):
     if eff is None:
         return None
     eff_set = set(eff)
+    if "middle" in eff_set:
+        # Vertical scroll wheel axes belong to the wheel/middle editor, not
+        # to BUTTON_NAMES (keeps button lists and haptic lists unchanged).
+        eff_set.add("vscroll_up")
+        eff_set.add("vscroll_down")
     for btn in SWIPE_CAPABLE_BUTTONS:
         if btn in eff_set:
             eff_set.add(f"{btn}_tap")
@@ -934,7 +939,9 @@ class Backend(QObject):
                 result.append({"id": aid, "label": data["label"]})
         return result
 
-    _HAPTIC_BUTTON_EXCLUDE = {"hscroll_left", "hscroll_right"}
+    _HAPTIC_BUTTON_EXCLUDE = {
+        "hscroll_left", "hscroll_right", "vscroll_up", "vscroll_down",
+    }
 
     @Property(list, notify=hapticChanged)
     def hapticEnabledButtons(self):

@@ -2000,6 +2000,103 @@ class BackendGnomeFocusTests(unittest.TestCase):
         self.assertTrue(any("enabled" in msg.lower() for msg in statuses))
 
 
+@unittest.skipIf(Backend is None, "PySide6 not installed in test environment")
+class BackendScrollActionTests(unittest.TestCase):
+    SCROLL_ACTIONS = ("scroll_up", "scroll_down", "scroll_left", "scroll_right")
+
+    def _make_mx_backend(self):
+        from core.logi_devices import build_connected_device_info
+
+        _ensure_qapp()
+        with (
+            patch("ui.backend.load_config", return_value=copy.deepcopy(DEFAULT_CONFIG)),
+            patch("ui.backend.save_config"),
+            patch("core.config.save_config"),
+            patch("ui.backend.supports_login_startup", return_value=False),
+        ):
+            backend = Backend(engine=None)
+        device = build_connected_device_info(product_name="MX Master 3S")
+        backend._mouse_connected = True
+        with patch("ui.backend.save_config"):
+            backend._apply_device_layout(device)
+        return backend
+
+    def test_wheel_hotspot_remains_middle_button_not_vscroll_panel(self):
+        backend = self._make_mx_backend()
+
+        middle_hotspots = [
+            h for h in backend.deviceHotspots if h["buttonKey"] == "middle"
+        ]
+        self.assertEqual(len(middle_hotspots), 1)
+        self.assertEqual(middle_hotspots[0]["label"], "Middle button")
+        self.assertEqual(middle_hotspots[0]["summaryType"], "mapping")
+        for h in backend.deviceHotspots:
+            self.assertFalse(h.get("isVScroll", False))
+
+    def test_profile_mappings_expose_vscroll_without_changing_buttons_list(self):
+        backend = self._make_mx_backend()
+
+        rows = {r["key"]: r for r in backend.getProfileMappings("default")}
+        self.assertIn("vscroll_up", rows)
+        self.assertIn("vscroll_down", rows)
+        self.assertEqual(rows["vscroll_up"]["actionId"], "none")
+        self.assertEqual(rows["vscroll_down"]["actionId"], "none")
+        self.assertIn("middle", rows)
+
+        btn_keys = {row["key"] for row in backend.buttons}
+        self.assertIn("middle", btn_keys)
+        self.assertNotIn("vscroll_up", btn_keys)
+        self.assertNotIn("vscroll_down", btn_keys)
+
+        avail_haptic = {row["key"] for row in backend.hapticAvailableButtons}
+        self.assertNotIn("vscroll_up", avail_haptic)
+        self.assertNotIn("vscroll_down", avail_haptic)
+
+    def test_scroll_actions_exposed_in_all_actions_and_categories(self):
+        backend = self._make_mx_backend()
+
+        hidden = backend._hidden_actions()
+        all_action_ids = {entry["id"] for entry in backend.allActions}
+        category_action_ids = {
+            action["id"]
+            for group in backend.actionCategories
+            for action in group["actions"]
+        }
+        scroll_group = next(
+            (g for g in backend.actionCategories if g["category"] == "Scroll"),
+            None,
+        )
+        self.assertIsNotNone(scroll_group)
+        scroll_group_ids = {action["id"] for action in scroll_group["actions"]}
+
+        for aid in self.SCROLL_ACTIONS:
+            with self.subTest(action_id=aid):
+                self.assertNotIn(aid, hidden)
+                self.assertIn(aid, all_action_ids)
+                self.assertIn(aid, category_action_ids)
+                self.assertIn(aid, scroll_group_ids)
+                self.assertTrue(backend.ringIconFor(aid))
+
+    def test_set_profile_mapping_maps_wheel_buttons_and_vscroll_to_scroll(self):
+        backend = self._make_mx_backend()
+        backend._engine = unittest.mock.MagicMock()
+
+        with (
+            patch("core.config.save_config"),
+            patch("ui.backend.save_config"),
+        ):
+            backend.setProfileMapping("default", "hscroll_left", "scroll_down")
+            backend.setProfileMapping("default", "xbutton1", "scroll_up")
+            backend.setProfileMapping("default", "vscroll_up", "scroll_up")
+            backend.setProfileMapping("default", "vscroll_down", "volume_down")
+
+        mappings = backend._cfg["profiles"]["default"]["mappings"]
+        self.assertEqual(mappings["hscroll_left"], "scroll_down")
+        self.assertEqual(mappings["xbutton1"], "scroll_up")
+        self.assertEqual(mappings["vscroll_up"], "scroll_up")
+        self.assertEqual(mappings["vscroll_down"], "volume_down")
+        self.assertEqual(backend._engine.reload_mappings.call_count, 4)
+
+
 if __name__ == "__main__":
     unittest.main()
-

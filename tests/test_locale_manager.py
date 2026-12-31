@@ -178,5 +178,69 @@ class AccessibilityLocaleTests(unittest.TestCase):
                 )
 
 
+class ScrollActionLocaleTests(unittest.TestCase):
+    ACTION_EXPECTED = {
+        "fr": {
+            "Scroll Up": "Défiler vers le haut",
+            "Scroll Down": "Défiler vers le bas",
+            "Scroll Left": "Défiler vers la gauche",
+            "Scroll Right": "Défiler vers la droite",
+        },
+        "zh_CN": {
+            "Scroll Up": "\u5411\u4e0a\u6eda\u52a8",
+            "Scroll Down": "\u5411\u4e0b\u6eda\u52a8",
+            "Scroll Left": "\u5411\u5de6\u6eda\u52a8",
+            "Scroll Right": "\u5411\u53f3\u6eda\u52a8",
+        },
+        "zh_TW": {
+            "Scroll Up": "\u5411\u4e0a\u6372\u52d5",
+            "Scroll Down": "\u5411\u4e0b\u6372\u52d5",
+            "Scroll Left": "\u5411\u5de6\u6372\u52d5",
+            "Scroll Right": "\u5411\u53f3\u6372\u52d5",
+        },
+    }
+
+    UI_EXPECTED = {
+        "en": {
+            "mouse.scroll_up": "Scroll up",
+            "mouse.scroll_down": "Scroll down",
+            "mouse.middle_click": "Middle click",
+        },
+        "fr": {
+            "mouse.scroll_up": "Vers le haut",
+            "mouse.scroll_down": "Vers le bas",
+            "mouse.middle_click": "Clic du milieu",
+        },
+        "zh_CN": {
+            "mouse.scroll_up": "\u5411\u4e0a\u6eda\u52a8",
+            "mouse.scroll_down": "\u5411\u4e0b\u6eda\u52a8",
+            "mouse.middle_click": "\u4e2d\u952e\u70b9\u51fb",
+        },
+        "zh_TW": {
+            "mouse.scroll_up": "\u5411\u4e0a\u6372\u52d5",
+            "mouse.scroll_down": "\u5411\u4e0b\u6372\u52d5",
+            "mouse.middle_click": "\u4e2d\u9375\u9ede\u64ca",
+        },
+    }
+
+    def test_tr_action_translates_scroll_actions(self):
+        for locale, labels in self.ACTION_EXPECTED.items():
+            lm = LocaleManager(locale)
+            for english_label, translated in labels.items():
+                with self.subTest(locale=locale, label=english_label):
+                    self.assertEqual(lm.trAction(english_label), translated)
+                    self.assertNotEqual(lm.trAction(english_label), english_label)
+
+    def test_wheel_editor_strings_present_in_every_locale(self):
+        for locale, strings in _TRANSLATIONS.items():
+            for key in self.UI_EXPECTED["en"]:
+                with self.subTest(locale=locale, key=key):
+                    self.assertIn(key, strings)
+        for locale, expected in self.UI_EXPECTED.items():
+            for key, value in expected.items():
+                with self.subTest(locale=locale, key=key):
+                    self.assertEqual(_TRANSLATIONS[locale][key], value)
+
+
 if __name__ == "__main__":
     unittest.main()
