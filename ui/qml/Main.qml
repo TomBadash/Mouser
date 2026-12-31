@@ -341,7 +341,7 @@ ApplicationWindow {
         focus: true
         title: ""
         width: 500
-        height: Math.max(430, aboutDetails.y + aboutDetails.implicitHeight + 20)
+        height: Math.max(430, contentItem.y + aboutDetails.y + aboutDetails.implicitHeight + 20)
         x: Math.round((parent.width - width) / 2)
         y: Math.round((parent.height - height) / 2)
         padding: 0

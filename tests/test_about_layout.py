@@ -39,6 +39,7 @@ class AboutLayoutTests(unittest.TestCase):
         ui.qml.rootContext().setContextProperty("appCommit", "0123456789ab")
         ui.qml.rootContext().setContextProperty("appLaunchPath", path)
         QMetaObject.invokeMethod(dialog, "open")
+        ui.pump(0.3)  # Let the Material opening transition finish before mapping to the scene.
         for language in ("en", "fr"):
             ui.locale.setLanguage(language)
             ui.pump()
@@ -55,7 +56,7 @@ class AboutLayoutTests(unittest.TestCase):
         ui.pump()
         self.assertTrue(rows[-1][1].property("truncated"))
         bottom = column.mapToScene(QPointF(0, column.height())).y()
-        self.assertLessEqual(bottom, dialog.property("y") + dialog.property("height"))
+        self.assertLessEqual(bottom + 16, dialog.property("y") + dialog.property("height"))
         self.assertLessEqual(dialog.property("height"), ui.window.height())
         ui.window.deleteLater()
         ui.qml.deleteLater()
