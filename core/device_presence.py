@@ -22,10 +22,16 @@ Everything here is testable without hardware: pass ``enumerate_fn``.
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass
 
 from core import hid_gesture as _hid_gesture
-from core.device_profiles import profile_to_device_info, resolve_device_profile
+from core.device_profiles import (
+    dongle_profiles,
+    profile_to_device_info,
+    resolve_device_profile,
+)
+from core.hid_descriptor import parse_descriptor
 
 HIDAPI_OK = bool(getattr(_hid_gesture, "HIDAPI_OK", False))
 _hid = getattr(_hid_gesture, "_hid", None)
@@ -132,9 +138,17 @@ def enumerate_mouse_devices(enumerate_fn=None) -> list[HidDeviceRef]:
     return refs
 
 
-def match_present_profile(refs):
-    """Return ``(profile, ref)`` for the first recognised device, else ``None``."""
-    for ref in refs or ():
+def match_present_profile(refs, descriptor_controls_fn=None):
+    """Return ``(profile, ref)`` for the first recognised device, else ``None``.
+
+    Devices identified by vendor/product id or product string win outright.
+    Only when nothing matched that way are receiver dongles considered: their
+    ids identify the receiver, not the mouse paired to it, so the HID report
+    descriptor has to prove the mouse behind it exposes every control the
+    profile advertises (see ``device_profiles.profile_supports_controls``).
+    """
+    refs = tuple(refs or ())
+    for ref in refs:
         profile = resolve_device_profile(
             vendor_id=ref.vendor_id,
             product_id=ref.product_id,
@@ -142,16 +156,79 @@ def match_present_profile(refs):
         )
         if profile is not None:
             return profile, ref
+    for ref in refs:
+        if not dongle_profiles(ref.vendor_id, ref.product_id):
+            continue
+        if descriptor_controls_fn is not None:
+            controls = descriptor_controls_fn(ref)
+        else:
+            controls = _descriptor_controls(ref.path)
+        if controls is None:
+            continue
+        profile = resolve_device_profile(
+            vendor_id=ref.vendor_id,
+            product_id=ref.product_id,
+            product_name=ref.product_string,
+            descriptor=controls,
+        )
+        if profile is not None:
+            return profile, ref
     return None
 
 
-def find_preview_device_info(enumerate_fn=None):
+_DESCRIPTOR_CACHE_TTL_S = 30.0
+_descriptor_cache = {}
+_descriptor_cache_lock = threading.Lock()
+
+
+def _hidapi_report_descriptor(path) -> bytes:
+    """Read the raw HID report descriptor for one interface, else ``b""``."""
+    if not HIDAPI_OK or _hid is None or not path:
+        return b""
+    with _hid_gesture.HID_API_SERIAL_LOCK, _hid_gesture._AutoreleasePool():
+        device = _hid.device()
+        device.open_path(path)
+        try:
+            descriptor = device.get_report_descriptor()
+        finally:
+            device.close()
+    return bytes(descriptor or b"")
+
+
+def _descriptor_controls(path, read_fn=None):
+    """Parsed descriptor controls for ``path``, cached briefly.
+
+    Only receiver dongles ever get here, so the open is rare; the short TTL
+    keeps polling cheap while still noticing a different mouse being paired to
+    the same receiver.
+    """
+    key = _coerce_bytes(path)
+    now = time.monotonic()
+    with _descriptor_cache_lock:
+        cached = _descriptor_cache.get(key)
+    if cached is not None and (now - cached[0]) < _DESCRIPTOR_CACHE_TTL_S:
+        return cached[1]
+    controls = None
+    try:
+        raw = read_fn(key) if read_fn is not None else _hidapi_report_descriptor(key)
+        if raw:
+            controls = parse_descriptor(raw)
+    except Exception:  # pragma: no cover - defensive, hidapi can raise
+        controls = None
+    with _descriptor_cache_lock:
+        _descriptor_cache[key] = (now, controls)
+    return controls
+
+
+def find_preview_device_info(enumerate_fn=None, descriptor_controls_fn=None):
     """Return ``ConnectedDeviceInfo`` for a recognised mouse, else ``None``.
 
     Descriptive only: returns the profile-backed device info without starting
     input hooks.  Shares the same serialized, pooled enumeration as polling.
     """
-    matched = match_present_profile(enumerate_mouse_devices(enumerate_fn))
+    matched = match_present_profile(
+        enumerate_mouse_devices(enumerate_fn), descriptor_controls_fn
+    )
     if not matched:
         return None
     profile, ref = matched
@@ -175,12 +252,14 @@ class DevicePresenceWatcher:
         interval=DEFAULT_POLL_INTERVAL_S,
         enumerate_fn=None,
         should_poll=None,
+        descriptor_controls_fn=None,
     ):
         self._on_present = on_present
         self._on_gone = on_gone
         self._interval = max(0.05, float(interval))
         self._enumerate_fn = enumerate_fn
         self._should_poll = should_poll
+        self._descriptor_controls_fn = descriptor_controls_fn
         self._stop_event = threading.Event()
         self._wake_event = threading.Event()
         self._thread = None
@@ -227,7 +306,7 @@ class DevicePresenceWatcher:
     def poll_once(self):
         """One enumeration pass; returns the matched profile or ``None``."""
         refs = enumerate_mouse_devices(self._enumerate_fn)
-        matched = match_present_profile(refs)
+        matched = match_present_profile(refs, self._descriptor_controls_fn)
         profile, ref = matched if matched else (None, None)
         previous = self._profile
         if profile is not None and (

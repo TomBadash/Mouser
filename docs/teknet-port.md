@@ -30,6 +30,13 @@ Only hardware verified on a real mouse is matched:
   TK-MS029) and product ID **`0xFAA0` only**.
 * Fallback name match: vendor ID `0x25A7` **and** product string containing
   `tk-ms029` (case-insensitive), e.g. `"TK-MS029"` or `"TK-MS029 BT1"`.
+* The same mouse behind its **2.4 GHz receiver** reports PID `0xFA61` and the
+  product string `"2.4G Receiver"` (verified on Windows hardware), so the
+  receiver is listed in `dongle_product_ids` instead of `product_ids`.  A
+  receiver id identifies the receiver, not the paired mouse, so it is claimed
+  **only** when the HID report descriptor still exposes the profile's
+  advertised controls (5 buttons + Consumer AC Pan).  A three-button mouse
+  paired to the same receiver is therefore not claimed as a Tecknet.
 * Other `0x25A7` product IDs (including unverified `0x2510`–`0x2580` ranges)
   and broader names such as `"tecknet"` or `"tk-ms0"` are **not** matched, so
   other BEKEN-based mice and other Tecknet models are left alone.
@@ -67,14 +74,28 @@ are never attempted — see `set_dpi` below).
 
 ## Modules and behaviour
 
+### `core/hid_descriptor.py`
+
+Minimal HID report-descriptor inspection (`parse_descriptor(bytes)` →
+`HidDescriptorControls(buttons, usages)`: the highest button usage reported by
+an Input item on Usage Page `0x09`, plus the other input usages such as
+`0x38` wheel and Consumer `0x0238` AC Pan).  Short items only, tolerant of
+malformed input, and it never reads input reports — it exists solely so a
+generic receiver dongle can be verified against a profile's controls.
+
 ### `core/device_profiles.py`
 
 * `DeviceProfile` — immutable dataclass describing a non-HID++ mouse:
-  `vendor_ids`, `product_ids`, `name_patterns` and physical `buttons`, plus
-  `ui_layout` and HID++ capability flags (`hidpp=False`, `supports_gesture=False`,
-  `supports_dpi=False`, `supports_battery=False`).
-* `resolve_device_profile(vendor_id, product_id, product_name)` — exact
-  vendor+product match first, then vendor+name-pattern fallback, else `None`.
+  `vendor_ids`, `product_ids`, `dongle_product_ids`, `name_patterns` and
+  physical `buttons`, plus `ui_layout` and HID++ capability flags (`hidpp=False`,
+  `supports_gesture=False`, `supports_dpi=False`, `supports_battery=False`).
+* `resolve_device_profile(vendor_id, product_id, product_name, descriptor=None)`
+  — exact vendor+product match first, then vendor+name-pattern fallback, then
+  (only with `descriptor`) a `dongle_product_ids` match that requires
+  `profile_supports_controls`, else `None`.
+* `profile_supports_controls(profile, controls)` — true when the parsed
+  descriptor exposes every button and the AC Pan usage the profile advertises.
+* `dongle_profiles(vendor_id, product_id)` — profiles listing that receiver id.
 * `profile_to_device_info(...)` — wraps a profile in `ConnectedDeviceInfo` so
   the engine and UI see the same type as HID++ devices, with `gesture_cids=()`,
   no wheel features and `source="hid-enumerate"` (or `"evdev"` on Linux).
@@ -87,9 +108,14 @@ are never attempted — see `set_dpi` below).
   usage=0x02`, plus interfaces with no usage metadata `0/0`; keyboard
   collections sharing a mouse VID are filtered out, duplicate interfaces
   deduplicated). Returns `[]` on hidapi errors or missing hidapi.
-* `match_present_profile(refs)` — first profile match, or `None`.
+* `match_present_profile(refs, descriptor_controls_fn=None)` — first profile
+  match, or `None`.  Direct vendor/product/name matches win; receiver dongles
+  are only considered afterwards, and only when the descriptor shows the
+  profile's controls (`_descriptor_controls(path)` reads and parses it via
+  hidapi, cached per path for 30 s; `descriptor_controls_fn` injects a fake in
+  tests).
 * `DevicePresenceWatcher(on_present, on_gone, interval=5.0, enumerate_fn=None,
-  should_poll=None)`:
+  should_poll=None, descriptor_controls_fn=None)`:
   * `DEFAULT_POLL_INTERVAL_S = 5.0` (minimum clamp 0.05 s for tests).
   * `should_poll` — optional predicate checked before each `poll_once()`.
     When it returns `False`, `_run` skips polling completely: **zero** hidapi
@@ -248,9 +274,15 @@ connected, and `tecknet_ms029` is selected automatically for profiled mice.
 
 * Verified live on **macOS** hardware with a Tecknet **TK-MS029 BT1**
   (`VID 0x25A7`, `PID 0xFAA0` over BLE): identification, side buttons and
-  horizontal scroll from AC Pan. Not tried live on Windows or Linux hardware
-  yet.
-* Unit tests in `tests/test_device_profiles.py`, `tests/test_device_presence.py`,
+  horizontal scroll from AC Pan.
+* Verified live on **Windows** hardware with the same mouse behind its
+  **2.4 GHz receiver** (`VID 0x25A7`, `PID 0xFA61`, product `"2.4G Receiver"`,
+  5 buttons + wheel + Consumer AC Pan per report descriptor): presence
+  resolves to `tecknet_ms029`, and a three-button descriptor behind the same
+  receiver id is rejected.
+* Not tried live on Linux hardware yet.
+* Unit tests in `tests/test_hid_descriptor.py`, `tests/test_device_profiles.py`,
+  `tests/test_device_presence.py`,
   `tests/test_device_layouts.py`, `tests/test_extra_button_mapping.py` and
   `tests/test_generic_device_support.py` cover:
   * `0xFAA0`-only PID and `tk-ms029`-only name matching plus rejection of

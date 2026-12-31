@@ -7,9 +7,16 @@ from core.device_profiles import (
     DEVICE_PROFILES,
     GENERIC_MOUSE_PROFILE,
     TECKNET_MS029_PROFILE,
+    dongle_profiles,
     iter_device_profiles,
+    profile_supports_controls,
     profile_to_device_info,
     resolve_device_profile,
+)
+from core.hid_descriptor import parse_descriptor
+from tests.test_hid_descriptor import (
+    TECKNET_2_4G_DESCRIPTOR,
+    THREE_BUTTON_MOUSE_DESCRIPTOR,
 )
 
 
@@ -230,6 +237,69 @@ class LinuxEvdevVendorGateTests(unittest.TestCase):
             info = None
 
         self.assertFalse(mouse_hook_linux._is_supported_evdev_vendor(_Device()))
+
+
+class TecknetDongleMatchTests(unittest.TestCase):
+    """The same mouse behind its 2.4G receiver (PID 0xFA61, "2.4G Receiver")."""
+
+    def test_dongle_pid_is_declared(self):
+        self.assertEqual(TECKNET_MS029_PROFILE.dongle_product_ids, (0xFA61,))
+        self.assertEqual(
+            dongle_profiles(0x25A7, 0xFA61), (TECKNET_MS029_PROFILE,)
+        )
+        self.assertEqual(dongle_profiles(0x25A7, 0xFAA0), ())
+        self.assertEqual(dongle_profiles(0x1234, 0xFA61), ())
+
+    def test_dongle_pid_alone_is_not_enough(self):
+        self.assertIsNone(
+            resolve_device_profile(
+                vendor_id=0x25A7,
+                product_id=0xFA61,
+                product_name="2.4G Receiver",
+            )
+        )
+
+    def test_dongle_matches_when_descriptor_has_the_advertised_controls(self):
+        for descriptor in (
+            TECKNET_2_4G_DESCRIPTOR,
+            parse_descriptor(TECKNET_2_4G_DESCRIPTOR),
+        ):
+            with self.subTest(descriptor=type(descriptor).__name__):
+                profile = resolve_device_profile(
+                    vendor_id=0x25A7,
+                    product_id=0xFA61,
+                    product_name="2.4G Receiver",
+                    descriptor=descriptor,
+                )
+                self.assertIs(profile, TECKNET_MS029_PROFILE)
+
+    def test_dongle_with_three_button_mouse_is_not_claimed(self):
+        self.assertIsNone(
+            resolve_device_profile(
+                vendor_id=0x25A7,
+                product_id=0xFA61,
+                product_name="2.4G Receiver",
+                descriptor=THREE_BUTTON_MOUSE_DESCRIPTOR,
+            )
+        )
+
+    def test_profile_supports_controls(self):
+        five_button = parse_descriptor(TECKNET_2_4G_DESCRIPTOR)
+        three_button = parse_descriptor(THREE_BUTTON_MOUSE_DESCRIPTOR)
+        self.assertTrue(
+            profile_supports_controls(TECKNET_MS029_PROFILE, five_button)
+        )
+        # No AC Pan usage: five buttons alone are not the Tecknet.
+        self.assertFalse(
+            profile_supports_controls(TECKNET_MS029_PROFILE, three_button)
+        )
+        self.assertFalse(profile_supports_controls(TECKNET_MS029_PROFILE, None))
+        self.assertTrue(
+            profile_supports_controls(GENERIC_MOUSE_PROFILE, five_button)
+        )
+        self.assertFalse(
+            profile_supports_controls(GENERIC_MOUSE_PROFILE, three_button)
+        )
 
 
 if __name__ == "__main__":
