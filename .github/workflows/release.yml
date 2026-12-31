@@ -34,11 +34,11 @@ jobs:
           - name: x64
             runner: windows-latest
             python_architecture: x64
-            artifact_name: Mouser-Windows
+            archive_name: Mouser-Windows
           - name: ARM64
             runner: windows-11-arm
             python_architecture: arm64
-            artifact_name: Mouser-Windows-arm64
+            archive_name: Mouser-Windows-arm64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,12 +71,93 @@ jobs:
         run: pyinstaller Mouser.spec --noconfirm
 
       - name: Create archive
-        run: Compress-Archive -Path dist\Mouser -DestinationPath ${{ matrix.artifact_name }}.zip
+        run: Compress-Archive -Path dist\Mouser -DestinationPath ${{ matrix.archive_name }}.zip
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.artifact_name }}
-          path: ${{ matrix.artifact_name }}.zip
+          name: ${{ matrix.archive_name }}-unsigned
+          path: ${{ matrix.archive_name }}.zip
+
+  sign-windows:
+    # SignPath signs Mouser.exe for both Windows versions in one request, so a
+    # release needs one approval. Builds without a tag use SignPath's test
+    # certificate. Releases stay unsigned until the real certificate is ready
+    # and SIGNPATH_RELEASE_SIGNING is set to true. A release then waits here
+    # until the request is approved on the SignPath site.
+    needs: build-windows
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
+    env:
+      SIGNING_POLICY: ${{ (startsWith(github.ref, 'refs/tags/') || inputs.tag != '') && 'release-signing' || 'test-signing' }}
+      SHOULD_SIGN: >-
+        ${{ vars.SIGNPATH_ORGANIZATION_ID != ''
+        && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+        && ((!startsWith(github.ref, 'refs/tags/') && inputs.tag == '') || vars.SIGNPATH_RELEASE_SIGNING == 'true') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: Mouser-Windows*-unsigned
+          merge-multiple: true
+
+      - name: Note that the app is not signed
+        if: env.SHOULD_SIGN != 'true'
+        run: echo "::warning::Windows signing is off for this run. Mouser.exe is not signed."
+
+      - name: Take out Mouser.exe
+        id: unsigned
+        if: env.SHOULD_SIGN == 'true'
+        run: |
+          for name in Mouser-Windows Mouser-Windows-arm64; do
+            7z e "$name.zip" "-ounsigned/$name" Mouser/Mouser.exe > /dev/null
+            test -f "unsigned/$name/Mouser.exe"
+          done
+          python -c "from core.version import APP_VERSION; print('version=' + APP_VERSION)" | tr -d '\r' >> "$GITHUB_OUTPUT"
+
+      - name: Upload Mouser.exe for signing
+        id: upload
+        if: env.SHOULD_SIGN == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Mouser-exe-unsigned
+          path: unsigned
+
+      - name: Sign with SignPath
+        if: env.SHOULD_SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.unsigned.outputs.version }}"
+          output-artifact-directory: signed
+          # Five hours, to leave time for the manual approval of a release.
+          wait-for-completion-timeout-in-seconds: "18000"
+
+      - name: Put the signed Mouser.exe back
+        if: env.SHOULD_SIGN == 'true'
+        run: ./scripts/replace_signed_windows_exe.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Mouser-Windows
+          path: Mouser-Windows.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Mouser-Windows-arm64
+          path: Mouser-Windows-arm64.zip
 
   build-macos:
     name: build-macos (${{ matrix.name }})
@@ -88,13 +169,13 @@ jobs:
             runner: macos-15
             python_architecture: arm64
             pyinstaller_target_arch: arm64
-            artifact_name: Mouser-macOS
+            artifact_name: Mouser-macOS-unsigned
             archive_name: Mouser-macOS.zip
           - name: Intel
             runner: macos-15-intel
             python_architecture: x64
             pyinstaller_target_arch: x86_64
-            artifact_name: Mouser-macOS-intel
+            artifact_name: Mouser-macOS-intel-unsigned
             archive_name: Mouser-macOS-intel.zip
     runs-on: ${{ matrix.runner }}
     steps:
@@ -124,6 +205,47 @@ jobs:
         with:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.archive_name }}
+
+  sign-macos:
+    # Signs with Mouser's own certificate, which is not from Apple. Every
+    # version then has the same identity, so macOS can keep the Accessibility
+    # permission after an update. The key is in the macos-signing environment,
+    # which only master and release tags may use. Other branches sign ad-hoc.
+    needs: build-macos
+    runs-on: macos-15
+    environment: ${{ (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) && 'macos-signing' || '' }}
+    strategy:
+      matrix:
+        artifact: [Mouser-macOS, Mouser-macOS-intel]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.artifact }}-unsigned
+
+      - name: Load the signing certificate
+        env:
+          MACOS_SIGNING_PFX: ${{ secrets.MACOS_SIGNING_PFX }}
+          MACOS_SIGNING_PFX_PASSWORD: ${{ secrets.MACOS_SIGNING_PFX_PASSWORD }}
+        run: ./scripts/import_macos_signing_cert.sh
+
+      - name: Sign the app
+        env:
+          MOUSER_SIGN_ONLY: "1"
+        run: |
+          mkdir dist
+          ditto -x -k "${{ matrix.artifact }}.zip" dist
+          ./build_macos_app.sh
+          rm "${{ matrix.artifact }}.zip"
+          cd dist && zip -q -r -y "../${{ matrix.artifact }}.zip" Mouser.app
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}.zip
 
   build-linux:
     # The bundle carries this system's libraries, which need its glibc or newer
@@ -289,7 +411,7 @@ jobs:
     # by this workflow, so anyone can check a download. It has its own job
     # because only this step needs the token that signs the record.
     if: startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
-    needs: [build-windows, build-macos, build-linux]
+    needs: [sign-windows, sign-macos, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -309,7 +431,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
-    needs: [build-windows, build-macos, build-linux, attest]
+    needs: [sign-windows, sign-macos, build-linux, attest]
     runs-on: ubuntu-latest
     permissions:
       contents: write

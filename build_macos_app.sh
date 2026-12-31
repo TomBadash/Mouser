@@ -205,6 +205,14 @@ sign_app() {
   fi
 }
 
+# The release workflow builds and signs on separate machines, so that code from
+# the build never runs next to the signing key.
+if [[ "${MOUSER_SIGN_ONLY:-}" == "1" ]]; then
+  [[ -d "$ROOT_DIR/dist/Mouser.app" ]] || fail "dist/Mouser.app not found"
+  sign_app
+  exit 0
+fi
+
 resolve_python
 require_pyinstaller
 log_python_provenance
