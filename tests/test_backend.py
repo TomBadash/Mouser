@@ -1743,6 +1743,40 @@ class BackendListPropertyMemoizationTests(unittest.TestCase):
         backend.activeProfileChanged.emit()
         self.assertIsNot(backend.profiles, before)
 
+    def test_profile_list_binding_sees_add_delete_and_browse_immediately(self):
+        from PySide6.QtQml import QQmlComponent, QQmlEngine
+
+        _ensure_qapp()
+        backend = self._build()
+        engine = QQmlEngine()
+        engine.rootContext().setContextProperty("backend", backend)
+        component = QQmlComponent(engine)
+        component.setData(b"""
+            import QtQml
+            QtObject {
+                property var model: backend ? backend.profiles : []
+                property string names: model.map(row => row.name).join(",")
+            }
+        """, QUrl())
+        view = component.create()
+        self.assertIsNotNone(view, component.errorString())
+        self.assertEqual(view.property("names"), "default")
+        entry = {"id": "test.editor", "label": "Editor", "path": "/Applications/Editor.app"}
+        with (
+            patch("core.config.save_config"),
+            patch("ui.backend.app_catalog.get_app_catalog", return_value=[entry]),
+            patch("ui.backend.app_catalog.resolve_app_spec", return_value=entry),
+            patch("ui.backend.get_icon_for_exe", return_value=""),
+            patch("PySide6.QtWidgets.QFileDialog.getOpenFileName",
+                  return_value=(entry["path"], "")),
+        ):
+            backend.addProfile(entry["id"])
+            self.assertEqual(view.property("names"), "default,editor")
+            backend.deleteProfile("editor")
+            self.assertEqual(view.property("names"), "default")
+            backend.browseForAppProfile()
+            self.assertEqual(view.property("names"), "default,editor")
+
     def test_known_apps_changed_invalidates_known_apps_cache(self):
         backend = self._build()
         before = backend.knownApps

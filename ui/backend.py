@@ -404,7 +404,6 @@ class Backend(QObject):
         # subset of caches that depends on it; reads after the next emit
         # rebuild lazily.
         self.mappingsChanged.connect(self._invalidate_buttons_cache)
-        self.profilesChanged.connect(self._invalidate_profiles_cache)
         self.activeProfileChanged.connect(self._invalidate_profiles_cache)
         self.knownAppsChanged.connect(self._invalidate_known_apps_cache)
         self.deviceLayoutChanged.connect(self._invalidate_device_dependent_caches)
@@ -505,6 +504,11 @@ class Backend(QObject):
 
     def _invalidate_profiles_cache(self) -> None:
         self._profiles_cache = None
+
+    def _notify_profiles_changed(self) -> None:
+        # QML can re-read the model before Python slots on the same signal run.
+        self._invalidate_profiles_cache()
+        self.profilesChanged.emit()
 
     def _invalidate_known_apps_cache(self) -> None:
         self._known_apps_cache = None
@@ -1326,7 +1330,7 @@ class Backend(QObject):
     def profiles(self):
         """Profile snapshots for the QML profile selector.
 
-        Cached -- invalidated by ``profilesChanged`` (catalog churn) and
+        Cached -- invalidated before ``profilesChanged`` (catalog churn) and
         ``activeProfileChanged`` (the ``isActive`` flag per row). The
         compute path walks every profile's apps and resolves each through
         ``get_icon_for_exe`` and ``app_catalog.get_app_label`` -- both
@@ -1745,7 +1749,7 @@ class Backend(QObject):
                                 profile=profileName)
         if self._engine:
             self._engine.reload_mappings()
-        self.profilesChanged.emit()
+        self._notify_profiles_changed()
         self.mappingsChanged.emit()
         self.statusMessage.emit("Saved")
 
@@ -2257,7 +2261,7 @@ class Backend(QObject):
         self._cfg = create_profile(self._cfg, safe_name, label=label, apps=[app_spec])
         if self._engine:
             self._engine.cfg = self._cfg
-        self.profilesChanged.emit()
+        self._notify_profiles_changed()
         self.statusMessage.emit("Profile created")
 
     @Slot()
@@ -2293,7 +2297,7 @@ class Backend(QObject):
         self._cfg = create_profile(self._cfg, safe_name, label=label, apps=[app_spec])
         if self._engine:
             self._engine.cfg = self._cfg
-        self.profilesChanged.emit()
+        self._notify_profiles_changed()
         self.statusMessage.emit("Profile created")
 
     @Slot()
@@ -2309,7 +2313,7 @@ class Backend(QObject):
         if self._engine:
             self._engine.cfg = self._cfg
             self._engine.reload_mappings()
-        self.profilesChanged.emit()
+        self._notify_profiles_changed()
         self.statusMessage.emit("Profile deleted")
 
     @Slot(str, result=list)
@@ -2640,7 +2644,7 @@ class Backend(QObject):
         self._cfg["active_profile"] = profile_name
         self.activeProfileChanged.emit()
         self.mappingsChanged.emit()
-        self.profilesChanged.emit()
+        self._notify_profiles_changed()
         self.statusMessage.emit(f"Profile: {profile_name}")
 
     @Slot(int)
