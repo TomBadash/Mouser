@@ -9,6 +9,7 @@ surfaces for these symbols.
 from __future__ import annotations
 
 import ctypes
+import platform
 import sys
 
 _APP_SERVICES_PATH = (
@@ -104,3 +105,31 @@ def is_process_trusted(prompt: bool = False) -> bool:
         return bool(app_services.AXIsProcessTrusted())
     except Exception:
         return False
+
+
+def _version(text: str) -> tuple[int, ...]:
+    try:
+        return tuple(int(n) for n in text.split(".")[:2])
+    except ValueError:
+        return ()
+
+
+def is_override_permission() -> bool:
+    """macOS 27.3 moved what remapping apps need out of Accessibility, which
+    is now for assistive apps only, to "System & App Protection Override".
+    AXIsProcessTrusted still answers for it. An app is not listed there by
+    itself: the user has to add it."""
+    if sys.platform != "darwin":
+        return False
+    # macOS can report an older version to apps built with an older SDK, but
+    # not an older kernel. macOS 27.3 has Darwin 27.3; later numbers can drift
+    # apart (26.7 has Darwin 25.6), so either one is enough.
+    return any(_version(text) >= (27, 3)
+               for text in (platform.mac_ver()[0], platform.release()))
+
+
+def privacy_settings_url() -> str:
+    """Link to the pane with the permission. No link to the 27.3 pane is
+    documented, so it stops at Privacy & Security there."""
+    url = "x-apple.systempreferences:com.apple.preference.security"
+    return url if is_override_permission() else url + "?Privacy_Accessibility"

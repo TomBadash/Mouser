@@ -596,6 +596,38 @@ class MacOSQuitAndAccessibilityTests(unittest.TestCase):
         ):
             self.assertFalse(main_qml._check_accessibility(locale_mgr))
 
+    def test_missing_permission_names_the_right_settings_pane(self):
+        """#411: macOS 27.3 renamed the permission and moved it."""
+        root = "x-apple.systempreferences:com.apple.preference.security"
+        old = "accessibility.", root + "?Privacy_Accessibility"
+        new = "accessibility.override_", root
+        for version, kernel, (kind, url) in (
+            ("26.7.3", "25.6.0", old),
+            ("27.2", "27.2.0", old),
+            ("", "", old),
+            ("27.3.1", "27.3.0", new),
+            ("27.3.1", "27.2.0", new),
+            ("16.0", "27.3.0", new),
+            ("28.0", "28.0.0", new),
+        ):
+            with (
+                self.subTest(version, kernel=kernel),
+                patch.object(main_qml.sys, "platform", "darwin"),
+                patch("core.accessibility.platform.mac_ver",
+                      return_value=(version, ("", "", ""), "")),
+                patch("core.accessibility.platform.release", return_value=kernel),
+                patch.object(main_qml, "is_process_trusted", return_value=False),
+                patch.object(main_qml, "QMessageBox") as box,
+                patch.object(main_qml.QDesktopServices, "openUrl") as open_url,
+            ):
+                msg = box.return_value
+                msg.clickedButton.return_value = msg.addButton.return_value
+                self.assertFalse(main_qml._check_accessibility(
+                    SimpleNamespace(tr=lambda key: key)))
+                msg.setText.assert_called_once_with(kind + "text")
+                msg.setInformativeText.assert_called_once_with(kind + "info")
+                self.assertEqual(open_url.call_args.args[0].toString(), url)
+
     def test_tray_minimized_notice_is_scheduled_with_module_qtimer(self):
         tray = MagicMock()
         locale_mgr = SimpleNamespace(tr=lambda key: f"translated:{key}")
