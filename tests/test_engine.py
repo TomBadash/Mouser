@@ -137,6 +137,80 @@ class EngineHorizontalScrollTests(unittest.TestCase):
             sent = listener.set_extra_diverts.call_args.args[0]
             self.assertEqual(set(sent), expected)
 
+    def test_vscroll_mappings_register_and_block_only_mapped_direction(self):
+        from core.mouse_hook_base import BaseMouseHook
+
+        engine = self._make_engine()
+        engine.hook = BaseMouseHook()
+        engine.hook._hid_gesture = Mock()
+        cfg = copy.deepcopy(DEFAULT_CONFIG)
+        cfg["profiles"]["default"]["mappings"]["vscroll_up"] = "scroll_up"
+        cfg["profiles"]["default"]["mappings"]["vscroll_down"] = "none"
+
+        with patch("core.engine.load_config", return_value=cfg):
+            engine.reload_mappings()
+
+        self.assertIn("vscroll_up", engine.hook._blocked_events)
+        self.assertNotIn("vscroll_down", engine.hook._blocked_events)
+        callbacks = engine.hook._callbacks.get("vscroll_up", [])
+        self.assertTrue(callbacks)
+        self.assertFalse(engine.hook._callbacks.get("vscroll_down", []))
+
+        with patch("core.engine.execute_action") as exec_mock:
+            callbacks[0](SimpleNamespace(
+                event_type="vscroll_up",
+                raw_data=1,
+                timestamp=10.0,
+            ))
+        exec_mock.assert_called_once_with("scroll_up")
+
+    def test_hscroll_scroll_actions_use_fast_cooldown(self):
+        from core.engine import HSCROLL_ACTION_COOLDOWN_S, HSCROLL_VOLUME_COOLDOWN_S
+
+        self.assertLess(HSCROLL_VOLUME_COOLDOWN_S, 0.07)
+        self.assertGreater(HSCROLL_ACTION_COOLDOWN_S, 0.3)
+
+        cases = (
+            ("scroll_up", MouseEvent.HSCROLL_LEFT),
+            ("scroll_down", MouseEvent.HSCROLL_LEFT),
+            ("scroll_left", MouseEvent.HSCROLL_RIGHT),
+            ("scroll_right", MouseEvent.HSCROLL_RIGHT),
+        )
+        for action_id, event_type in cases:
+            with self.subTest(action_id=action_id):
+                engine = self._make_engine()
+                handler = engine._make_hscroll_handler(action_id)
+
+                with patch("core.engine.execute_action") as execute_action_mock:
+                    for ts in (1.00, 1.03, 1.07):
+                        handler(SimpleNamespace(
+                            event_type=event_type,
+                            raw_data=1,
+                            timestamp=ts,
+                        ))
+
+                self.assertEqual(
+                    [c.args for c in execute_action_mock.call_args_list],
+                    [(action_id,), (action_id,)],
+                )
+
+    def test_hscroll_non_scroll_action_keeps_desktop_cooldown(self):
+        engine = self._make_engine()
+        handler = engine._make_hscroll_handler("space_left")
+
+        with patch("core.engine.execute_action") as execute_action_mock:
+            for ts in (1.00, 1.20, 1.30, 1.36):
+                handler(SimpleNamespace(
+                    event_type=MouseEvent.HSCROLL_LEFT,
+                    raw_data=1,
+                    timestamp=ts,
+                ))
+
+        self.assertEqual(
+            [c.args for c in execute_action_mock.call_args_list],
+            [("space_left",), ("space_left",)],
+        )
+
     def test_hscroll_desktop_action_uses_cooldown(self):
         engine = self._make_engine()
         handler = engine._make_hscroll_handler("space_left")
