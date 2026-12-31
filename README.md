@@ -95,7 +95,9 @@ Release notes and older versions are on the [releases page](https://github.com/T
 2. Open it. If macOS blocks it, go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. It is blocked because Mouser is not notarized by Apple.
 3. Allow Mouser in **System Settings → Privacy & Security → Accessibility**. Without this, macOS does not let Mouser change what the buttons do.
 
-If you updated Mouser and the buttons stopped working, remove Mouser from the Accessibility list and add it again. The [Mac guide](readme_mac_osx.md) has more detail.
+   **On macOS 27.3 or later** the place is **System Settings → Privacy & Security → System & App Protection Override**. Click **+**, choose Mouser, then **Bypass System Protections**. macOS shows strong warnings, because this permission lets an app control the whole Mac.
+
+If you updated Mouser and the buttons stopped working, remove Mouser from that list and add it again. The [Mac guide](readme_mac_osx.md) has more detail.
 
 </details>
 
@@ -296,7 +298,7 @@ To move your setup to another computer, copy `config.json`.
 3. Delete the Mouser folder, or `Mouser.app` on a Mac.
 4. To remove your settings and logs too, delete the folders listed under "Where are my settings and logs?" above.
 
-On a Mac, also remove Mouser from **System Settings → Privacy & Security → Accessibility**.
+On a Mac, also remove Mouser from **System Settings → Privacy & Security → Accessibility** (**System & App Protection Override** from macOS 27.3 on).
 
 On Linux, also remove the permission rule and the app menu entry:
 

@@ -302,11 +302,11 @@ class SpectacleScreenshotBackendTests(unittest.TestCase):
 
         self.assertEqual(
             backend.command_for_action(SCREENSHOT_FULL_FILE, Path("/tmp/full.png")),
-            ["/usr/bin/spectacle", "-n", "-b", "-f", "-o", "/tmp/full.png"],
+            ["/usr/bin/spectacle", "-n", "-b", "-f", "-o", str(Path("/tmp/full.png"))],
         )
         self.assertEqual(
             backend.command_for_action(SCREENSHOT_REGION_CLIP, Path("/tmp/region.png")),
-            ["/usr/bin/spectacle", "-n", "-b", "-r", "-o", "/tmp/region.png"],
+            ["/usr/bin/spectacle", "-n", "-b", "-r", "-o", str(Path("/tmp/region.png"))],
         )
 
     def test_full_capture_uses_temp_file_and_returns_image(self):

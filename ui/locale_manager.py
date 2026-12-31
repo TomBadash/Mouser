@@ -328,6 +328,17 @@ _TRANSLATIONS = {
             "Please grant permission, then restart Mouser."
         ),
         "accessibility.info": "System Settings -> Privacy & Security -> Accessibility",
+        "accessibility.open_settings": "Open System Settings",
+        # macOS 27.3 and later
+        "accessibility.override_title": "Permission Required",
+        "accessibility.override_text": (
+            "Mouser needs your permission to detect mouse button clicks.\n\n"
+            "1. Open System Settings and go to Privacy & Security -> System & App Protection Override.\n"
+            "2. Click + and choose Mouser.\n"
+            "3. Choose \"Bypass System Protections\" and confirm. \"Choose Apps\" may not be enough.\n"
+            "4. Restart Mouser."
+        ),
+        "accessibility.override_info": "macOS shows strong warnings here, because this permission lets an app control the whole Mac. On macOS 26 and earlier it was called Accessibility.",
 
         # Common dialog chrome
         "dialog.close": "Close",
@@ -669,7 +680,18 @@ _TRANSLATIONS = {
             "macOS devrait avoir affiché une demande d’accès.\n"
             "Accordez l’autorisation, puis relancez Mouser."
         ),
-        "accessibility.info": "Réglages Système → Confidentialité et sécurité → Accessibilité ou, sous macOS 27, Ignorer les protections du système et des apps",
+        "accessibility.info": "Réglages Système → Confidentialité et sécurité → Accessibilité",
+        "accessibility.open_settings": "Ouvrir Réglages Système",
+        # macOS 27.3 and later
+        "accessibility.override_title": "Autorisation requise",
+        "accessibility.override_text": (
+            "Mouser a besoin de votre autorisation pour détecter les clics des boutons de la souris.\n\n"
+            "1. Ouvrez Réglages Système, puis Confidentialité et sécurité → Ignorer les protections du système et des apps.\n"
+            "2. Cliquez sur + et choisissez Mouser.\n"
+            "3. Choisissez « Ignorer les protections du système », puis confirmez. « Choisir des apps » peut ne pas suffire.\n"
+            "4. Relancez Mouser."
+        ),
+        "accessibility.override_info": "macOS affiche des avertissements importants à cette étape, car cette autorisation permet à une app de contrôler tout le Mac. Jusqu’à macOS 26, elle s’appelait Accessibilité.",
 
         # Common dialog chrome
         "dialog.close": "Fermer",
@@ -997,6 +1019,17 @@ _TRANSLATIONS = {
             "\u8bf7\u6388\u4e88\u6743\u9650\uff0c\u7136\u540e\u91cd\u65b0\u542f\u52a8 Mouser\u3002"
         ),
         "accessibility.info": "\u7cfb\u7edf\u8bbe\u7f6e -> \u9690\u79c1\u4e0e\u5b89\u5168\u6027 -> \u8f85\u52a9\u529f\u80fd",
+        "accessibility.open_settings": "\u6253\u5f00\u7cfb\u7edf\u8bbe\u7f6e",
+        # macOS 27.3 and later
+        "accessibility.override_title": "\u9700\u8981\u6743\u9650",
+        "accessibility.override_text": (
+            "Mouser \u9700\u8981\u60a8\u7684\u8bb8\u53ef\u624d\u80fd\u68c0\u6d4b\u9f20\u6807\u6309\u952e\u3002\n\n"
+            "1. \u6253\u5f00\u7cfb\u7edf\u8bbe\u7f6e\uff0c\u524d\u5f80\u9690\u79c1\u4e0e\u5b89\u5168\u6027 -> \u7cfb\u7edf\u548c App \u4fdd\u62a4\u8986\u76d6\u3002\n"
+            "2. \u70b9\u6309 + \u5e76\u9009\u53d6 Mouser\u3002\n"
+            "3. \u9009\u53d6\u201c\u7ed5\u8fc7\u7cfb\u7edf\u4fdd\u62a4\u201d\u5e76\u786e\u8ba4\u3002\u53ea\u7528\u201c\u9009\u53d6 App\u201d\u53ef\u80fd\u4e0d\u591f\u3002\n"
+            "4. \u91cd\u65b0\u542f\u52a8 Mouser\u3002"
+        ),
+        "accessibility.override_info": "macOS \u4f1a\u5728\u6b64\u663e\u793a\u5f3a\u70c8\u8b66\u544a\uff0c\u56e0\u4e3a\u8fd9\u9879\u6743\u9650\u5141\u8bb8 App \u63a7\u5236\u6574\u53f0 Mac\u3002\u5728 macOS 26 \u53ca\u66f4\u65e9\u7248\u672c\u4e2d\uff0c\u5b83\u53eb\u4f5c\u8f85\u52a9\u529f\u80fd\u3002",
 
         "dialog.close": "\u5173\u95ed",
 
@@ -1321,6 +1354,17 @@ _TRANSLATIONS = {
             "\u8acb\u6388\u4e88\u6b0a\u9650\uff0c\u7136\u5f8c\u91cd\u65b0\u555f\u52d5 Mouser\u3002"
         ),
         "accessibility.info": "\u7cfb\u7d71\u8a2d\u5b9a -> \u96b1\u79c1\u6b0a\u8207\u5b89\u5168\u6027 -> \u8f14\u52a9\u4f7f\u7528",
+        "accessibility.open_settings": "\u6253\u958b\u7cfb\u7d71\u8a2d\u5b9a",
+        # macOS 27.3 and later
+        "accessibility.override_title": "\u9700\u8981\u6b0a\u9650",
+        "accessibility.override_text": (
+            "Mouser \u9700\u8981\u60a8\u7684\u8a31\u53ef\u624d\u80fd\u5075\u6e2c\u6ed1\u9f20\u6309\u9375\u3002\n\n"
+            "1. \u6253\u958b\u7cfb\u7d71\u8a2d\u5b9a\uff0c\u524d\u5f80\u96b1\u79c1\u6b0a\u8207\u5b89\u5168\u6027 -> \u8986\u84cb\u7cfb\u7d71\u8207 App \u9632\u8b77\u3002\n"
+            "2. \u6309\u4e00\u4e0b + \u4e26\u9078\u64c7 Mouser\u3002\n"
+            "3. \u9078\u64c7\u300c\u7565\u904e\u7cfb\u7d71\u4fdd\u8b77\u300d\u4e26\u78ba\u8a8d\u3002\u53ea\u7528\u300c\u9078\u64c7 App\u300d\u53ef\u80fd\u4e0d\u5920\u3002\n"
+            "4. \u91cd\u65b0\u555f\u52d5 Mouser\u3002"
+        ),
+        "accessibility.override_info": "macOS \u6703\u5728\u6b64\u986f\u793a\u5f37\u70c8\u8b66\u544a\uff0c\u56e0\u70ba\u9019\u9805\u6b0a\u9650\u5141\u8a31 App \u63a7\u5236\u6574\u53f0 Mac\u3002\u5728 macOS 26 \u548c\u8f03\u65e9\u7248\u672c\u4e2d\uff0c\u5b83\u7a31\u70ba\u8f14\u52a9\u4f7f\u7528\u3002",
 
         "dialog.close": "\u95dc\u9589",
 

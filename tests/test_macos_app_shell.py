@@ -17,7 +17,10 @@ class MacOSLauncherPathTests(unittest.TestCase):
         executable = "/tmp/Mouser/.venv/bin/python"
 
         def fake_isfile(path):
-            return path in {executable, "/tmp/Mouser/.venv/pyvenv.cfg"}
+            return path in {
+                executable,
+                os.path.join("/tmp/Mouser/.venv", "pyvenv.cfg"),
+            }
 
         with (
             patch.object(main_qml.sys, "executable", executable),
@@ -25,7 +28,7 @@ class MacOSLauncherPathTests(unittest.TestCase):
         ):
             self.assertEqual(
                 main_qml._macos_named_executable_path(),
-                "/tmp/Mouser/.venv/bin/Mouser",
+                os.path.join("/tmp/Mouser/.venv/bin", "Mouser"),
             )
 
     def test_named_executable_uses_project_fallback_outside_venv(self):
@@ -36,7 +39,7 @@ class MacOSLauncherPathTests(unittest.TestCase):
         ):
             self.assertEqual(
                 main_qml._macos_named_executable_path(),
-                "/tmp/Mouser/build/macos/bin/Mouser",
+                os.path.join("/tmp/Mouser", "build", "macos", "bin", "Mouser"),
             )
 
     def test_relaunch_noops_off_macos(self):
@@ -49,11 +52,14 @@ class MacOSLauncherPathTests(unittest.TestCase):
 
     def test_relaunch_stages_symlink_and_execs_named_path(self):
         executable = "/tmp/Mouser/.venv/bin/python"
-        target = "/tmp/Mouser/.venv/bin/Mouser"
+        target = os.path.join("/tmp/Mouser/.venv/bin", "Mouser")
         staging = f"{target}.staging.1234"
 
         def fake_isfile(path):
-            return path in {executable, "/tmp/Mouser/.venv/pyvenv.cfg"}
+            return path in {
+                executable,
+                os.path.join("/tmp/Mouser/.venv", "pyvenv.cfg"),
+            }
 
         with (
             patch.object(main_qml.sys, "platform", "darwin"),
@@ -98,7 +104,7 @@ class AppIdentityTests(unittest.TestCase):
         ):
             self.assertEqual(
                 main_qml._app_icon(),
-                "/tmp/Mouser/images/logo.ico",
+                os.path.join("/tmp/Mouser", "images", "logo.ico"),
             )
 
     def test_windows_app_user_model_id_is_set_on_windows(self):
@@ -595,6 +601,38 @@ class MacOSQuitAndAccessibilityTests(unittest.TestCase):
             patch.object(main_qml, "is_process_trusted", side_effect=RuntimeError("boom")),
         ):
             self.assertFalse(main_qml._check_accessibility(locale_mgr))
+
+    def test_missing_permission_names_the_right_settings_pane(self):
+        """#411: macOS 27.3 renamed the permission and moved it."""
+        root = "x-apple.systempreferences:com.apple.preference.security"
+        old = "accessibility.", root + "?Privacy_Accessibility"
+        new = "accessibility.override_", root
+        for version, kernel, (kind, url) in (
+            ("26.7.3", "25.6.0", old),
+            ("27.2", "27.2.0", old),
+            ("", "", old),
+            ("27.3.1", "27.3.0", new),
+            ("27.3.1", "27.2.0", new),
+            ("16.0", "27.3.0", new),
+            ("28.0", "28.0.0", new),
+        ):
+            with (
+                self.subTest(version, kernel=kernel),
+                patch.object(main_qml.sys, "platform", "darwin"),
+                patch("core.accessibility.platform.mac_ver",
+                      return_value=(version, ("", "", ""), "")),
+                patch("core.accessibility.platform.release", return_value=kernel),
+                patch.object(main_qml, "is_process_trusted", return_value=False),
+                patch.object(main_qml, "QMessageBox") as box,
+                patch.object(main_qml.QDesktopServices, "openUrl") as open_url,
+            ):
+                msg = box.return_value
+                msg.clickedButton.return_value = msg.addButton.return_value
+                self.assertFalse(main_qml._check_accessibility(
+                    SimpleNamespace(tr=lambda key: key)))
+                msg.setText.assert_called_once_with(kind + "text")
+                msg.setInformativeText.assert_called_once_with(kind + "info")
+                self.assertEqual(open_url.call_args.args[0].toString(), url)
 
     def test_tray_minimized_notice_is_scheduled_with_module_qtimer(self):
         tray = MagicMock()

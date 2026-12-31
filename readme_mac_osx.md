@@ -22,7 +22,18 @@ On macOS, this will also install:
 
 ## Granting Accessibility Permission
 
-Mouser uses a **CGEventTap** to intercept and suppress mouse button events. macOS requires Accessibility permission for this:
+Mouser uses a **CGEventTap** to intercept and suppress mouse button events. macOS requires a permission for this. It is called System & App Protection Override from macOS 27.3 on, Device Control and Data Access in macOS 27.0 to 27.2, and Accessibility before that.
+
+**macOS 27.3 and later:**
+
+1. Open **System Settings → Privacy & Security → System & App Protection Override**
+2. Click the **+** button and choose Mouser, or your terminal if you run from source
+3. Choose **Bypass System Protections** and confirm. **Choose Apps** may not be enough
+4. Restart Mouser if it was already running
+
+macOS shows strong warnings here, because this permission lets an app control the whole Mac. A permission granted before the update to 27.3 stays in effect.
+
+**Earlier versions:**
 
 1. Open **System Settings → Privacy & Security → Accessibility**
 2. Click the **+** button
@@ -33,7 +44,7 @@ Mouser uses a **CGEventTap** to intercept and suppress mouse button events. macO
 4. Ensure the checkbox is **enabled**
 5. Restart Mouser if it was already running
 
-If Accessibility is not granted, Mouser will print:
+If the permission is not granted, Mouser will print:
 ```
 [MouseHook] ERROR: Failed to create CGEventTap!
 ```
@@ -127,7 +138,7 @@ Mouser can now manage **Start at login** from the app UI on macOS.
 
 If you switch from Terminal-based startup to `Mouser.app`, re-grant Accessibility for the app bundle:
 
-1. Open **System Settings → Privacy & Security → Accessibility**
+1. Open **System Settings → Privacy & Security → Accessibility** (from macOS 27.3 on, **System & App Protection Override**)
 2. Remove old Terminal / Python entries if needed
 3. Add **Mouser.app**
 4. Ensure it is enabled

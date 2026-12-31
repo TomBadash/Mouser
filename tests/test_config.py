@@ -695,8 +695,9 @@ class SaveConfigTests(unittest.TestCase):
                 symlink_path.is_symlink(),
                 "save_config replaced the symlink with a regular file",
             )
-            self.assertEqual(
-                os.readlink(str(symlink_path)), str(real_target)
+            # samefile, because Windows adds a "\\?\" prefix to link targets.
+            self.assertTrue(
+                os.path.samefile(os.readlink(str(symlink_path)), real_target)
             )
             self.assertEqual(
                 json.loads(real_target.read_text(encoding="utf-8")), cfg
@@ -1034,7 +1035,7 @@ class AppCatalogTests(unittest.TestCase):
                         "Type=Application",
                         "Name=Visual Studio Code",
                         "StartupWMClass=code-oss",
-                        f"Exec=env BAMF_DESKTOP_FILE_HINT=/usr/share/applications/code.desktop {exec_path} --new-window %F",
+                        f"Exec=env BAMF_DESKTOP_FILE_HINT=/usr/share/applications/code.desktop {exec_path.as_posix()} --new-window %F",
                     ]
                 ),
                 encoding="utf-8",

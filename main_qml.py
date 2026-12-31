@@ -47,7 +47,7 @@ os.environ["QT_QUICK_CONTROLS_MATERIAL_ACCENT"] = "#00d4aa"
 
 _t1 = _time.perf_counter()
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QFileIconProvider, QMessageBox
-from PySide6.QtGui import QAction, QColor, QGuiApplication, QIcon, QPainter, QPixmap, QWindow
+from PySide6.QtGui import QDesktopServices, QAction, QColor, QGuiApplication, QIcon, QPainter, QPixmap, QWindow
 from PySide6.QtCore import QObject, Property, QCoreApplication, QRectF, Qt, QUrl, Signal, QFileInfo, QEvent, QSocketNotifier, QTimer
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
@@ -65,7 +65,11 @@ _t3 = _time.perf_counter()
 from core.config import load_config, save_config
 from core.engine import Engine
 from core.hid_gesture import set_backend_preference as set_hid_backend_preference
-from core.accessibility import is_process_trusted
+from core.accessibility import (
+    is_override_permission,
+    is_process_trusted,
+    privacy_settings_url,
+)
 from core.startup import (
     linux_runtime_icon_path,
     running_as_macos_launch_agent,
@@ -1098,13 +1102,20 @@ def _check_accessibility(locale_mgr: "LocaleManager") -> bool:
         return False
     if not trusted:
         print("[Mouser] Accessibility permission not granted")
+        renamed = is_override_permission()
+        kind = "accessibility.override_" if renamed else "accessibility."
         msg = QMessageBox()
         msg.setIcon(QMessageBox.Icon.Warning)
-        msg.setWindowTitle(locale_mgr.tr("accessibility.title"))
-        msg.setText(locale_mgr.tr("accessibility.text"))
-        msg.setInformativeText(locale_mgr.tr("accessibility.info"))
+        msg.setWindowTitle(locale_mgr.tr(kind + "title"))
+        msg.setText(locale_mgr.tr(kind + "text"))
+        msg.setInformativeText(locale_mgr.tr(kind + "info"))
         msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+        open_settings = msg.addButton(
+            locale_mgr.tr("accessibility.open_settings"),
+            QMessageBox.ButtonRole.ActionRole)
         msg.exec()
+        if msg.clickedButton() is open_settings:
+            QDesktopServices.openUrl(QUrl(privacy_settings_url()))
     return bool(trusted)
 
 

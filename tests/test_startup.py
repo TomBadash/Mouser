@@ -157,7 +157,10 @@ class ApplyLoginStartupMacTests(unittest.TestCase):
 
         self.assertEqual(
             plist_path,
-            "/Users/test/Library/LaunchAgents/io.github.tombadash.mouser.plist",
+            os.path.join(
+                "/Users/test/Library/LaunchAgents",
+                "io.github.tombadash.mouser.plist",
+            ),
         )
 
     def test_macos_enable_writes_plist_and_bootstraps(self):
@@ -566,20 +569,21 @@ class ApplyLoginStartupLinuxTests(unittest.TestCase):
             self.assertTrue(st.supports_login_startup())
 
     def test_linux_source_checkout_prefers_project_venv_python(self):
+        venv_python = os.path.join("/tmp/Mouser", ".venv", "bin", "python")
         with (
             patch.object(sys, "platform", "linux"),
             patch.object(sys, "frozen", False, create=True),
             patch.object(sys, "executable", "/usr/bin/python"),
             patch.object(sys, "argv", ["/tmp/Mouser/main_qml.py"]),
             patch("os.path.abspath", side_effect=lambda p: p),
-            patch("os.path.isfile", side_effect=lambda p: p == "/tmp/Mouser/.venv/bin/python"),
-            patch("os.access", side_effect=lambda p, mode: p == "/tmp/Mouser/.venv/bin/python"),
+            patch("os.path.isfile", side_effect=lambda p: p == venv_python),
+            patch("os.access", side_effect=lambda p, mode: p == venv_python),
         ):
             args = st._desktop_exec_parts()
 
         self.assertEqual(
             args,
-            ["/tmp/Mouser/.venv/bin/python", "/tmp/Mouser/main_qml.py"],
+            [venv_python, "/tmp/Mouser/main_qml.py"],
         )
 
     def test_linux_desktop_exec_can_force_visible_window(self):
