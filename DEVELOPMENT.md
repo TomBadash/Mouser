@@ -201,6 +201,7 @@ Two pages accessible from a slim sidebar in [`ui/qml/Main.qml`](ui/qml/Main.qml)
 
 - **Left panel** — list of profiles. The "Default (All Apps)" profile is always present. Per-app profiles show the app icon and name. Selecting a profile binds it as the active editing target.
 - **Right panel** — device-aware mouse view. MX Master and MX Anywhere family devices get clickable hotspot dots on the image; unsupported layouts fall back to a generic device card with an experimental "try another supported map" picker.
+- **Action panel** — clicking a button opens [`ActionPanel.qml`](ui/qml/ActionPanel.qml) on the right side: actions with icons, grouped by category. It is shared with the Actions Ring page. A button with several actions (horizontal scroll, Gesture Swipe) lists them above the categories. In a narrow window the profile list makes room for it.
 - **Add profile** — combo box at the bottom lists known apps (Chrome, Edge, VS Code, VLC, etc.). Click `+` to create a per-app profile.
 
 ### Custom shortcut recorder
@@ -276,6 +277,7 @@ mouser/
 │       ├── ScrollPage.qml       # DPI slider + scroll/SmartShift toggles
 │       ├── KeyCaptureDialog.qml # Custom shortcut recorder (record / type modes)
 │       ├── HotspotDot.qml       # Interactive button overlay on mouse image
+│       ├── ActionPanel.qml      # Side panel that picks an action (mouse and ring pages)
 │       ├── ActionChip.qml       # Selectable action pill
 │       ├── AppIcon.qml          # File-icon helper for known apps
 │       └── Theme.js             # Shared colors and constants

@@ -56,6 +56,26 @@ class SimulatedMouseTests(unittest.TestCase):
             return rig.wait_for(lambda: action in rig.actions, timeout=0.3)
         self.expect(rig, clicked, f"clicking 0x{cid:04X} never did {action}")
 
+    def test_presses_reach_the_mouse_page(self):
+        """Mapped, unmapped and Gesture Swipe buttons all light up."""
+        rig = self.rig(SimulatedMouse.mx_master_3s(), mappings={
+            "gesture": "none", "mode_shift": "gesture_swipe"})
+        seen = []
+        rig.engine.set_button_activity_callback(lambda *a: seen.append(a))
+        for cid, button in ((GESTURE, "gesture"), (MODE_SHIFT, "mode_shift")):
+            with self.subTest(button):
+                seen.clear()
+                rig.mouse.press(cid)
+                self.expect(rig, lambda: (button, True) in seen, "no press")
+                self.assertNotIn((button, False), seen)
+                rig.mouse.release(cid)
+                self.expect(rig, lambda: (button, False) in seen, "no release")
+        rig.engine.set_button_activity_callback(None)
+        seen.clear()
+        rig.mouse.click(GESTURE)
+        time.sleep(0.2)
+        self.assertEqual(seen, [])
+
     # ── settings and buttons after the mouse lost its memory ──────
     def test_settings_return_after_a_power_cycle(self):
         """#249, #298, #342, #356: DPI, Smart Shift and scroll inversion."""

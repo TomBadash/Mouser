@@ -473,7 +473,7 @@ Item {
             NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
         }
 
-        RingActionPanel {
+        ActionPanel {
             id: actionPanel
             width: 340
             height: parent.height

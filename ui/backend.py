@@ -264,6 +264,7 @@ class Backend(QObject):
     gnomeFocusExtensionChanged = Signal()
     updateInstallChanged = Signal()
     superKeyHeldChanged = Signal()
+    buttonActivity = Signal(str, bool)
 
     # Internal cross-thread signals
     _profileSwitchRequest = Signal(str)
@@ -272,6 +273,7 @@ class Backend(QObject):
     _batteryChangeRequest = Signal(int, bool)
     _debugMessageRequest = Signal(str)
     _gestureEventRequest = Signal(object)
+    _buttonActivityRequest = Signal(str, bool)
     _smartShiftReadRequest = Signal()
     _statusMessageRequest = Signal(str)
     _updateAvailableRequest = Signal(str, str, bool, object)
@@ -370,6 +372,8 @@ class Backend(QObject):
             self._handleDebugMessage, Qt.QueuedConnection)
         self._gestureEventRequest.connect(
             self._handleGestureEvent, Qt.QueuedConnection)
+        self._buttonActivityRequest.connect(
+            self.buttonActivity, Qt.QueuedConnection)
         self._smartShiftReadRequest.connect(
             self._handleSmartShiftRead, Qt.QueuedConnection)
         self._statusMessageRequest.connect(
@@ -2220,6 +2224,14 @@ class Backend(QObject):
             "Debug event capture enabled" if value else "Debug event capture paused"
         )
         self.debugEventsEnabledChanged.emit()
+
+    @Slot(bool)
+    def setButtonActivityWanted(self, wanted):
+        """The mouse page asks for physical presses only while it is visible."""
+        if self._engine and hasattr(self._engine, "set_button_activity_callback"):
+            # The signal posts from the hook thread to the Qt main thread.
+            self._engine.set_button_activity_callback(
+                self._buttonActivityRequest.emit if wanted else None)
 
     @Slot()
     def clearDebugLog(self):
