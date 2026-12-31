@@ -26,12 +26,8 @@ from core.logi_devices import (
     resolve_device as _resolve_logi_device,
 )
 from core.mouse_hook_base import BaseMouseHook, HidGestureListener
-from core.mouse_hook_types import (
-    HidRuntimeState,
-    MouseEvent,
-    hscroll_event_type,
-    vscroll_event_type,
-)
+from core.mouse_hook_types import HidRuntimeState, MouseEvent, hscroll_event_type
+from core.mouse_hook_types import vscroll_event_type
 
 _LOGI_VENDOR = 0x046D
 _LOG_ONCE_KEYS = set()

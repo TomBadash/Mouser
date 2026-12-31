@@ -9,7 +9,8 @@ import threading
 import time
 
 from core.mouse_hook_base import BaseMouseHook, HidGestureListener
-from core.mouse_hook_types import MouseEvent, hscroll_event_type, vscroll_event_type
+from core.mouse_hook_types import MouseEvent, hscroll_event_type
+from core.mouse_hook_types import vscroll_event_type
 
 try:
     import objc
