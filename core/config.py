@@ -162,6 +162,8 @@ def coerce_wheel_divert_setting(value: object) -> str:
 
 PROFILE_BUTTON_NAMES = {
     **BUTTON_NAMES,
+    "vscroll_up":         "Vertical scroll up",
+    "vscroll_down":       "Vertical scroll down",
     "gesture_left":       "Gesture swipe left",
     "gesture_right":      "Gesture swipe right",
     "gesture_up":         "Gesture swipe up",
@@ -190,6 +192,8 @@ BUTTON_TO_EVENTS = {
     "xbutton2":           ("xbutton2_down", "xbutton2_up"),
     "hscroll_left":       ("hscroll_left",),
     "hscroll_right":      ("hscroll_right",),
+    "vscroll_up":         ("vscroll_up",),
+    "vscroll_down":       ("vscroll_down",),
     "mode_shift":         ("mode_shift_down", "mode_shift_up"),
     "dpi_switch":         ("dpi_switch_down", "dpi_switch_up"),
     # Sense Panel ("Actions Ring", MX Master 4)
@@ -244,6 +248,8 @@ DEFAULT_CONFIG = {
                 "xbutton2": "mouse_forward_click",  # Forward (Mouse Button 5)
                 "hscroll_left": "none",             # pass-through
                 "hscroll_right": "none",            # pass-through
+                "vscroll_up": "none",               # pass-through
+                "vscroll_down": "none",              # pass-through
                 "mode_shift": "switch_scroll_mode",
                 # Sense Panel ("Actions Ring", MX4) — activates the ring.
                 "actions_ring": "activate_actions_ring",

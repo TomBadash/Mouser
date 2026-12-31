@@ -618,5 +618,216 @@ class LinuxZoomActionTests(unittest.TestCase):
         send_key_combo.assert_called_once_with([module.KEY_LEFTCTRL, module.KEY_MINUS])
 
 
+class ScrollActionTests(unittest.TestCase):
+    _EXPECTED = {
+        "scroll_up": ("Scroll Up", "vertical", 120),
+        "scroll_down": ("Scroll Down", "vertical", -120),
+        "scroll_left": ("Scroll Left", "horizontal", -120),
+        "scroll_right": ("Scroll Right", "horizontal", 120),
+    }
+
+    def test_scroll_actions_exist_in_actions_dict(self):
+        for aid, (label, _axis, _delta) in self._EXPECTED.items():
+            with self.subTest(action=aid):
+                self.assertIn(aid, key_simulator.ACTIONS)
+                self.assertEqual(key_simulator.ACTIONS[aid]["label"], label)
+                self.assertEqual(key_simulator.ACTIONS[aid]["category"], "Scroll")
+                self.assertEqual(key_simulator.ACTIONS[aid]["keys"], [])
+
+    def test_is_scroll_action_classification(self):
+        for aid in self._EXPECTED:
+            self.assertTrue(key_simulator.is_scroll_action(aid))
+            self.assertFalse(key_simulator.is_mouse_button_action(aid))
+        for other in (
+            "none", "switch_scroll_mode", "toggle_smart_shift",
+            "mouse_middle_click", "alt_tab", "custom:ctrl+c", "", None,
+        ):
+            self.assertFalse(key_simulator.is_scroll_action(other), other)
+
+    def test_scroll_action_deltas(self):
+        for aid, (_label, axis, delta) in self._EXPECTED.items():
+            self.assertEqual(key_simulator.SCROLL_ACTION_DELTAS[aid], (axis, delta))
+
+    def test_scroll_actions_have_ring_icons_and_short_labels(self):
+        from ui.actions_ring_overlay import (
+            _ICON_DIR, RING_ICON_MAP, RING_LABEL_MAP)
+
+        for aid in self._EXPECTED:
+            with self.subTest(action=aid):
+                self.assertIn(aid, RING_ICON_MAP)
+                self.assertIn(aid, RING_LABEL_MAP)
+                icon_file = _ICON_DIR / f"{RING_ICON_MAP[aid]}.svg"
+                self.assertTrue(icon_file.is_file())
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS execute_action path")
+    def test_macos_execute_action_dispatches_to_inject_scroll(self):
+        with (
+            patch.object(key_simulator, "inject_scroll") as inject_scroll,
+            patch.object(key_simulator, "send_key_combo") as send_key_combo,
+        ):
+            for aid, (_label, axis, delta) in self._EXPECTED.items():
+                flags = (
+                    key_simulator.MOUSEEVENTF_WHEEL
+                    if axis == "vertical" else key_simulator.MOUSEEVENTF_HWHEEL
+                )
+                inject_scroll.reset_mock()
+                key_simulator.execute_action(aid)
+                inject_scroll.assert_called_once_with(flags, delta)
+            send_key_combo.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS inject_scroll path")
+    def test_macos_inject_scroll_posts_line_scroll_events_with_marker(self):
+        fake_event = MagicMock()
+        with (
+            patch.object(
+                key_simulator.Quartz, "CGEventCreateScrollWheelEvent",
+                return_value=fake_event) as create_ev,
+            patch.object(
+                key_simulator.Quartz, "CGEventSetIntegerValueField"
+            ) as set_field,
+            patch.object(key_simulator.Quartz, "CGEventPost") as post_ev,
+        ):
+            key_simulator.inject_scroll(key_simulator.MOUSEEVENTF_WHEEL, 120)
+            create_ev.assert_called_with(
+                None, key_simulator.Quartz.kCGScrollEventUnitLine, 1, 3)
+            set_field.assert_called_with(
+                fake_event, key_simulator.Quartz.kCGEventSourceUserData, 0x4D4F5554
+            )
+            post_ev.assert_called_with(key_simulator.Quartz.kCGHIDEventTap, fake_event)
+
+            create_ev.reset_mock()
+            key_simulator.inject_scroll(key_simulator.MOUSEEVENTF_HWHEEL, -120)
+            create_ev.assert_called_with(
+                None, key_simulator.Quartz.kCGScrollEventUnitLine, 2, 0, -3)
+
+
+class CrossPlatformScrollActionReloadTests(unittest.TestCase):
+    _EXPECTED = {
+        "scroll_up": ("Scroll Up", "vertical", 120),
+        "scroll_down": ("Scroll Down", "vertical", -120),
+        "scroll_left": ("Scroll Left", "horizontal", -120),
+        "scroll_right": ("Scroll Right", "horizontal", 120),
+    }
+
+    def _assert_actions_table(self, module):
+        for aid, (label, _axis, _delta) in self._EXPECTED.items():
+            self.assertIn(aid, module.ACTIONS)
+            self.assertEqual(module.ACTIONS[aid]["label"], label)
+            self.assertEqual(module.ACTIONS[aid]["category"], "Scroll")
+            self.assertEqual(module.ACTIONS[aid]["keys"], [])
+
+    def _reload_for_windows(self):
+        import ctypes
+
+        def fake_send_input(*_args):
+            return 1
+
+        fake_send_input.argtypes = []
+        fake_send_input.restype = 1
+        fake_windll = types.SimpleNamespace(
+            user32=types.SimpleNamespace(SendInput=fake_send_input)
+        )
+        platform_patch = patch.object(sys, "platform", "win32")
+        windll_patch = patch.object(ctypes, "windll", fake_windll, create=True)
+        platform_patch.start()
+        windll_patch.start()
+        module = importlib.reload(key_simulator)
+        self.addCleanup(importlib.reload, key_simulator)
+        self.addCleanup(platform_patch.stop)
+        self.addCleanup(windll_patch.stop)
+        return module
+
+    def test_windows_actions_and_execute_action(self):
+        module = self._reload_for_windows()
+        self._assert_actions_table(module)
+
+        with (
+            patch.object(module, "inject_scroll") as inject_scroll,
+            patch.object(module, "send_key_combo") as send_key_combo,
+        ):
+            for aid, (_label, axis, delta) in self._EXPECTED.items():
+                flags = (
+                    module.MOUSEEVENTF_WHEEL
+                    if axis == "vertical" else module.MOUSEEVENTF_HWHEEL
+                )
+                inject_scroll.reset_mock()
+                module.execute_action(aid)
+                inject_scroll.assert_called_once_with(flags, delta)
+            send_key_combo.assert_not_called()
+
+    def _reload_for_linux(self):
+        with (
+            patch.object(sys, "platform", "linux"),
+            patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "GNOME"}, clear=False),
+        ):
+            importlib.reload(key_simulator)
+        self.addCleanup(importlib.reload, key_simulator)
+        return key_simulator
+
+    def test_linux_actions_and_execute_action(self):
+        module = self._reload_for_linux()
+        self._assert_actions_table(module)
+
+        with (
+            patch.object(module, "inject_scroll") as inject_scroll,
+            patch.object(module, "send_key_combo") as send_key_combo,
+        ):
+            for aid, (_label, axis, delta) in self._EXPECTED.items():
+                flags = (
+                    module.MOUSEEVENTF_WHEEL
+                    if axis == "vertical" else module.MOUSEEVENTF_HWHEEL
+                )
+                inject_scroll.reset_mock()
+                module.execute_action(aid)
+                inject_scroll.assert_called_once_with(flags, delta)
+            send_key_combo.assert_not_called()
+
+    def test_linux_inject_scroll_writes_rel_wheel_detents(self):
+        module = self._reload_for_linux()
+        fake_kbd = MagicMock()
+        with patch.object(module, "_get_virtual_kbd", return_value=fake_kbd):
+            module.inject_scroll(module.MOUSEEVENTF_WHEEL, -120)
+            fake_kbd.write.assert_called_once_with(
+                module.EV_REL, module.REL_WHEEL, -1)
+            fake_kbd.syn.assert_called_once()
+
+            fake_kbd.reset_mock()
+            module.inject_scroll(module.MOUSEEVENTF_HWHEEL, 120)
+            fake_kbd.write.assert_called_once_with(
+                module.EV_REL, module.REL_HWHEEL, 1)
+            fake_kbd.syn.assert_called_once()
+
+    def test_linux_virtual_device_declares_rel_wheel_capabilities(self):
+        module = self._reload_for_linux()
+        fake_ecodes = types.SimpleNamespace(
+            EV_KEY=1, EV_REL=2, REL_WHEEL=8, REL_HWHEEL=6
+        )
+        uinput_ctor = MagicMock(return_value=MagicMock())
+        fake_evdev = types.SimpleNamespace(ecodes=fake_ecodes, UInput=uinput_ctor)
+
+        with (
+            patch.object(module, "_virtual_kbd", None),
+            patch.dict(sys.modules, {"evdev": fake_evdev}),
+        ):
+            kbd = module._get_virtual_kbd()
+
+        self.assertIsNotNone(kbd)
+        uinput_ctor.assert_called_once()
+        caps = uinput_ctor.call_args.args[0]
+        self.assertIn(fake_ecodes.EV_REL, caps)
+        self.assertIn(fake_ecodes.REL_WHEEL, caps[fake_ecodes.EV_REL])
+        self.assertIn(fake_ecodes.REL_HWHEEL, caps[fake_ecodes.EV_REL])
+        self.assertTrue(caps[fake_ecodes.EV_KEY])
+
+    def test_stub_platform_still_exports_scroll_actions_and_helper(self):
+        with patch.object(sys, "platform", "unsupported-os"):
+            module = importlib.reload(key_simulator)
+        self.addCleanup(importlib.reload, key_simulator)
+
+        self._assert_actions_table(module)
+        self.assertTrue(module.is_scroll_action("scroll_down"))
+        self.assertFalse(module.is_scroll_action("none"))
+
+
 if __name__ == "__main__":
     unittest.main()

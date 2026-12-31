@@ -50,6 +50,21 @@ SCREENSHOT_ACTIONS = frozenset({
     "screenshot_full_file",
 })
 
+# Wheel scroll actions in Win32 WHEEL_DELTA units (120 = one notch).
+# Positive vertical = scroll up, positive horizontal = scroll right
+# (same direction convention as mouse_hook_types.hscroll_event_type).
+SCROLL_ACTION_DELTAS = {
+    "scroll_up": ("vertical", 120),
+    "scroll_down": ("vertical", -120),
+    "scroll_left": ("horizontal", -120),
+    "scroll_right": ("horizontal", 120),
+}
+
+
+def is_scroll_action(action_id) -> bool:
+    """Return True if the action simulates a mouse wheel scroll step."""
+    return action_id in SCROLL_ACTION_DELTAS
+
 _screenshot_action_handler = None
 
 
@@ -655,6 +670,26 @@ if sys.platform == "win32":
             "keys": [VK_CONTROL, VK_OEM_MINUS],
             "category": "Navigation",
         },
+        "scroll_up": {
+            "label": "Scroll Up",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
+        "scroll_down": {
+            "label": "Scroll Down",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
+        "scroll_left": {
+            "label": "Scroll Left",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
+        "scroll_right": {
+            "label": "Scroll Right",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
         "switch_scroll_mode": {
             "label": "Switch Scroll Mode (Ratchet / Free Spin)",
             "keys": [],               # handled by Engine, not key_simulator
@@ -760,6 +795,11 @@ if sys.platform == "win32":
                 print(f"[KeySimulator] execute_action: mouse click for {action_id}")
                 inject_mouse_down(action_id)
                 inject_mouse_up(action_id)
+                return
+            if is_scroll_action(action_id):
+                axis, delta = SCROLL_ACTION_DELTAS[action_id]
+                flags = MOUSEEVENTF_WHEEL if axis == "vertical" else MOUSEEVENTF_HWHEEL
+                inject_scroll(flags, delta)
                 return
             if request_screenshot_action(action_id):
                 return
@@ -893,13 +933,21 @@ elif sys.platform == "darwin":
 
     @_autoreleased
     def inject_scroll(flags, delta):
-        """Inject a scroll event on macOS using CGEvent."""
+        """Inject a scroll event on macOS using CGEvent (delta in Win32 wheel units)."""
         if not _QUARTZ_OK:
             return
+        detents = delta / 120.0
+        lines = int(round(detents * 3))
+        if lines == 0 and delta != 0:
+            lines = 1 if delta > 0 else -1
         if flags == MOUSEEVENTF_WHEEL:
-            event = Quartz.CGEventCreateScrollWheelEvent(None, 0, 1, delta)
+            event = Quartz.CGEventCreateScrollWheelEvent(
+                None, Quartz.kCGScrollEventUnitLine, 1, lines
+            )
         else:
-            event = Quartz.CGEventCreateScrollWheelEvent(None, 0, 2, 0, delta)
+            event = Quartz.CGEventCreateScrollWheelEvent(
+                None, Quartz.kCGScrollEventUnitLine, 2, 0, lines
+            )
         if event:
             try:
                 # Mark synthetic scroll events so the CGEventTap can ignore them
@@ -1419,6 +1467,26 @@ elif sys.platform == "darwin":
             "keys": [kVK_End],
             "category": "Navigation",
         },
+        "scroll_up": {
+            "label": "Scroll Up",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
+        "scroll_down": {
+            "label": "Scroll Down",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
+        "scroll_left": {
+            "label": "Scroll Left",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
+        "scroll_right": {
+            "label": "Scroll Right",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
         "switch_scroll_mode": {
             "label": "Switch Scroll Mode (Ratchet / Free Spin)",
             "keys": [],               # handled by Engine, not key_simulator
@@ -1524,6 +1592,11 @@ elif sys.platform == "darwin":
         if is_mouse_button_action(action_id):
             inject_mouse_down(action_id)
             inject_mouse_up(action_id)
+            return
+        if is_scroll_action(action_id):
+            axis, delta = SCROLL_ACTION_DELTAS[action_id]
+            flags = MOUSEEVENTF_WHEEL if axis == "vertical" else MOUSEEVENTF_HWHEEL
+            inject_scroll(flags, delta)
             return
         if request_screenshot_action(action_id):
             return
@@ -1657,7 +1730,10 @@ elif sys.platform == "linux":
             try:
                 from evdev import ecodes, UInput
                 _virtual_kbd = UInput(
-                    {ecodes.EV_KEY: _ALL_KEY_CODES + list(_LINUX_MOUSE_BUTTON_MAP.values())},
+                    {
+                        ecodes.EV_KEY: _ALL_KEY_CODES + list(_LINUX_MOUSE_BUTTON_MAP.values()),
+                        ecodes.EV_REL: [ecodes.REL_WHEEL, ecodes.REL_HWHEEL],
+                    },
                     name="Mouser Virtual Keyboard",
                 )
                 return _virtual_kbd
@@ -1914,6 +1990,26 @@ elif sys.platform == "linux":
             "keys": [KEY_LEFTCTRL, KEY_MINUS],
             "category": "Navigation",
         },
+        "scroll_up": {
+            "label": "Scroll Up",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
+        "scroll_down": {
+            "label": "Scroll Down",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
+        "scroll_left": {
+            "label": "Scroll Left",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
+        "scroll_right": {
+            "label": "Scroll Right",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
         "switch_scroll_mode": {
             "label": "Switch Scroll Mode (Ratchet / Free Spin)",
             "keys": [],               # handled by Engine, not key_simulator
@@ -2021,6 +2117,11 @@ elif sys.platform == "linux":
             inject_mouse_down(action_id)
             inject_mouse_up(action_id)
             return
+        if is_scroll_action(action_id):
+            axis, delta = SCROLL_ACTION_DELTAS[action_id]
+            flags = MOUSEEVENTF_WHEEL if axis == "vertical" else MOUSEEVENTF_HWHEEL
+            inject_scroll(flags, delta)
+            return
         if request_screenshot_action(action_id):
             return
         action = ACTIONS.get(action_id)
@@ -2047,6 +2148,26 @@ else:
     def is_mouse_button_action(action_id): return False
 
     ACTIONS = {
+        "scroll_up": {
+            "label": "Scroll Up",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
+        "scroll_down": {
+            "label": "Scroll Down",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
+        "scroll_left": {
+            "label": "Scroll Left",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
+        "scroll_right": {
+            "label": "Scroll Right",
+            "keys": [],               # handled by inject_scroll, not key combo
+            "category": "Scroll",
+        },
         "switch_scroll_mode": {
             "label": "Switch Scroll Mode (Ratchet / Free Spin)",
             "keys": [],               # handled by Engine, not key_simulator

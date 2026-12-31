@@ -26,7 +26,12 @@ from core.logi_devices import (
     resolve_device as _resolve_logi_device,
 )
 from core.mouse_hook_base import BaseMouseHook, HidGestureListener
-from core.mouse_hook_types import HidRuntimeState, MouseEvent, hscroll_event_type
+from core.mouse_hook_types import (
+    HidRuntimeState,
+    MouseEvent,
+    hscroll_event_type,
+    vscroll_event_type,
+)
 
 _LOGI_VENDOR = 0x046D
 _LOG_ONCE_KEYS = set()
@@ -877,6 +882,14 @@ class MouseHook(BaseMouseHook):
                 # REL_WHEEL_HI_RES events are suppressed while Shift is held so
                 # the vertical scroll doesn't double-fire alongside the
                 # translated horizontal scroll.
+                return
+            event_type = vscroll_event_type(value)
+            should_block = bool(event_type) and event_type in self._blocked_events
+
+            if code == _ecodes.REL_WHEEL and event_type:
+                self._dispatch(MouseEvent(event_type, abs(value)))
+
+            if should_block:
                 return
             if self.invert_vscroll and not self.wheel_native_invert_active:
                 self._uinput.write(_ecodes.EV_REL, code, -value)

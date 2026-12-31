@@ -370,13 +370,23 @@ Item {
         && actionFor_id(selectedButton) === "gesture_swipe"
     readonly property bool selectedIsHScroll: selectedButtonIsHScroll()
 
-    // The mappings the open button holds: one, or one for each direction.
-    readonly property var editKeys:
-        selectedButton === "" ? []
-        : selectedIsHScroll ? ["hscroll_left", "hscroll_right"]
-        : isGestureSwipeMode ? ["_tap", "_left", "_right", "_up", "_down"].map(
-                                   function(d) { return selectedButton + d })
-        : [selectedButton]
+    // The mappings the open button holds: one, one for each direction, or
+    // (for the wheel's middle button) the click plus the two vertical scroll
+    // directions. The button's own key stays first so editKey defaults to the
+    // middle button itself and Gesture Swipe keeps working as before.
+    readonly property var editKeys: {
+        if (selectedButton === "")
+            return []
+        if (selectedIsHScroll)
+            return ["hscroll_left", "hscroll_right"]
+        var keys = isGestureSwipeMode
+            ? ["_tap", "_left", "_right", "_up", "_down"].map(
+                  function(d) { return selectedButton + d })
+            : [selectedButton]
+        if (selectedButton === "middle" && mappingFor("vscroll_up"))
+            return keys.concat(["vscroll_up", "vscroll_down"])
+        return keys
+    }
     // The one the action panel changes.
     property string pickedKey: ""
     readonly property string editKey:
@@ -386,14 +396,41 @@ Item {
     readonly property var panelTargets: {
         if (editKeys.length < 2)
             return []
-        var names = selectedIsHScroll
-            ? [s["mouse.scroll_left"], s["mouse.scroll_right"]]
-            : [s["mouse.tap_action"], s["mouse.swipe_left"], s["mouse.swipe_right"],
-               s["mouse.swipe_up"], s["mouse.swipe_down"]]
-        return editKeys.map(function(key, i) {
-            return { key: key, label: names[i], actionName: shortActionFor(key),
+        if (selectedIsHScroll) {
+            var hNames = [s["mouse.scroll_left"], s["mouse.scroll_right"]]
+            return editKeys.map(function(key, i) {
+                return { key: key, label: hNames[i], actionName: shortActionFor(key),
+                         icon: actionIcon(actionFor_id(key)) }
+            })
+        }
+        return editKeys.map(function(key) {
+            return { key: key, label: targetLabelFor(key),
+                     actionName: shortActionFor(key),
                      icon: actionIcon(actionFor_id(key)) }
         })
+    }
+
+    function targetLabelFor(key) {
+        if (key === "vscroll_up")
+            return s["mouse.scroll_up"] || "Scroll up"
+        if (key === "vscroll_down")
+            return s["mouse.scroll_down"] || "Scroll down"
+        if (key === "middle" && !isGestureSwipeMode)
+            return s["mouse.middle_click"] || "Middle click"
+        if (isGestureSwipeMode) {
+            var names = [
+                [selectedButton + "_tap", s["mouse.tap_action"]],
+                [selectedButton + "_left", s["mouse.swipe_left"]],
+                [selectedButton + "_right", s["mouse.swipe_right"]],
+                [selectedButton + "_up", s["mouse.swipe_up"]],
+                [selectedButton + "_down", s["mouse.swipe_down"]]
+            ]
+            for (var i = 0; i < names.length; i++)
+                if (names[i][0] === key)
+                    return names[i][1]
+        }
+        var mapping = mappingFor(key)
+        return mapping && mapping.name ? lm.trButton(mapping.name) : key
     }
 
     readonly property bool panelOpen: selectedButton !== ""
