@@ -404,13 +404,11 @@ class Backend(QObject):
         self._ring_edit_profile = ""  # profile targeted by the ring editor (per-app mode)
         self._ring_diagonals = {}
 
-        # List-property cache invalidation. Each notify signal maps to the
-        # subset of caches that depends on it; reads after the next emit
-        # rebuild lazily.
-        self.mappingsChanged.connect(self._invalidate_buttons_cache)
+        # The ``_notify_*_changed`` helpers clear the list-property caches
+        # before they emit, because QML can re-read a list before Python slots
+        # on the same signal run. ``profiles`` also depends on which profile is
+        # active; its own notification follows this signal.
         self.activeProfileChanged.connect(self._invalidate_profiles_cache)
-        self.knownAppsChanged.connect(self._invalidate_known_apps_cache)
-        self.deviceLayoutChanged.connect(self._invalidate_device_dependent_caches)
 
         # Wire engine callbacks
         if engine:
@@ -471,7 +469,7 @@ class Backend(QObject):
     def buttons(self):
         """List of button dicts for the active profile, filtered by device.
 
-        Cached -- invalidated by ``mappingsChanged`` (active-profile
+        Cached -- invalidated before ``mappingsChanged`` (active-profile
         mappings) and ``deviceLayoutChanged`` (effective supported-button
         set). The QML mappings list binds to ``backend.buttons`` and
         re-evaluates on every paint of the row delegate, so without the
@@ -506,16 +504,23 @@ class Backend(QObject):
     def _invalidate_buttons_cache(self) -> None:
         self._buttons_cache = None
 
+    def _notify_mappings_changed(self) -> None:
+        self._invalidate_buttons_cache()
+        self.mappingsChanged.emit()
+
     def _invalidate_profiles_cache(self) -> None:
         self._profiles_cache = None
 
     def _notify_profiles_changed(self) -> None:
-        # QML can re-read the model before Python slots on the same signal run.
         self._invalidate_profiles_cache()
         self.profilesChanged.emit()
 
     def _invalidate_known_apps_cache(self) -> None:
         self._known_apps_cache = None
+
+    def _notify_known_apps_changed(self) -> None:
+        self._invalidate_known_apps_cache()
+        self.knownAppsChanged.emit()
 
     def _invalidate_device_dependent_caches(self) -> None:
         # ``buttons`` depends on ``_effective_supported_buttons`` and
@@ -525,6 +530,10 @@ class Backend(QObject):
         self._buttons_cache = None
         self._action_categories_cache = None
         self._all_actions_cache = None
+
+    def _notify_device_layout_changed(self) -> None:
+        self._invalidate_device_dependent_caches()
+        self.deviceLayoutChanged.emit()
 
     def _hidden_actions(self):
         """Return set of action IDs to hide based on effective device buttons."""
@@ -541,7 +550,7 @@ class Backend(QObject):
     def actionCategories(self):
         """Actions grouped by category, filtered by device capabilities.
 
-        Cached -- invalidated by ``deviceLayoutChanged``. The grouped
+        Cached -- invalidated before ``deviceLayoutChanged``. The grouped
         structure is rebuilt across the whole ``ACTIONS`` registry on
         every read; the QML action picker binds to this property and
         rebuilt it on every focus/visibility change before the cache.
@@ -610,7 +619,7 @@ class Backend(QObject):
     def allActions(self):
         """Flat sorted action list (Do Nothing first), filtered by device.
 
-        Cached -- invalidated by ``deviceLayoutChanged``.
+        Cached -- invalidated before ``deviceLayoutChanged``.
         """
         if self._all_actions_cache is None:
             self._all_actions_cache = self._compute_all_actions()
@@ -740,7 +749,7 @@ class Backend(QObject):
     def setActionsRingUseGlobal(self, use_global):
         self._cfg.setdefault("settings", {})["actions_ring_use_global"] = bool(use_global)
         save_config(self._cfg)
-        self.mappingsChanged.emit()
+        self._notify_mappings_changed()
         if self._engine:
             self._engine.reload_mappings()
 
@@ -752,7 +761,7 @@ class Backend(QObject):
     @Slot(str)
     def setRingEditProfile(self, name):
         self._ring_edit_profile = name or ""
-        self.mappingsChanged.emit()
+        self._notify_mappings_changed()
 
     def _ring_slots_target_mappings(self):
         """Mappings dict the ring editor reads/writes in per-app mode (the
@@ -792,7 +801,7 @@ class Backend(QObject):
         target["actions_ring_slots"] = slots
         target["actions_ring_slot_labels"] = labels
         save_config(self._cfg)
-        self.mappingsChanged.emit()
+        self._notify_mappings_changed()
         if self._engine:
             self._engine.reload_mappings()
 
@@ -821,7 +830,7 @@ class Backend(QObject):
         target["actions_ring_slots"] = slots
         target["actions_ring_slot_labels"] = labels
         save_config(self._cfg)
-        self.mappingsChanged.emit()
+        self._notify_mappings_changed()
         if self._engine:
             self._engine.reload_mappings()
 
@@ -885,7 +894,7 @@ class Backend(QObject):
         target["actions_ring_slots"] = [slot for slot, _ in pairs]
         target["actions_ring_slot_labels"] = [label for _, label in pairs]
         save_config(self._cfg)
-        self.mappingsChanged.emit()
+        self._notify_mappings_changed()
         if self._engine:
             self._engine.reload_mappings()
 
@@ -1364,7 +1373,7 @@ class Backend(QObject):
     def knownApps(self):
         """Catalog snapshot for the QML known-apps picker.
 
-        Cached -- invalidated by ``knownAppsChanged``. The catalog itself
+        Cached -- invalidated before ``knownAppsChanged``. The catalog itself
         is essentially static for a session, so this is the highest-hit
         memoization target of the five.
         """
@@ -1743,7 +1752,7 @@ class Backend(QObject):
         self._cfg = set_mapping(self._cfg, button, actionId)
         if self._engine:
             self._engine.reload_mappings()
-        self.mappingsChanged.emit()
+        self._notify_mappings_changed()
         self.statusMessage.emit("Saved")
 
     @Slot(str, str, str)
@@ -1754,7 +1763,7 @@ class Backend(QObject):
         if self._engine:
             self._engine.reload_mappings()
         self._notify_profiles_changed()
-        self.mappingsChanged.emit()
+        self._notify_mappings_changed()
         self.statusMessage.emit("Saved")
 
     @Slot(bool)
@@ -2315,7 +2324,7 @@ class Backend(QObject):
     @Slot()
     def refreshKnownAppsSilently(self):
         app_catalog.get_app_catalog(refresh=True)
-        self.knownAppsChanged.emit()
+        self._notify_known_apps_changed()
 
     @Slot(str)
     def deleteProfile(self, name):
@@ -2655,7 +2664,7 @@ class Backend(QObject):
         """Runs on Qt main thread."""
         self._cfg["active_profile"] = profile_name
         self.activeProfileChanged.emit()
-        self.mappingsChanged.emit()
+        self._notify_mappings_changed()
         self._notify_profiles_changed()
         self.statusMessage.emit(f"Profile: {profile_name}")
 
@@ -2843,7 +2852,7 @@ class Backend(QObject):
             self._device_layout = layout
             layout_changed = True
         if layout_changed:
-            self.deviceLayoutChanged.emit()
+            self._notify_device_layout_changed()
 
         # Compute effective supported buttons (override wins over physical).
         if override_key:
@@ -2858,11 +2867,11 @@ class Backend(QObject):
 
         # Refresh button list -- different devices have different buttons.
         if info_changed or layout_changed:
-            self.mappingsChanged.emit()
+            self._notify_mappings_changed()
 
         # If the effective button set changed, action lists may need updating.
         if eff != old_eff:
-            self.deviceLayoutChanged.emit()
+            self._notify_device_layout_changed()
 
     @Slot(int, bool)
     def _handleBatteryChange(self, level, charging):
