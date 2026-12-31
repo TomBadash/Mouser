@@ -456,7 +456,7 @@ class BackendPlainHidDeviceTests(unittest.TestCase):
             f"{btn}_{suffix}"
             for btn in ("middle", "xbutton1", "xbutton2")
             for suffix in ("tap", "left", "right", "up", "down")
-        }
+        } | {"vscroll_up", "vscroll_down"}
         base_buttons = tecknet_buttons - editor_keys
 
         self.assertEqual(mx_buttons, base_buttons)
