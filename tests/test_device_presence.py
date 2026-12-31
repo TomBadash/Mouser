@@ -15,7 +15,12 @@ from core.device_presence import (
     match_present_profile,
 )
 from core.device_profiles import TECKNET_MS029_PROFILE
+from core.hid_descriptor import parse_descriptor
 from core.mouse_hook_base import BaseMouseHook
+from tests.test_hid_descriptor import (
+    TECKNET_2_4G_DESCRIPTOR,
+    THREE_BUTTON_MOUSE_DESCRIPTOR,
+)
 
 
 def _tecknet_info(vendor=0x25A7, product=0xFAA0, product_string="Tecknet TK-MS029",
@@ -346,6 +351,61 @@ class MatchPresentProfileTests(unittest.TestCase):
     def test_empty_enumeration_reports_nothing(self):
         self.assertIsNone(match_present_profile([]))
 
+    def test_dongle_ref_matches_only_with_matching_descriptor(self):
+        refs = enumerate_mouse_devices(
+            lambda: [
+                _tecknet_info(
+                    product=0xFA61,
+                    product_string="2.4G Receiver",
+                    path=b"usb-dongle",
+                )
+            ]
+        )
+        good = parse_descriptor(TECKNET_2_4G_DESCRIPTOR)
+        bad = parse_descriptor(THREE_BUTTON_MOUSE_DESCRIPTOR)
+
+        matched = match_present_profile(refs, lambda ref: good)
+        self.assertIsNotNone(matched)
+        self.assertIs(matched[0], TECKNET_MS029_PROFILE)
+        self.assertEqual(matched[1].product_id, 0xFA61)
+
+        self.assertIsNone(match_present_profile(refs, lambda ref: bad))
+        self.assertIsNone(match_present_profile(refs, lambda ref: None))
+
+    def test_direct_id_match_wins_over_dongle(self):
+        refs = enumerate_mouse_devices(
+            lambda: [
+                _tecknet_info(product=0xFA61, product_string="2.4G Receiver",
+                              path=b"usb-dongle"),
+                _tecknet_info(path=b"usb-ble"),
+            ]
+        )
+        calls = []
+
+        matched = match_present_profile(
+            refs, lambda ref: calls.append(ref) or parse_descriptor(TECKNET_2_4G_DESCRIPTOR)
+        )
+
+        self.assertEqual(matched[1].path, b"usb-ble")
+        self.assertEqual(calls, [])
+
+    def test_descriptor_is_not_read_for_non_dongle_refs(self):
+        refs = enumerate_mouse_devices(
+            lambda: [
+                _tecknet_info(vendor=0x1B1C, product=0x1B3C, product_string="Other")
+            ]
+        )
+        calls = []
+
+        self.assertIsNone(
+            match_present_profile(
+                refs,
+                lambda ref: calls.append(ref)
+                or parse_descriptor(TECKNET_2_4G_DESCRIPTOR),
+            )
+        )
+        self.assertEqual(calls, [])
+
 
 class DevicePresenceWatcherTests(unittest.TestCase):
     def _watcher(self, infos, events):
@@ -577,6 +637,23 @@ class PreviewDeviceInfoTests(unittest.TestCase):
         )
 
         self.assertIsNone(info)
+
+    def test_returns_profile_for_tecknet_behind_dongle(self):
+        info = find_preview_device_info(
+            enumerate_fn=lambda: [
+                _tecknet_info(
+                    product=0xFA61,
+                    product_string="2.4G Receiver",
+                    path=b"usb-dongle",
+                )
+            ],
+            descriptor_controls_fn=lambda ref: parse_descriptor(
+                TECKNET_2_4G_DESCRIPTOR
+            ),
+        )
+
+        self.assertIsNotNone(info)
+        self.assertEqual(info.key, "tecknet_ms029")
 
 
 if __name__ == "__main__":

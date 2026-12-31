@@ -32,6 +32,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.hid_descriptor import (
+    USAGE_AC_PAN,
+    USAGE_PAGE_CONSUMER,
+    parse_descriptor,
+)
 from core.logi_devices import (
     DEFAULT_DPI_MAX,
     DEFAULT_DPI_MIN,
@@ -48,6 +53,12 @@ class DeviceProfile:
     display_name: str
     vendor_ids: tuple[int, ...]
     product_ids: tuple[int, ...] = ()
+    # Product ids of USB receivers the mouse hides behind (e.g. a generic
+    # "2.4G Receiver" dongle that pairs several different mice).  Never
+    # matched on id alone: the device is claimed only when its HID report
+    # descriptor exposes every control the profile advertises (see
+    # profile_supports_controls).
+    dongle_product_ids: tuple[int, ...] = ()
     # Case-insensitive substrings of the HID product string.  Only consulted
     # when the vendor id already matches.
     name_patterns: tuple[str, ...] = ()
@@ -121,6 +132,11 @@ TECKNET_MS029_PROFILE = DeviceProfile(
     # verified TK-MS029 product id 0xFAA0 and "tk-ms029" name are matched.
     vendor_ids=(0x25A7,),
     product_ids=(0xFAA0,),
+    # Same mouse over its 2.4 GHz dongle instead of BLE: the receiver reports
+    # itself as VID 0x25A7 / PID 0xFA61 "2.4G Receiver", so the id says
+    # nothing about which mouse is paired to it.  Claim it only when the
+    # descriptor still exposes the 5 buttons and the AC Pan side wheel.
+    dongle_product_ids=(0xFA61,),
     name_patterns=("tk-ms029",),
     buttons=TECKNET_BUTTONS,
     ui_layout="tecknet_ms029",
@@ -149,11 +165,65 @@ def iter_device_profiles():
     return DEVICE_PROFILES
 
 
-def resolve_device_profile(vendor_id=None, product_id=None, product_name=None):
+# Config button keys backed by ordinary HID button bits, in HID order.
+# "middle" is button 3, xbutton1 the rear side button (button 4),
+# xbutton2 the front side button (button 5).
+_REQUIRED_BUTTON_INDEX = {"middle": 3, "xbutton1": 4, "xbutton2": 5}
+_HSCROLL_KEYS = ("hscroll_left", "hscroll_right")
+
+
+def profile_supports_controls(profile, controls) -> bool:
+    """True if a parsed HID descriptor exposes every control ``profile`` claims.
+
+    Used for mice hidden behind a generic receiver: the receiver's ids cannot
+    identify the mouse, so the descriptor has to prove the hardware really has
+    the buttons and the horizontal wheel the profile advertises.  A control
+    this module cannot verify (an unknown button key) is treated as absent.
+    """
+    if controls is None:
+        return False
+    needed_buttons = 0
+    needs_ac_pan = False
+    for key in profile.buttons:
+        if key in _HSCROLL_KEYS:
+            needs_ac_pan = True
+            continue
+        index = _REQUIRED_BUTTON_INDEX.get(key)
+        if index is None:
+            return False
+        if index > needed_buttons:
+            needed_buttons = index
+    if getattr(controls, "buttons", 0) < needed_buttons:
+        return False
+    if needs_ac_pan and not controls.has_usage(USAGE_PAGE_CONSUMER, USAGE_AC_PAN):
+        return False
+    return True
+
+
+def dongle_profiles(vendor_id, product_id):
+    """Profiles that could claim this vendor/product as a receiver dongle."""
+    try:
+        vendor = int(vendor_id)
+        pid = int(product_id)
+    except (TypeError, ValueError):
+        return ()
+    return tuple(
+        profile
+        for profile in DEVICE_PROFILES
+        if vendor in profile.vendor_ids and pid in profile.dongle_product_ids
+    )
+
+
+def resolve_device_profile(
+    vendor_id=None, product_id=None, product_name=None, descriptor=None
+):
     """Return the profile matching this HID device, or ``None``.
 
     Exact vendor+product id wins over vendor+name, so a catalogued PID is
-    never re-routed by a renamed product string.
+    never re-routed by a renamed product string.  A receiver-dongle product id
+    (``dongle_product_ids``) matches only when ``descriptor`` -- the raw HID
+    report descriptor, or an already parsed ``HidDescriptorControls`` -- shows
+    the controls the profile advertises.
     """
     if vendor_id is None:
         return None
@@ -175,6 +245,13 @@ def resolve_device_profile(vendor_id=None, product_id=None, product_name=None):
             vendor_id=vendor, product_id=None, product_name=product_name
         ):
             return profile
+    if descriptor is not None:
+        controls = descriptor
+        if isinstance(descriptor, (bytes, bytearray, memoryview, str)):
+            controls = parse_descriptor(descriptor)
+        for profile in dongle_profiles(vendor, product_id):
+            if profile_supports_controls(profile, controls):
+                return profile
     return None
 
 

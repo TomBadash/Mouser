@@ -837,6 +837,17 @@ class BaseMouseHook:
             return
         self._connected_device = self._profile_device
         self._gesture_via_sense_panel = False
+        vid = getattr(ref, "vendor_id", None)
+        pid = getattr(ref, "product_id", None)
+        try:
+            ids = f"VID {int(vid):#06x} PID {int(pid):#06x}"
+        except (TypeError, ValueError):
+            ids = ""
+        print(
+            f"[DevicePresence] Plain HID device connected: "
+            f"{self._profile_device.display_name}"
+            + (f" ({ids})" if ids else "")
+        )
         self._set_device_connected(True)
 
     def _on_profile_device_gone(self, profile, ref):
