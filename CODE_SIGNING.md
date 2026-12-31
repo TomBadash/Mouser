@@ -1,8 +1,8 @@
 # Code signing policy
 
-> **Status:** Mouser is applying to the SignPath Foundation. No release is signed with its certificate yet. The release notes will say when the first signed Windows version is out.
+> **Status:** The SignPath Foundation has accepted Mouser, and signing is being set up. No release is signed with its certificate yet. The release notes will say when the first signed Windows version is out.
 
-Once the application is accepted, Windows releases will be signed under this policy:
+When setup is finished, Windows releases will be signed under this policy:
 
 **Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).**
 
@@ -14,7 +14,7 @@ Windows will then show **SignPath Foundation** as the publisher of `Mouser.exe`.
 - Libraries that come with Mouser, such as Qt and Python, are not signed as ours. They keep the signature of their own publisher, if they have one.
 - Every release needs a manual approval before it is signed.
 
-macOS and Linux downloads are not covered by this certificate.
+macOS and Linux downloads are not covered by this certificate. Starting with the first release after v3.7.5, the macOS app is signed with Mouser's own certificate, which is not from Apple. It helps macOS recognise an update as the same app, but macOS still blocks the first launch.
 
 ## Check where a download was built
 

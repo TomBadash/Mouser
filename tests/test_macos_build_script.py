@@ -150,6 +150,7 @@ class MacOSBuildScriptTests(unittest.TestCase):
         for key in (
             "MOUSER_PYTHON",
             "MOUSER_SIGN_IDENTITY",
+            "MOUSER_SIGN_ONLY",
             "MOUSER_FAKE_NO_PYINSTALLER",
             "MOUSER_CODESIGN_VERIFY_FAIL",
             "MOUSER_PREFER_PYENV",
@@ -276,6 +277,18 @@ class MacOSBuildScriptTests(unittest.TestCase):
         codesign = self._codesign_lines()
         self.assertEqual(len(codesign), 1)
         self.assertIn("--force --deep --sign -", codesign[0])
+
+    def test_sign_only_signs_an_existing_app_without_building(self):
+        result = self._run_script(MOUSER_SIGN_ONLY="1", MOUSER_SIGN_IDENTITY="IDENTITY")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("dist/Mouser.app not found", result.stderr)
+
+        (self.root / "dist" / "Mouser.app").mkdir(parents=True)
+        result = self._run_script(MOUSER_SIGN_ONLY="1", MOUSER_SIGN_IDENTITY="IDENTITY")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._pyinstaller_labels(), [])
+        self.assertIn("--sign IDENTITY", self._codesign_lines()[0])
 
     def test_identity_signing_order_and_verify_failure(self):
         result = self._run_script(MOUSER_SIGN_IDENTITY="IDENTITY")

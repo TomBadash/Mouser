@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What SignPath may sign: only Mouser.exe, for each Windows version.
+     This is a copy. The one in use is in the project on the SignPath site. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Mouser-Windows/Mouser.exe" product-name="Mouser" product-version="${version}">
+      <authenticode-sign description="Mouser" description-url="https://github.com/TomBadash/Mouser" />
+    </pe-file>
+    <pe-file path="Mouser-Windows-arm64/Mouser.exe" product-name="Mouser" product-version="${version}">
+      <authenticode-sign description="Mouser" description-url="https://github.com/TomBadash/Mouser" />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

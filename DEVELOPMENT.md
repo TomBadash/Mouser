@@ -318,6 +318,19 @@ pyinstaller Mouser.spec --noconfirm
 
 `build.bat` fails early if `hidapi` is not importable, which prevents shipping a build that cannot detect Logitech devices. Output: `dist\Mouser\` — zip the folder for distribution.
 
+### Windows signing
+
+The `sign-windows` job in the release workflow sends `Mouser.exe`, for x64 and ARM64, to SignPath and puts the signed files back in the zips. The rules for what may be signed are in `packaging/windows/signpath-artifact-configuration.xml`; the copy in use is on the SignPath site, so change both.
+
+| Setting in GitHub | Kind | Value |
+|---|---|---|
+| `SIGNPATH_API_TOKEN` | Secret | API token of the CI user in SignPath |
+| `SIGNPATH_ORGANIZATION_ID` | Variable | Organization ID in SignPath. Signing is off while it is missing. |
+| `SIGNPATH_PROJECT_SLUG` | Variable | Slug of the project in SignPath |
+| `SIGNPATH_RELEASE_SIGNING` | Variable | `true` once the real certificate is ready. Until then releases are not signed. |
+
+A run on `master` without a tag signs with the test certificate (`test-signing`). A release uses `release-signing` and waits up to five hours for a manual approval on the SignPath site. Other branches are never signed.
+
 ### macOS
 
 ```bash
@@ -336,7 +349,22 @@ The script picks the Python interpreter in this order: `MOUSER_PYTHON` env overr
 
 `PYTHONHASHSEED=0` is pinned for the PyInstaller invocation so set iteration during the analysis stage produces byte-identical `base_library.zip` output across rebuilds (otherwise the outer `cdhash` drifts even with a stable signing identity).
 
-The `MOUSER_SIGN_IDENTITY` path is not a notarized release-signing workflow. Public macOS release zips remain ad-hoc signed until a separate Developer ID Application signing, secure timestamp, notarization, stapling, and Gatekeeper assessment workflow exists.
+The `MOUSER_SIGN_IDENTITY` path is not a notarized release-signing workflow. Release zips are signed with Mouser's own certificate, not an Apple one, so Gatekeeper still blocks the first launch. The certificate gives every version the same identity, so macOS can keep the Accessibility permission after an update.
+
+The `sign-macos` job in the release workflow does this on a separate machine, with `MOUSER_SIGN_ONLY=1` and `scripts/import_macos_signing_cert.sh`. It reads `MACOS_SIGNING_PFX` and `MACOS_SIGNING_PFX_PASSWORD` from the `macos-signing` environment. Without them it signs ad-hoc and shows a warning.
+
+To create the certificate, run this in PowerShell on Windows:
+
+```powershell
+$cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Mouser macOS signing" -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(20)
+$password = [guid]::NewGuid().ToString("N")
+Export-PfxCertificate -Cert $cert -FilePath "$HOME\mouser-mac-signing.pfx" -Password (ConvertTo-SecureString $password -AsPlainText -Force) -CryptoAlgorithmOption TripleDES_SHA1
+Remove-Item $cert.PSPath
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\mouser-mac-signing.pfx")) | Set-Clipboard   # MACOS_SIGNING_PFX
+$password | Set-Clipboard                                                                              # MACOS_SIGNING_PFX_PASSWORD
+```
+
+Keep the file and its password in a password manager. With a different certificate, every Mac user has to allow Accessibility again.
 
 - Build on the architecture you want to ship. `arm64` Python → Apple Silicon, `x86_64` Python → Intel.
 - Set `PYINSTALLER_TARGET_ARCH=arm64|x86_64|universal2` to override (when your Python supports the target).
