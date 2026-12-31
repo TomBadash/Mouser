@@ -95,7 +95,9 @@ Les notes de version et les anciennes versions se trouvent sur la [page des vers
 2. Ouvrez l’application. Si macOS la bloque, allez dans **Réglages Système → Confidentialité et sécurité**, faites défiler vers le bas et cliquez sur **Ouvrir quand même**. Elle est bloquée parce que Mouser n’est pas notarisé par Apple.
 3. Autorisez Mouser dans **Réglages Système → Confidentialité et sécurité → Accessibilité**. Sans cela, macOS n’autorise pas Mouser à modifier l’action des boutons.
 
-Si les boutons ne fonctionnent plus après une mise à jour de Mouser, retirez Mouser de la liste Accessibilité, puis ajoutez-le de nouveau. Le [guide pour Mac (en anglais)](readme_mac_osx.md) donne plus de détails.
+   **Sous macOS 27.3 ou version ultérieure**, allez dans **Réglages Système → Confidentialité et sécurité → Ignorer les protections du système et des apps**. Cliquez sur **+**, choisissez Mouser, puis **Ignorer les protections du système**. macOS affiche des avertissements importants, car cette autorisation permet à une app de contrôler tout le Mac.
+
+Si les boutons ne fonctionnent plus après une mise à jour de Mouser, retirez Mouser de cette liste, puis ajoutez-le de nouveau. Le [guide pour Mac (en anglais)](readme_mac_osx.md) donne plus de détails.
 
 </details>
 
@@ -298,7 +300,7 @@ Pour transférer votre configuration sur un autre ordinateur, copiez `config.jso
 3. Supprimez le dossier Mouser, ou `Mouser.app` sur un Mac.
 4. Pour supprimer aussi vos réglages et vos journaux, supprimez les dossiers indiqués ci-dessus dans « Où se trouvent mes réglages et mes journaux ? ».
 
-Sur un Mac, retirez également Mouser de **Réglages Système → Confidentialité et sécurité → Accessibilité**.
+Sur un Mac, retirez également Mouser de **Réglages Système → Confidentialité et sécurité → Accessibilité** (**Ignorer les protections du système et des apps** à partir de macOS 27.3).
 
 Sous Linux, supprimez également la règle d’autorisation et l’entrée du menu des applications :
 
