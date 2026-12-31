@@ -331,6 +331,8 @@ The `sign-windows` job in the release workflow sends `Mouser.exe`, for x64 and A
 | `SIGNPATH_PROJECT_SLUG` | Variable | Slug of the project in SignPath |
 | `SIGNPATH_RELEASE_SIGNING` | Variable | `true` once the real certificate is ready. Until then releases are not signed. |
 
+The [SignPath GitHub App](https://github.com/apps/signpath) must also be installed on this repository. SignPath uses it to fetch the build, and refuses the request without it.
+
 A run on `master` without a tag signs with the test certificate (`test-signing`). A release uses `release-signing` and waits up to five hours for a manual approval on the SignPath site. Other branches are never signed.
 
 ### macOS

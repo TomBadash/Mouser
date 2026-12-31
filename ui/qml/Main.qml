@@ -341,7 +341,7 @@ ApplicationWindow {
         focus: true
         title: ""
         width: 500
-        height: 430
+        height: Math.max(430, contentItem.y + aboutDetails.y + aboutDetails.implicitHeight + 20)
         x: Math.round((parent.width - width) / 2)
         y: Math.round((parent.height - height) / 2)
         padding: 0
@@ -438,6 +438,7 @@ ApplicationWindow {
             }
 
             Column {
+                id: aboutDetails
                 anchors {
                     top: aboutHeader.bottom
                     topMargin: 20
@@ -516,28 +517,33 @@ ApplicationWindow {
                         id: metadataColumn
                         anchors.fill: parent
                         spacing: 0
+                        readonly property real labelWidth: Math.ceil(Math.max(
+                            buildModeLabel.implicitWidth, commitLabel.implicitWidth,
+                            launchPathLabel.implicitWidth))
 
                         Item {
                             width: parent.width
                             height: 64
 
                             Text {
+                                id: buildModeLabel
                                 anchors.left: parent.left
                                 anchors.leftMargin: 18
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 92
+                                width: metadataColumn.labelWidth
                                 text: lm.strings["about.build_mode"] || "Build mode"
                                 font { family: uiState.fontFamily; pixelSize: 11; bold: true }
                                 color: theme.textSecondary
                             }
 
                             Text {
-                                anchors.left: parent.left
-                                anchors.leftMargin: 126
+                                anchors.left: buildModeLabel.right
+                                anchors.leftMargin: 16
                                 anchors.right: parent.right
                                 anchors.rightMargin: 18
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: appBuildMode
+                                elide: Text.ElideRight
                                 font { family: uiState.fontFamily; pixelSize: 14 }
                                 color: theme.textPrimary
                             }
@@ -556,22 +562,24 @@ ApplicationWindow {
                             height: 64
 
                             Text {
+                                id: commitLabel
                                 anchors.left: parent.left
                                 anchors.leftMargin: 18
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 92
+                                width: metadataColumn.labelWidth
                                 text: lm.strings["about.commit"] || "Commit"
                                 font { family: uiState.fontFamily; pixelSize: 11; bold: true }
                                 color: theme.textSecondary
                             }
 
                             Text {
-                                anchors.left: parent.left
-                                anchors.leftMargin: 126
+                                anchors.left: commitLabel.right
+                                anchors.leftMargin: 16
                                 anchors.right: parent.right
                                 anchors.rightMargin: 18
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: appCommit
+                                elide: Text.ElideRight
                                 font { family: root.monoFontFamily; pixelSize: 13 }
                                 color: theme.textPrimary
                             }
@@ -590,11 +598,12 @@ ApplicationWindow {
                             height: launchPathValue.implicitHeight + 34
 
                             Text {
+                                id: launchPathLabel
                                 anchors.left: parent.left
                                 anchors.leftMargin: 18
                                 anchors.top: parent.top
                                 anchors.topMargin: 18
-                                width: 92
+                                width: metadataColumn.labelWidth
                                 text: lm.strings["about.launch_path"] || "Launch path"
                                 font { family: uiState.fontFamily; pixelSize: 11; bold: true }
                                 color: theme.textSecondary
@@ -602,14 +611,16 @@ ApplicationWindow {
 
                             Text {
                                 id: launchPathValue
-                                anchors.left: parent.left
-                                anchors.leftMargin: 126
+                                anchors.left: launchPathLabel.right
+                                anchors.leftMargin: 16
                                 anchors.right: parent.right
                                 anchors.rightMargin: 18
                                 anchors.top: parent.top
                                 anchors.topMargin: 18
                                 text: appLaunchPath
-                                wrapMode: Text.WrapAnywhere
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 4
+                                elide: Text.ElideRight
                                 font { family: root.monoFontFamily; pixelSize: 12 }
                                 color: theme.textPrimary
                             }
