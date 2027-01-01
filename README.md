@@ -148,7 +148,7 @@ Reconnect the mouse, then start Mouser with `./Mouser`. You do not need to run i
 | **Browser** | Back, forward, new tab, close tab, reopen closed tab, reload, next or previous tab (Windows and Mac) |
 | **Editing** | Copy, paste, cut, undo, redo, select all, save, find, emoji picker, clipboard history and voice typing (Windows) |
 | **Media** | Volume up, volume down, mute, play / pause, next or previous track |
-| **Navigation** | Page Up, Page Down, Home, End, zoom in, zoom out |
+| **Navigation** | Page Up, Page Down, Home, End, zoom in, zoom out, reset the zoom |
 | **Mouse** | Left, right, middle, back or forward click |
 | **Scroll and pointer** | Switch scroll mode, toggle SmartShift, cycle DPI presets |
 | **Screenshots** | Area or full screen, to the clipboard or to a file |
