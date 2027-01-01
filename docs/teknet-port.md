@@ -120,9 +120,9 @@ generic receiver dongle can be verified against a profile's controls.
   * `DEFAULT_POLL_INTERVAL_S = 5.0` (minimum clamp 0.05 s for tests),
     `MAX_POLL_INTERVAL_S = 30.0`. While no profile matches, the wait between
     polls doubles on each empty poll (`5 s -> 10 s -> 20 s -> 30 s` cap) to keep
-    idle HID discovery churn low (cf. issue #238); a match or explicit `wake()`
-    resets it to `interval`. `should_poll` pauses also reset the wait to the
-    base interval so resumption is prompt.
+    idle HID discovery churn low (cf. issue #238); a match, explicit `wake()`,
+    or throttled `wake_from_input()` resets it to `interval`. `should_poll`
+    pauses also reset the wait to the base interval so resumption is prompt.
   * `should_poll` — optional predicate checked before each `poll_once()`.
     When it returns `False`, `_run` skips polling completely: **zero** hidapi
     enumerations happen while a Logitech HID++ mouse is connected. Skipping
@@ -132,6 +132,13 @@ generic receiver dongle can be verified against a profile's controls.
     interrupt the current wait so the next poll runs immediately and resets
     backoff; `stop()` sets both `_stop_event` and `_wake_event` so thread join
     returns immediately.
+  * `wake_from_input()` — throttled counterpart to `wake()` for pass-through
+    OS mouse callbacks (`INPUT_WAKE_MIN_INTERVAL_S = 1.0`): fires immediately
+    when idle, at most once per second during continuous movement, and returns
+    False without signaling when a plain-HID profile is already present or
+    after `stop()`. Only sets `_wake_event` (no hidapi call on the caller
+    thread). Keeps a mouse waking from sleep from waiting out the 30 s idle
+    backoff once its BLE link is back.
   * Callbacks (`on_present`, `on_gone`) fire only on transitions between a
     matched profile and absent/different profile.
 
@@ -192,6 +199,15 @@ presence poller.
   `should_poll=lambda: not self._hid_device_connected()`, and macOS and
   Windows call `_start_device_presence()` in `start()`. Teardown runs through
   `_stop_hid_listener()` -> `_stop_device_presence()`.
+* Wake-up detection for plain-HID mice:
+  * macOS `_event_tap_callback` and Windows `_low_level_handler_inner` call
+    `_wake_device_presence_from_input()` (→ `watcher.wake_from_input()`) in
+    the pass-through branch where `_should_intercept_events()` is False,
+    alongside `hg.wake_connect()` on macOS.
+  * macOS `NSWorkspace` wake / screens-wake / session-active observers call
+    `_wake_device_presence()` immediately and again in the delayed resume
+    worker (even while `_device_connected` is False); Windows resume worker
+    wakes presence on each rung of its rearm ladder.
 * `core/engine.py` changes `set_dpi` (when `hid_features_ready` is
   `False`, it stores the clamped DPI value in `cfg["settings"]["dpi"]`, saves
   config, logs, and returns `False` without calling `hg.set_dpi(...)` (so it

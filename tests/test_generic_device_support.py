@@ -610,6 +610,7 @@ class DevicePresenceWatcherWiringTests(unittest.TestCase):
             self.started = 0
             self.stopped = 0
             self.woken = 0
+            self.input_woken = 0
             self.on_present = kwargs.get("on_present")
             DevicePresenceWatcherWiringTests._FakeWatcher.created.append(self)
 
@@ -622,6 +623,10 @@ class DevicePresenceWatcherWiringTests(unittest.TestCase):
 
         def wake(self):
             self.woken += 1
+
+        def wake_from_input(self):
+            self.input_woken += 1
+            return True
 
     def setUp(self):
         self._FakeWatcher.created = []
@@ -663,6 +668,16 @@ class DevicePresenceWatcherWiringTests(unittest.TestCase):
 
         hook._on_hid_disconnect()
         self.assertEqual(watcher.woken, 2)
+
+        # Input-activity wake is separate and forwards to wake_from_input().
+        hook._wake_device_presence_from_input()
+        self.assertEqual(watcher.input_woken, 1)
+        self.assertEqual(watcher.woken, 2)
+
+        # Safe no-op when no watcher is running.
+        fresh_hook = BaseMouseHook()
+        fresh_hook._wake_device_presence_from_input()
+        self.assertEqual(watcher.input_woken, 1)
 
         # Teardown stops the watcher and releases the reference.
         hook._stop_hid_listener()

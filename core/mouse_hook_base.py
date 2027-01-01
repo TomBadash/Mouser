@@ -847,6 +847,25 @@ class BaseMouseHook:
                 except Exception:
                     pass
 
+    def _wake_device_presence_from_input(self):
+        """Wake plain-HID presence polling from a pass-through input event.
+
+        Counterpart to ``hg.wake_connect()`` on Logitech: while no device is
+        connected, OS mouse events pass through the tap/hook; forwarding a
+        throttled nudge to ``DevicePresenceWatcher`` keeps a woken plain-HID
+        mouse from waiting out the 30 s empty-poll backoff before remapping
+        resumes.  Only sets the watcher's wake event -- never enumerates on
+        the calling (event-callback) thread.
+        """
+        watcher = getattr(self, "_device_presence", None)
+        if watcher is not None:
+            wake_input = getattr(watcher, "wake_from_input", None)
+            if wake_input is not None:
+                try:
+                    wake_input()
+                except Exception:
+                    pass
+
     def _hid_device_connected(self):
         hg = self._hid_gesture
         return hg is not None and getattr(hg, "connected_device", None) is not None

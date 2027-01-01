@@ -43,6 +43,10 @@ DEFAULT_POLL_INTERVAL_S = 5.0
 # Upper bound for empty-poll backoff (doubles 5 s -> 10 s -> 20 s -> 30 s while
 # nothing matches, reset on a match or an explicit wake()).
 MAX_POLL_INTERVAL_S = 30.0
+# Minimum spacing between input-activity wakes from hot OS callbacks. Bounds
+# hidapi enumeration to at most one per second during continuous mouse
+# movement while a plain-HID mouse is still away.
+INPUT_WAKE_MIN_INTERVAL_S = 1.0
 
 
 @dataclass(frozen=True)
@@ -258,6 +262,7 @@ class DevicePresenceWatcher:
         self._ref = None
         self._lock = threading.Lock()
         self._wake_generation = 0
+        self._last_input_wake_at = None
         self._poll_interval = self._interval
 
     # ── lifecycle ────────────────────────────────────────────────
@@ -285,8 +290,34 @@ class DevicePresenceWatcher:
 
     def wake(self) -> None:
         """Wake the background loop so the next poll runs immediately."""
-        self._wake_generation += 1
-        self._wake_event.set()
+        with self._lock:
+            self._wake_generation += 1
+            self._wake_event.set()
+
+    def wake_from_input(
+        self, *, now=None, min_interval_s=INPUT_WAKE_MIN_INTERVAL_S
+    ) -> bool:
+        """Throttled ``wake()`` for pass-through OS input callbacks.
+
+        A sleeping plain-HID mouse disconnects from the OS; while it is away
+        ``_run`` backs its empty polls off up to ``MAX_POLL_INTERVAL_S`` (30 s)
+        and CGEventTap/WH_MOUSE_LL pass events through unmapped.  Calling
+        ``wake()`` directly from every mouse-move would enumerate hidapi
+        continuously, so input-driven wakes are rate-limited to at most one
+        per ``min_interval_s`` and skipped entirely once a plain-HID profile
+        is present or after ``stop()``.  Returns True when a wake was issued.
+        """
+        with self._lock:
+            if self._stop_event.is_set() or self._profile is not None:
+                return False
+            ts = time.monotonic() if now is None else float(now)
+            last = self._last_input_wake_at
+            if last is not None and (ts - last) < min_interval_s:
+                return False
+            self._last_input_wake_at = ts
+            self._wake_generation += 1
+            self._wake_event.set()
+            return True
 
     @property
     def present_profile(self):
@@ -332,7 +363,8 @@ class DevicePresenceWatcher:
         poll_interval = self._interval
         self._poll_interval = poll_interval
         while not self._stop_event.is_set():
-            generation = self._wake_generation
+            with self._lock:
+                generation = self._wake_generation
             polled = False
             matched = None
             if self._should_poll_now():

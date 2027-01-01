@@ -305,6 +305,46 @@ class MacOSWakeRecoveryTests(unittest.TestCase):
             )
         )
 
+    def test_resume_worker_wakes_plain_hid_presence_while_disconnected(self):
+        self.hook._device_connected = False
+        self.hook._device_presence = Mock()
+
+        with patch.object(self.module.time, "sleep"):
+            self.hook._resume_recovery_worker()
+
+        self.hook._device_presence.wake.assert_called()
+        self.listener.force_reconnect.assert_not_called()
+
+    def test_wake_observer_wakes_plain_hid_presence_immediately(self):
+        self.hook._device_connected = False
+        self.hook._device_presence = Mock()
+        center, _ = self._register_observers()
+
+        with (
+            patch.object(self.module.threading, "Thread") as thread,
+            patch.object(self.module.time, "monotonic", return_value=500.0),
+        ):
+            thread.return_value.start = Mock()
+            center.callbacks[self._WAKE][1](None)
+
+        self.hook._device_presence.wake.assert_called()
+
+    def test_macos_pass_through_input_wakes_plain_hid_presence(self):
+        fake_quartz = MagicMock(name="Quartz")
+        fake_quartz.kCGEventSourceUserData = 42
+        fake_quartz.CGEventGetIntegerValueField.return_value = 0
+        self.hook._connected_device = None
+        self.hook._device_connected = False
+        self.hook._device_presence = Mock()
+        cg_event = object()
+
+        with patch.object(self.module, "Quartz", fake_quartz, create=True):
+            result = self.hook._event_tap_callback(None, 5, cg_event, None)
+
+        self.assertIs(result, cg_event)
+        self.hook._device_presence.wake_from_input.assert_called_once_with()
+        self.listener.wake_connect.assert_called_once_with()
+
     def test_registration_stores_every_observer_including_screens_wake(self):
         center, _ = self._register_observers()
 
@@ -2055,6 +2095,38 @@ class MacOSWakeReconnectOnInputTests(unittest.TestCase):
 
         self.assertIs(result, cg_event)
         hook._hid_gesture.wake_connect.assert_called_once_with()
+
+    def test_disconnected_event_nudges_plain_hid_presence_wake(self):
+        hook = mouse_hook.MouseHook()
+        hook._running = True
+        hook._connected_device = None
+        hook._hid_gesture = MagicMock(name="hid_gesture")
+        hook._device_presence = MagicMock(name="device_presence")
+        cg_event = MagicMock(name="cg_event")
+
+        result = hook._event_tap_callback(
+            None, self.mock_quartz.kCGEventMouseMoved, cg_event, None)
+
+        self.assertIs(result, cg_event)
+        hook._device_presence.wake_from_input.assert_called_once_with()
+
+
+class WindowsPlainHidPresenceWakeTests(unittest.TestCase):
+    def test_pass_through_input_wakes_plain_hid_presence(self):
+        module = _load_windows_hook_module()
+        hook = module.MouseHook()
+        hook._connected_device = None
+        hook._device_presence = Mock()
+        data = module.MSLLHOOKSTRUCT(mouseData=0, flags=0, dwExtraInfo=0)
+
+        with patch.object(module, "CallNextHookEx", return_value=0):
+            hook._low_level_handler_inner(
+                module.HC_ACTION,
+                module.WM_MOUSEMOVE,
+                SimpleNamespace(contents=data),
+            )
+
+        hook._device_presence.wake_from_input.assert_called_once_with()
 
 
 class LinuxShiftWheelHScrollTests(unittest.TestCase):

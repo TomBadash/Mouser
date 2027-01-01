@@ -323,6 +323,7 @@ class MouseHook(BaseMouseHook):
             # Logitech to another machine while Mouser keeps running on
             # this one.
             if not self._should_intercept_events():
+                self._wake_device_presence_from_input()
                 hg = self._hid_gesture
                 if hg is not None:
                     try:
@@ -536,7 +537,13 @@ class MouseHook(BaseMouseHook):
 
     def _resume_recovery_worker(self):
         time.sleep(self._RESUME_RECONNECT_DELAY_S)
-        if not self._running or not self._device_connected:
+        if not self._running:
+            return
+        # Plain-HID mice reconnect over BLE/USB without HID++; wake presence
+        # even while _device_connected is still False so the watcher leaves
+        # its 30 s idle backoff and picks up the re-enumerated device.
+        self._wake_device_presence()
+        if not self._device_connected:
             return
         hg = self._hid_gesture
         if hg is None:
@@ -563,6 +570,7 @@ class MouseHook(BaseMouseHook):
                     f"{'OK' if ok else 'FAILED — may need restart'}",
                     flush=True,
                 )
+            self._wake_device_presence()
             if hg and reconnect:
                 hg.force_reconnect()
 

@@ -663,6 +663,63 @@ class PollBackoffTests(unittest.TestCase):
 
         self.assertEqual(waits, [5.0, 10.0, 20.0, 5.0])
 
+    def test_wake_from_input_resets_backoff_wait(self):
+        watcher = DevicePresenceWatcher(
+            interval=5.0, enumerate_fn=lambda: []
+        )
+        waits = []
+
+        def fake_wait(timeout):
+            waits.append(timeout)
+            if len(waits) == 4:  # backed off to 30 s while mouse slept
+                self.assertTrue(watcher.wake_from_input())
+                return True
+            if len(waits) >= 5:
+                watcher._stop_event.set()
+            return False
+
+        with patch.object(watcher._wake_event, "wait", side_effect=fake_wait):
+            watcher._run()
+
+        self.assertEqual(waits, [5.0, 10.0, 20.0, 30.0, 5.0])
+
+    def test_wake_from_input_wakes_real_sleeping_thread(self):
+        calls = []
+        watcher = DevicePresenceWatcher(
+            interval=5.0,
+            enumerate_fn=lambda: calls.append(time.monotonic()) or [],
+        )
+        self.assertTrue(watcher.start())
+        try:
+            self.assertTrue(_wait_until(lambda: len(calls) >= 1))
+            self.assertTrue(watcher.wake_from_input())
+            self.assertTrue(
+                _wait_until(lambda: len(calls) >= 2, timeout=0.5),
+                "wake_from_input() did not interrupt idle sleep promptly",
+            )
+        finally:
+            watcher.stop()
+
+    def test_wake_from_input_throttles_burst_and_skips_present_or_stopped(self):
+        watcher = DevicePresenceWatcher(
+            interval=5.0, enumerate_fn=lambda: []
+        )
+        self.assertTrue(watcher.wake_from_input(now=100.0))
+        self.assertFalse(watcher.wake_from_input(now=100.2))
+        self.assertFalse(watcher.wake_from_input(now=100.99))
+        self.assertTrue(watcher.wake_from_input(now=101.0))
+
+        present_watcher = DevicePresenceWatcher(
+            interval=5.0, enumerate_fn=lambda: [_tecknet_info()]
+        )
+        present_watcher.poll_once()
+        generation = present_watcher._wake_generation
+        self.assertFalse(present_watcher.wake_from_input(now=200.0))
+        self.assertEqual(present_watcher._wake_generation, generation)
+
+        watcher.stop()
+        self.assertFalse(watcher.wake_from_input(now=300.0))
+
 
 class DescriptorCacheTests(unittest.TestCase):
     def setUp(self):
