@@ -423,6 +423,7 @@ class MacOSZoomActionTests(unittest.TestCase):
         }
 
         with (
+            patch("sys.platform", "darwin"),
             patch.object(module, "_mac_layout_char_table", return_value=azerty_table),
             patch.object(module, "send_key_combo") as send_key_combo,
         ):
@@ -440,6 +441,7 @@ class MacOSZoomActionTests(unittest.TestCase):
         shift_table = {0x1D: ("à", "=")}
 
         with (
+            patch("sys.platform", "darwin"),
             patch.object(module, "_mac_layout_char_table", return_value=shift_table),
             patch.object(module, "send_key_combo") as send_key_combo,
         ):
@@ -517,9 +519,10 @@ class MacOSZoomActionTests(unittest.TestCase):
             except Exception as exc:  # pragma: no cover - surfaced by assert below
                 errors.append(exc)
 
-        t = threading.Thread(target=worker)
-        t.start()
-        t.join(timeout=5)
+        with patch("sys.platform", "darwin"):
+            t = threading.Thread(target=worker, daemon=True)
+            t.start()
+            t.join(timeout=5)
 
         self.assertFalse(t.is_alive())
         self.assertEqual(errors, [])
@@ -546,9 +549,10 @@ class MacOSZoomActionTests(unittest.TestCase):
                 module.execute_hscroll_zoom_step("zoom_in")
                 module.execute_hscroll_zoom_step("zoom_in")
 
-        t = threading.Thread(target=worker)
-        t.start()
-        t.join(timeout=5)
+        with patch("sys.platform", "darwin"):
+            t = threading.Thread(target=worker, daemon=True)
+            t.start()
+            t.join(timeout=5)
 
         self.assertFalse(t.is_alive())
         carbon.TISGetInputSourceProperty.assert_not_called()
