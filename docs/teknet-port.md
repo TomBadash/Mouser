@@ -327,8 +327,9 @@ connected, and `tecknet_ms029` is selected automatically for profiled mice.
     device is ready (and still calling it when HID++ is ready);
   * hotspot placement on the measured artwork pixels and button sets matching
     the profile.
-* CI (`.github/workflows/ci.yml`) runs on `ubuntu-latest`: `py_compile` on
-  `main_qml.py core/*.py ui/*.py`, the full unittest suite, and `qmllint` on
+* CI (`.github/workflows/ci.yml`) runs the full unittest suite on
+  `ubuntu-latest`, `windows-latest` and `macos-15`; `ubuntu-latest` also runs
+  `py_compile` on `main_qml.py core/*.py ui/*.py` and `qmllint` on
   `ui/qml/*.qml`. CodeQL and the PR security gate also run on `ubuntu-latest`.
 * Scope note: `dongle_product_ids` (`0xFA61`) matching is implemented in
   `device_presence` (macOS/Windows hidapi polling); Linux evdev matching
