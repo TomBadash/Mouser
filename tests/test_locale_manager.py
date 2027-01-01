@@ -242,5 +242,37 @@ class ScrollActionLocaleTests(unittest.TestCase):
                     self.assertEqual(_TRANSLATIONS[locale][key], value)
 
 
+class ZoomResetLocaleTests(unittest.TestCase):
+    """The Zoom Reset action ships in every locale, in the picker and in the ring."""
+
+    ACTION_EXPECTED = {
+        "fr": "Réinitialiser le zoom",
+        "zh_CN": "\u91cd\u7f6e\u7f29\u653e",
+        "zh_TW": "\u91cd\u8a2d\u7e2e\u653e",
+    }
+
+    def test_tr_action_localizes_zoom_reset(self):
+        for locale, expected in self.ACTION_EXPECTED.items():
+            with self.subTest(locale=locale):
+                lm = LocaleManager(locale)
+                self.assertEqual(lm.trAction("Zoom Reset"), expected)
+                self.assertNotEqual(lm.trAction("Zoom Reset"), "Zoom Reset")
+
+    def test_english_action_label_is_unchanged(self):
+        self.assertEqual(LocaleManager("en").trAction("Zoom Reset"), "Zoom Reset")
+
+    def test_french_ring_uses_the_short_zoom_reset_label(self):
+        from ui.actions_ring_overlay import _resolve_ring_label
+
+        self.assertEqual(
+            _resolve_ring_label("zoom_reset", "Zoom Reset", language="fr"),
+            "Zoom 100 %",
+        )
+        self.assertEqual(
+            _resolve_ring_label("zoom_reset", "Zoom Reset", language="en"),
+            "Zoom Reset",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
