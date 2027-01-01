@@ -224,6 +224,9 @@ class MacOSZoomActionTests(unittest.TestCase):
         self.assertEqual(module.ACTIONS["zoom_out"]["label"], "Zoom Out")
         self.assertEqual(module.ACTIONS["zoom_out"]["category"], "Navigation")
         self.assertEqual(module.ACTIONS["zoom_out"]["keys"], [])
+        self.assertEqual(module.ACTIONS["zoom_reset"]["label"], "Zoom Reset")
+        self.assertEqual(module.ACTIONS["zoom_reset"]["category"], "Navigation")
+        self.assertEqual(module.ACTIONS["zoom_reset"]["keys"], [])
 
     def _hotkey_events(self, modifiers, failing_vk=None):
         """Events posted for a hotkey, as (keycode, down, flags)."""
@@ -323,6 +326,15 @@ class MacOSZoomActionTests(unittest.TestCase):
             call(expected, hold_ms=0),
             call(expected, hold_ms=0),
         ])
+
+    def test_zoom_reset_sends_one_command_zero_press(self):
+        module = self._reload_for_macos()
+
+        with patch.object(module, "send_key_combo") as send_key_combo:
+            module.execute_action("zoom_reset")
+
+        send_key_combo.assert_called_once_with(
+            [module.kVK_Command, module.kVK_ANSI_0], hold_ms=0)
 
     def test_existing_alt_tab_action_still_uses_standard_key_path(self):
         module = self._reload_for_macos()
@@ -551,6 +563,13 @@ class WindowsZoomActionTests(unittest.TestCase):
             module.ACTIONS["zoom_out"]["keys"],
             [module.VK_CONTROL, module.VK_OEM_MINUS],
         )
+        self.assertEqual(module.ACTIONS["zoom_reset"]["label"], "Zoom Reset")
+        self.assertEqual(module.ACTIONS["zoom_reset"]["category"], "Navigation")
+        self.assertEqual(module.VK_0, 0x30)
+        self.assertEqual(
+            module.ACTIONS["zoom_reset"]["keys"],
+            [module.VK_CONTROL, module.VK_0],
+        )
 
     def test_zoom_in_sends_single_ctrl_equal_press(self):
         module = self._reload_for_windows()
@@ -567,6 +586,14 @@ class WindowsZoomActionTests(unittest.TestCase):
             module.execute_action("zoom_out")
 
         send_key_combo.assert_called_once_with([module.VK_CONTROL, module.VK_OEM_MINUS])
+
+    def test_zoom_reset_sends_single_ctrl_zero_press(self):
+        module = self._reload_for_windows()
+
+        with patch.object(module, "send_key_combo") as send_key_combo:
+            module.execute_action("zoom_reset")
+
+        send_key_combo.assert_called_once_with([module.VK_CONTROL, module.VK_0])
 
 
 class LinuxZoomActionTests(unittest.TestCase):
@@ -594,12 +621,19 @@ class LinuxZoomActionTests(unittest.TestCase):
             module.ACTIONS["zoom_out"]["keys"],
             [module.KEY_LEFTCTRL, module.KEY_MINUS],
         )
+        self.assertEqual(module.ACTIONS["zoom_reset"]["label"], "Zoom Reset")
+        self.assertEqual(module.ACTIONS["zoom_reset"]["category"], "Navigation")
+        self.assertEqual(
+            module.ACTIONS["zoom_reset"]["keys"],
+            [module.KEY_LEFTCTRL, module.KEY_0],
+        )
 
     def test_zoom_key_codes_registered_for_virtual_keyboard(self):
         module = self._reload_for_linux()
 
         self.assertIn(module.KEY_EQUAL, module._ALL_KEY_CODES)
         self.assertIn(module.KEY_MINUS, module._ALL_KEY_CODES)
+        self.assertIn(module.KEY_0, module._ALL_KEY_CODES)
 
     def test_zoom_in_dispatches_single_ctrl_equal(self):
         module = self._reload_for_linux()
@@ -616,6 +650,14 @@ class LinuxZoomActionTests(unittest.TestCase):
             module.execute_action("zoom_out")
 
         send_key_combo.assert_called_once_with([module.KEY_LEFTCTRL, module.KEY_MINUS])
+
+    def test_zoom_reset_dispatches_single_ctrl_zero(self):
+        module = self._reload_for_linux()
+
+        with patch.object(module, "send_key_combo") as send_key_combo:
+            module.execute_action("zoom_reset")
+
+        send_key_combo.assert_called_once_with([module.KEY_LEFTCTRL, module.KEY_0])
 
 
 class ScrollActionTests(unittest.TestCase):
