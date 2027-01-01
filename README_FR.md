@@ -150,7 +150,7 @@ Pour afficher Mouser en français, ouvrez la page des réglages généraux (**Ge
 | **Navigateur** | Page précédente, page suivante, nouvel onglet, fermer l’onglet, rouvrir l’onglet fermé, actualiser, onglet suivant ou précédent (Windows et Mac) |
 | **Édition** | Copier, coller, couper, annuler, rétablir, tout sélectionner, enregistrer, rechercher, sélecteur d’emojis, historique du presse-papiers et saisie vocale (Windows) |
 | **Multimédia** | Augmenter ou baisser le volume, couper le son, lecture / pause, piste suivante ou précédente |
-| **Navigation** | Page précédente, page suivante, début, fin, zoom avant, zoom arrière |
+| **Navigation** | Page précédente, page suivante, début, fin, zoom avant, zoom arrière, réinitialiser le zoom |
 | **Souris** | Clic gauche, droit, central, retour ou avance |
 | **Défilement et pointeur** | Changer de mode de défilement, activer ou désactiver SmartShift, parcourir les préréglages DPI |
 | **Captures d’écran** | Une zone ou tout l’écran, vers le presse-papiers ou un fichier |

@@ -1557,6 +1557,7 @@ _ACTION_TR: dict[str, dict[str, str]] = {
         "End": "Fin",
         "Zoom In": "Zoom avant",
         "Zoom Out": "Zoom arrière",
+        "Zoom Reset": "Réinitialiser le zoom",
         "Cmd + Tab (Switch Windows)": "Cmd + Tab (app suivante)",
         "Cmd + Shift + Tab (Switch Windows Reverse)": "Cmd + Shift + Tab (app précédente)",
         "Mission Control (Ctrl+Up)": "Mission Control (Ctrl+Up)",
@@ -1651,6 +1652,7 @@ _ACTION_TR: dict[str, dict[str, str]] = {
         "End":                                      "\u884c\u5c3e (End)",
         "Zoom In":                                  "\u653e\u5927",
         "Zoom Out":                                 "\u7f29\u5c0f",
+        "Zoom Reset":                               "\u91cd\u7f6e\u7f29\u653e",
 
         # ── Navigation (macOS) ────────────────────────────────────────
         "Cmd + Tab (Switch Windows)":               "Cmd + Tab\uff08\u5207\u6362\u7a97\u53e3\uff09",
@@ -1752,6 +1754,7 @@ _ACTION_TR: dict[str, dict[str, str]] = {
         "End":                                      "\u884c\u5c3e (End)",
         "Zoom In":                                  "\u653e\u5927",
         "Zoom Out":                                 "\u7e2e\u5c0f",
+        "Zoom Reset":                               "\u91cd\u8a2d\u7e2e\u653e",
 
         # ── Navigation (macOS) ────────────────────────────────────────
         "Cmd + Tab (Switch Windows)":               "Cmd + Tab\uff08\u5207\u63db\u8996\u7a97\uff09",
@@ -1894,6 +1897,7 @@ _RING_TR = {
         "Desktops": "Bureaux",
         "Zoom In": "Zoom avant",
         "Zoom Out": "Zoom arrière",
+        "Zoom Reset": "Zoom 100 %",
         "Screenshot to File": "Enregistrer la zone",
         "Full Screenshot": "Copier l’écran",
         "Full Screenshot to File": "Enregistrer l’écran",
