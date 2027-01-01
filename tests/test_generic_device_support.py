@@ -258,6 +258,54 @@ class HookPresenceTests(unittest.TestCase):
             ("middle", "xbutton1", "xbutton2"),
         )
 
+    def test_dump_device_info_describes_the_plain_hid_device(self):
+        # The "Copy device info" button reported "No device connected" for a
+        # connected plain HID mouse: the report was only built by the HID++
+        # listener, which never sees these devices.
+        hook, _ = self._hook_with_tecknet_present()
+
+        dump = hook.dump_device_info()
+
+        self.assertIsNotNone(dump)
+        self.assertEqual(dump["device_key"], "tecknet_ms029")
+        self.assertEqual(dump["display_name"], "Tecknet MS029 Mouse")
+        self.assertEqual(dump["product_id"], "0xFAA0")
+        self.assertEqual(dump["product_name"], "Tecknet TK-MS029")
+        self.assertEqual(dump["ui_layout"], "tecknet_ms029")
+        self.assertIn("hscroll_left", dump["supported_buttons"])
+        self.assertIn("capability_inventory", dump)
+
+    def test_dump_device_info_is_none_without_a_device(self):
+        hook = BaseMouseHook()
+
+        self.assertIsNone(hook.dump_device_info())
+
+    def test_dump_device_info_prefers_the_hidpp_listener_report(self):
+        hook, _ = self._hook_with_tecknet_present()
+        listener = SimpleNamespace(
+            dump_device_info=lambda: {"device_key": "mx_master_3s"},
+        )
+        hook._hid_gesture = listener
+
+        self.assertEqual(hook.dump_device_info(), {"device_key": "mx_master_3s"})
+
+    def test_dump_device_info_falls_back_when_listener_has_no_device(self):
+        # HID++ listener running but idle (its dump returns None) while a plain
+        # HID mouse is attached: the report must still describe that mouse.
+        hook, _ = self._hook_with_tecknet_present()
+        hook._hid_gesture = SimpleNamespace(dump_device_info=lambda: None)
+
+        dump = hook.dump_device_info()
+
+        self.assertIsNotNone(dump)
+        self.assertEqual(dump["device_key"], "tecknet_ms029")
+
+    def test_dump_device_info_clears_after_the_plain_hid_device_leaves(self):
+        hook, _ = self._hook_with_tecknet_present()
+        hook._on_profile_device_gone(TECKNET_MS029_PROFILE, _tecknet_ref())
+
+        self.assertIsNone(hook.dump_device_info())
+
 
 class _FakeMouseHook:
     """Minimal hook double for engine-level connected-state tests."""

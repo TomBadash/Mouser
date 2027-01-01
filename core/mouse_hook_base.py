@@ -599,9 +599,23 @@ class BaseMouseHook:
         return self._connected_device is not None
 
     def dump_device_info(self):
+        """Describe the connected device for the "Copy device info" button.
+
+        The HID++ listener owns the richest report, but a plain HID mouse
+        (profiled in ``core/device_profiles.py``) is tracked by the hook
+        itself with no listener device behind it, so it falls back to the
+        connected-device record.  Returning None here is what surfaces
+        "No device connected" in the UI, so the fallback matters.
+        """
         hg = getattr(self, "_hid_gesture", None)
         if hg and hasattr(hg, "dump_device_info"):
-            return hg.dump_device_info()
+            info = hg.dump_device_info()
+            if info:
+                return info
+        device = self._connected_device
+        dump = getattr(device, "dump_device_info", None)
+        if dump is not None:
+            return dump()
         return None
 
     def _set_device_connected(self, connected):

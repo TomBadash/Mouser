@@ -390,6 +390,30 @@ class ConnectedDeviceInfo:
     # True when thumb_button events arrive over HID++ rather than via the OS button path.
     thumb_button_via_hid: bool = False
 
+    def dump_device_info(self) -> dict[str, object]:
+        """Plain-HID counterpart of ``HidGestureListener.dump_device_info``.
+
+        Mirrors the HID++ report key for key so contributors get one shape
+        whichever kind of mouse is attached; the runtime-only sections
+        (discovered features, HID++ control table, gesture candidates) stay
+        empty, because a plain HID mouse exposes no vendor features.
+        """
+        return {
+            "device_key": self.key,
+            "display_name": self.display_name,
+            "product_id": f"0x{self.product_id:04X}" if self.product_id else None,
+            "product_name": self.product_name,
+            "transport": self.transport,
+            "ui_layout": self.ui_layout,
+            "supported_buttons": list(self.supported_buttons),
+            "gesture_cids": [f"0x{c:04X}" for c in self.gesture_cids],
+            "dpi_range": [self.dpi_min, self.dpi_max],
+            "discovered_features": {},
+            "reprog_controls": [],
+            "gesture_candidates": [],
+            "capability_inventory": self.capability_inventory.to_dict(),
+        }
+
 
 # Seeded from Mouser's own device catalog first, then extended with broader
 # family support for devices that still use a shared layout.
