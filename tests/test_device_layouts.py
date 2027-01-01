@@ -6,6 +6,7 @@ from PIL import Image
 
 from core.device_profiles import (
     GENERIC_MOUSE_PROFILE,
+    TECKNET_GM011_PROFILE,
     TECKNET_MS029_PROFILE,
     iter_device_profiles,
 )
@@ -435,6 +436,117 @@ class PlainHidLayoutTests(unittest.TestCase):
         for i, a in enumerate(spots):
             for b in spots[i + 1:]:
                 d = math.hypot((a["normX"] - b["normX"]) * iw, (a["normY"] - b["normY"]) * ih)
+                self.assertGreater(d, 20.0)
+        sides = {}
+        for s in spots:
+            side = s.get("labelSide", "right")
+            y = ih * s["normY"] + s.get("labelOffY", 0)
+            sides.setdefault(side, []).append(y)
+        for vals in sides.values():
+            vals.sort()
+            for a, b in zip(vals, vals[1:]):
+                self.assertGreaterEqual(b - a, 35.0)
+
+
+    def test_tecknet_gm011_layout_matches_profile_buttons(self):
+        layout = get_device_layout(TECKNET_GM011_PROFILE.ui_layout)
+        hotspot_keys = {h["buttonKey"] for h in layout["hotspots"]}
+
+        self.assertEqual(hotspot_keys, {"middle", "xbutton1", "xbutton2"})
+        self.assertEqual(hotspot_keys, set(TECKNET_GM011_PROFILE.buttons))
+        self.assertEqual(
+            hotspot_keys, set(get_buttons_for_layout("tecknet_gm011"))
+        )
+
+    def test_tecknet_gm011_layout_uses_artwork_and_side_pills(self):
+        layout = get_device_layout("tecknet_gm011")
+        spots = {h["buttonKey"]: h for h in layout["hotspots"]}
+
+        self.assertEqual(layout["label"], "Tecknet GM011")
+        self.assertEqual(layout["image_asset"], "tecknet-mice/gm011/mouse.png")
+        self.assertTrue(layout["manual_selectable"])
+        self.assertEqual(spots["middle"]["label"], "Middle button")
+        self.assertEqual(spots["middle"]["summaryType"], "mapping")
+        self.assertEqual(spots["xbutton2"]["label"], "Forward button")
+        self.assertEqual(spots["xbutton1"]["label"], "Back button")
+        self.assertEqual(spots["middle"]["labelSide"], "left")
+        self.assertEqual(spots["xbutton2"]["labelSide"], "left")
+        self.assertEqual(spots["xbutton1"]["labelSide"], "right")
+        for spot in layout["hotspots"]:
+            self.assertNotIn("isVScroll", spot)
+            self.assertNotIn("isHScroll", spot)
+            self.assertNotIn("dotScale", spot)
+
+    def test_tecknet_gm011_artwork_dimensions_match_layout_aspect_ratio(self):
+        image_path = (
+            Path(__file__).resolve().parents[1]
+            / "images" / "tecknet-mice" / "gm011" / "mouse.png"
+        )
+        layout = get_device_layout("tecknet_gm011")
+        self.assertTrue(image_path.is_file())
+        with Image.open(image_path) as img:
+            self.assertEqual(img.mode, "RGBA")
+            w, h = img.size
+
+        aspect_png = w / h
+        aspect_layout = layout["image_width"] / layout["image_height"]
+        self.assertAlmostEqual(aspect_png, aspect_layout, places=2)
+        self.assertLessEqual(layout["image_height"], 420)
+        # Transparent background like the other contributed artwork.
+        with Image.open(image_path) as img:
+            self.assertEqual(img.convert("RGBA").getchannel("A").getextrema()[0], 0)
+
+    def test_tecknet_gm011_hotspot_positions_land_on_measured_controls(self):
+        image_path = (
+            Path(__file__).resolve().parents[1]
+            / "images" / "tecknet-mice" / "gm011" / "mouse.png"
+        )
+        layout = get_device_layout("tecknet_gm011")
+        spots = {h["buttonKey"]: h for h in layout["hotspots"]}
+        self.assertEqual(layout["image_width"], 460)
+        expected_px = {
+            "middle": (480, 415),
+            "xbutton2": (980, 595),
+            "xbutton1": (1140, 525),
+        }
+        with Image.open(image_path) as img:
+            img = img.convert("RGBA")
+            w, h = img.size
+            self.assertGreater(w, h)  # landscape pose matching the real mouse
+            for key, (ex, ey) in expected_px.items():
+                with self.subTest(control=key):
+                    spot = spots[key]
+                    px = spot["normX"] * w
+                    py = spot["normY"] * h
+                    self.assertAlmostEqual(px, ex, delta=3.0)
+                    self.assertAlmostEqual(py, ey, delta=3.0)
+                    r, g, b, alpha = img.getpixel((round(px), round(py)))
+                    luma = 0.299 * r + 0.587 * g + 0.114 * b
+                    self.assertGreater(alpha, 240)
+                    # All three controls on this shell are dark plastic.
+                    self.assertLess(luma, 130)
+
+        # Nose points down-left (as on the MS029 art), so the forward pill sits
+        # left of and *below* the back pill, and the wheel is left of both.
+        # Live reports from the receiver confirmed the pills are HID buttons
+        # 4/5 (Back/Forward); the long paddle above them is the Fire button,
+        # which the mouse fires as a firmware triple left-click.
+        self.assertLess(spots["middle"]["normX"], spots["xbutton2"]["normX"])
+        self.assertLess(spots["middle"]["normX"], spots["xbutton1"]["normX"])
+        self.assertLess(spots["xbutton2"]["normX"], spots["xbutton1"]["normX"])
+        self.assertGreater(spots["xbutton2"]["normY"], spots["xbutton1"]["normY"])
+
+    def test_tecknet_gm011_spot_spacing_and_label_spacing(self):
+        layout = get_device_layout("tecknet_gm011")
+        spots = layout["hotspots"]
+        iw = float(layout["image_width"])
+        ih = float(layout["image_height"])
+        for i, a in enumerate(spots):
+            for b in spots[i + 1:]:
+                d = math.hypot(
+                    (a["normX"] - b["normX"]) * iw,
+                    (a["normY"] - b["normY"]) * ih,
+                )
                 self.assertGreater(d, 20.0)
         sides = {}
         for s in spots:

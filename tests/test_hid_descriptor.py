@@ -18,6 +18,17 @@ TECKNET_2_4G_DESCRIPTOR = bytes.fromhex(
     " a1 00 05 0c 0a 38 02 15 81 25 7f 75 08 95 01 81 06 c0 c0"
 )
 
+# Report descriptor captured from a real Tecknet TK-GM011 behind its 2.4 GHz
+# receiver (VID 0x32C2 / PID 0x0027, "2.4G Wireless Receiver", manufacturer
+# "HS6219"): no report id, eight button bits, 12-bit X/Y, a wheel and a
+# Consumer AC Pan usage.  The mouse emits buttons 1-5 only (and never AC Pan),
+# which is why the profile claims just the wheel click and the two side pills.
+TECKNET_GM011_DESCRIPTOR = bytes.fromhex(
+    "05 01 09 02 a1 01 09 01 a1 00 05 09 19 01 29 08 15 00 25 01 95 08 75 01"
+    " 81 02 05 01 09 30 09 31 16 01 f8 26 ff 07 75 0c 95 02 81 06 09 38 15 81"
+    " 25 7f 75 08 95 01 81 06 05 0c 0a 38 02 95 01 81 06 c0 c0"
+)
+
 # Generic three-button office mouse: buttons 1-3, X/Y, wheel, nothing else.
 THREE_BUTTON_MOUSE_DESCRIPTOR = bytes.fromhex(
     "05 01 09 02 a1 01 05 09 19 01 29 03 15 00 25 01 75 01 95 03 81 02 75 05"
@@ -30,6 +41,16 @@ class ParseDescriptorTests(unittest.TestCase):
     def test_tecknet_dongle_descriptor(self):
         controls = parse_descriptor(TECKNET_2_4G_DESCRIPTOR)
         self.assertEqual(controls.buttons, 5)
+        self.assertTrue(
+            controls.has_usage(USAGE_PAGE_CONSUMER, USAGE_AC_PAN)
+        )
+        self.assertTrue(
+            controls.has_usage(USAGE_PAGE_GENERIC_DESKTOP, USAGE_WHEEL)
+        )
+
+    def test_tecknet_gm011_dongle_descriptor(self):
+        controls = parse_descriptor(TECKNET_GM011_DESCRIPTOR)
+        self.assertEqual(controls.buttons, 8)
         self.assertTrue(
             controls.has_usage(USAGE_PAGE_CONSUMER, USAGE_AC_PAN)
         )

@@ -231,6 +231,67 @@ TECKNET_MS029_LAYOUT = {
     ],
 }
 
+# Tecknet TK-GM011 (VID 0x32C2 / PID 0x0027 "2.4G Wireless Receiver").  Wide
+# landscape three-quarter pose matching the real shell (nose at the left, thumb
+# rest and side buttons facing the viewer, palm rest to the right), generated
+# for Mouser on a transparent background like the MS029 artwork.  Hotspot
+# centres were measured on the 1672x941 PNG: main wheel (480, 415), forward
+# side button (980, 595), back side button (1140, 525).  Live reports captured
+# from the receiver confirmed the side pills are HID buttons 4 and 5 (Back and
+# Forward); the longer paddle above them is the Fire button, which the mouse
+# fires as a firmware triple left-click, so it has no hotspot of its own.
+#
+# Button set covers the three controls this mouse lets the host remap: wheel
+# click plus the two side buttons.  There is no horizontal wheel (the
+# receiver's AC Pan usage is never emitted) and no sixth button event.
+TECKNET_GM011_LAYOUT = {
+    "key": "tecknet_gm011",
+    "label": "Tecknet GM011",
+    "image_asset": "tecknet-mice/gm011/mouse.png",
+    "image_width": 460,
+    "image_height": 259,
+    "interactive": True,
+    "manual_selectable": True,
+    "note": (
+        "Plain HID gaming mouse: the wheel click and the two side buttons are "
+        "remapped through the OS mouse hook. The Fire button is a firmware "
+        "triple left-click, and DPI/lighting are set on the mouse: no software "
+        "DPI, no battery."
+    ),
+    "hotspots": [
+        {
+            "buttonKey": "middle",
+            "label": "Middle button",
+            "summaryType": "mapping",
+            "normX": 0.2871,
+            "normY": 0.4410,
+            "labelSide": "left",
+            "labelOffX": -105,
+            "labelOffY": -10,
+        },
+        {
+            "buttonKey": "xbutton2",
+            "label": "Forward button",
+            "summaryType": "mapping",
+            "normX": 0.5861,
+            "normY": 0.6323,
+            "labelSide": "left",
+            "labelOffX": -130,
+            "labelOffY": 35,
+        },
+        {
+            "buttonKey": "xbutton1",
+            "label": "Back button",
+            "summaryType": "mapping",
+            "normX": 0.6818,
+            "normY": 0.5579,
+            "labelSide": "right",
+            "labelOffX": 160,
+            "labelOffY": 10,
+        },
+    ],
+}
+
 MX_ANYWHERE_LAYOUT = {
     "key": "mx_anywhere",
     "label": "MX Anywhere family",
@@ -345,6 +406,7 @@ DEVICE_LAYOUTS = {
     "generic_mouse": GENERIC_MOUSE_LAYOUT,
     "generic_mouse_buttons": GENERIC_MOUSE_BUTTONS_LAYOUT,
     "tecknet_ms029": TECKNET_MS029_LAYOUT,
+    "tecknet_gm011": TECKNET_GM011_LAYOUT,
     **LOGI_DEVICE_LAYOUTS,
 }
 

@@ -6,6 +6,7 @@ from core.config import BUTTON_NAMES, BUTTON_TO_EVENTS
 from core.device_profiles import (
     DEVICE_PROFILES,
     GENERIC_MOUSE_PROFILE,
+    TECKNET_GM011_PROFILE,
     TECKNET_MS029_PROFILE,
     dongle_profiles,
     iter_device_profiles,
@@ -16,6 +17,7 @@ from core.device_profiles import (
 from core.hid_descriptor import parse_descriptor
 from tests.test_hid_descriptor import (
     TECKNET_2_4G_DESCRIPTOR,
+    TECKNET_GM011_DESCRIPTOR,
     THREE_BUTTON_MOUSE_DESCRIPTOR,
     build_button_descriptor,
 )
@@ -313,6 +315,130 @@ class TecknetDongleMatchTests(unittest.TestCase):
         )
         self.assertFalse(
             profile_supports_controls(GENERIC_MOUSE_PROFILE, three_button)
+        )
+
+
+class TecknetGm011DongleMatchTests(unittest.TestCase):
+    """The TK-GM011 behind its own receiver (VID 0x32C2 / PID 0x0027)."""
+
+    def test_gm011_declares_the_receiver_ids(self):
+        self.assertEqual(TECKNET_GM011_PROFILE.vendor_ids, (0x32C2,))
+        self.assertEqual(TECKNET_GM011_PROFILE.dongle_product_ids, (0x0027,))
+        # No direct product id and no name pattern: the receiver string is the
+        # generic "2.4G Wireless Receiver", so only the descriptor can prove
+        # which mouse is paired to it.
+        self.assertEqual(TECKNET_GM011_PROFILE.product_ids, ())
+        self.assertEqual(TECKNET_GM011_PROFILE.name_patterns, ())
+        self.assertEqual(
+            dongle_profiles(0x32C2, 0x0027), (TECKNET_GM011_PROFILE,)
+        )
+        self.assertEqual(dongle_profiles(0x1234, 0x0027), ())
+        self.assertEqual(dongle_profiles(0x32C2, 0xFAA0), ())
+
+    def test_receiver_id_alone_is_not_enough(self):
+        self.assertIsNone(
+            resolve_device_profile(
+                vendor_id=0x32C2,
+                product_id=0x0027,
+                product_name="2.4G Wireless Receiver",
+            )
+        )
+
+    def test_receiver_matches_when_descriptor_declares_the_side_buttons(self):
+        for descriptor in (
+            TECKNET_GM011_DESCRIPTOR,
+            parse_descriptor(TECKNET_GM011_DESCRIPTOR),
+        ):
+            with self.subTest(descriptor=type(descriptor).__name__):
+                profile = resolve_device_profile(
+                    vendor_id=0x32C2,
+                    product_id=0x0027,
+                    product_name="2.4G Wireless Receiver",
+                    descriptor=descriptor,
+                )
+                self.assertIs(profile, TECKNET_GM011_PROFILE)
+
+    def test_three_button_mouse_behind_the_receiver_is_not_claimed(self):
+        # The receiver's id is shared: only the descriptor may claim the mouse,
+        # and a 3-button mouse has no xbutton1/xbutton2 to remap.
+        for usage_max in (3, 5, 8):
+            with self.subTest(usage_max=usage_max):
+                descriptor = build_button_descriptor(3, 1, usage_max)
+                self.assertIsNone(
+                    resolve_device_profile(
+                        vendor_id=0x32C2,
+                        product_id=0x0027,
+                        product_name="2.4G Wireless Receiver",
+                        descriptor=descriptor,
+                    )
+                )
+
+    def test_gm011_claims_only_the_buttons_the_mouse_actually_sends(self):
+        # Live reports from the receiver: buttons 1-3 are left/right/wheel click,
+        # 4 is Back, 5 is Forward.  The Fire button is a firmware triple left
+        # click, DPI and lighting buttons never reach the host, and the declared
+        # AC Pan usage is never emitted (no horizontal wheel).
+        self.assertEqual(
+            TECKNET_GM011_PROFILE.buttons, ("middle", "xbutton1", "xbutton2")
+        )
+        for absent in (
+            "hscroll_left",
+            "hscroll_right",
+            "dpi_switch",
+            "gesture",
+            "mode_shift",
+            "smart_shift",
+        ):
+            self.assertNotIn(absent, TECKNET_GM011_PROFILE.buttons)
+        self.assertEqual(TECKNET_GM011_PROFILE.ui_layout, "tecknet_gm011")
+        # S203 sensor: six on-device levels from 800, up to 12800 (metadata only).
+        self.assertEqual(TECKNET_GM011_PROFILE.dpi_min, 800)
+        self.assertEqual(TECKNET_GM011_PROFILE.dpi_max, 12800)
+        self.assertFalse(TECKNET_GM011_PROFILE.hidpp)
+        self.assertFalse(TECKNET_GM011_PROFILE.supports_dpi)
+        self.assertFalse(TECKNET_GM011_PROFILE.supports_battery)
+        self.assertFalse(TECKNET_GM011_PROFILE.supports_gesture)
+
+    def test_gm011_is_registered_and_reports_the_expected_device_info(self):
+        self.assertIn(TECKNET_GM011_PROFILE, DEVICE_PROFILES)
+        info = profile_to_device_info(
+            TECKNET_GM011_PROFILE,
+            vendor_id=0x32C2,
+            product_id=0x0027,
+            product_name="2.4G Wireless Receiver",
+            transport="USB",
+        )
+        self.assertEqual(info.key, "tecknet_gm011")
+        self.assertEqual(info.display_name, "Tecknet GM011 Mouse")
+        self.assertEqual(info.ui_layout, "tecknet_gm011")
+        self.assertEqual(
+            info.supported_buttons, ("middle", "xbutton1", "xbutton2")
+        )
+        self.assertEqual(info.gesture_cids, ())
+        self.assertFalse(info.has_hires_wheel)
+        self.assertFalse(info.has_thumbwheel)
+
+    def test_ms029_dongle_is_still_only_the_ms029(self):
+        # The two receivers are different ids: neither profile may claim the
+        # other's dongle, even when the descriptor on the wire is the GM011's.
+        self.assertEqual(dongle_profiles(0x25A7, 0xFA61), (TECKNET_MS029_PROFILE,))
+        self.assertEqual(
+            resolve_device_profile(
+                vendor_id=0x25A7,
+                product_id=0xFA61,
+                product_name="2.4G Receiver",
+                descriptor=TECKNET_GM011_DESCRIPTOR,
+            ),
+            TECKNET_MS029_PROFILE,
+        )
+        # ...and the GM011 receiver is not claimed without its descriptor.
+        self.assertIsNone(
+            resolve_device_profile(
+                vendor_id=0x32C2,
+                product_id=0x0027,
+                product_name="2.4G Wireless Receiver",
+                descriptor=None,
+            )
         )
 
 
