@@ -18,6 +18,10 @@ This change adds a second, small device path for plain HID mice:
   `core/device_layouts.py`, with an original AI-generated illustration for the
   Tecknet MS029 (`images/tecknet-mice/ms029/mouse.png`).
 
+A second Tecknet mouse, the **TK-GM011** (receiver VID `0x32C2` / PID
+`0x0027`), uses this same path — see [`tecknet-gm011.md`](tecknet-gm011.md) for
+its hardware evidence, layout and the findings from its vendor Windows driver.
+
 HID++ always takes precedence when a Logitech mouse is connected, and unknown
 mice or trackpads are never reported as present, so their events are never
 intercepted.
@@ -287,6 +291,11 @@ connected, and `tecknet_ms029` is selected automatically for profiled mice.
   side buttons, blue indicator LEDs, no logos or text). It is an original AI
   creation, not derived from Tecknet's website renders, and is shipped under
   Mouser's MIT license.
+
+* **`tecknet_gm011`** (`TECKNET_GM011_LAYOUT`): the same idea for the Tecknet
+  TK-GM011 — `middle`, `xbutton1` and `xbutton2` hotspots on
+  `images/tecknet-mice/gm011/mouse.png`.  Details in
+  [`tecknet-gm011.md`](tecknet-gm011.md).
 
 * **`generic_mouse_buttons`** (`GENERIC_MOUSE_BUTTONS_LAYOUT`): manually
   selectable layout on `icons/mouse-simple.svg` with hotspots for `middle`,

@@ -145,6 +145,46 @@ TECKNET_MS029_PROFILE = DeviceProfile(
     dpi_max=4800,
 )
 
+# Tecknet TK-GM011 ("2.4G Wireless Receiver", verified on real hardware on
+# macOS as VID 0x32C2 / PID 0x0027, manufacturer "HS6219").  The mouse only
+# talks through that receiver, whose id and "2.4G Wireless Receiver" string
+# say nothing about the paired mouse, so it is matched as a dongle: the
+# receiver's HID report descriptor declares 8 button bits, 12-bit X/Y, a wheel
+# and a Consumer AC Pan usage, and the profile is claimed only when at least
+# buttons 3/4/5 are declared (profile_supports_controls).
+#
+# Live input reports captured from the receiver show which buttons actually
+# reach the host:
+#
+#   button 1 = left, 2 = right, 3 = wheel click,
+#   button 4 = rear side button (Back, xbutton1),
+#   button 5 = front side button (Forward, xbutton2),
+#   no AC Pan events ever: the mouse has no horizontal wheel (the descriptor's
+#   AC Pan usage is unused), so no hscroll key is claimed.
+#
+# The remaining controls never reach the host: the Fire button is a firmware
+# triple left-click burst (three button-1 presses), and DPI up/down and the
+# lighting button are device-local (the vendor's Windows driver reprograms
+# them through its own HID protocol, which this profile deliberately does not
+# talk).  No sixth button event exists, so dpi_switch is not claimed either.
+TECKNET_GM011_BUTTONS = ("middle", "xbutton1", "xbutton2")
+
+TECKNET_GM011_PROFILE = DeviceProfile(
+    key="tecknet_gm011",
+    display_name="Tecknet GM011 Mouse",
+    # 0x32C2 is the receiver's vendor id; the profile is only ever claimed
+    # through the descriptor-gated dongle pass below.
+    vendor_ids=(0x32C2,),
+    dongle_product_ids=(0x0027,),
+    buttons=TECKNET_GM011_BUTTONS,
+    ui_layout="tecknet_gm011",
+    # Six on-device DPI levels (defaults 800/1200/2400/3200/4800/8000 on an
+    # S203 sensor that reaches 12800); the sensor is set on the mouse, so these
+    # values are metadata only (supports_dpi stays False).
+    dpi_min=800,
+    dpi_max=12800,
+)
+
 # Non-auto-matched template profile for explicit callers and tests only
 # (``vendor_ids=()`` keeps it out of ``resolve_device_profile`` matching; it is
 # deliberately absent from ``DEVICE_PROFILES``).  Claims only the three buttons
@@ -159,7 +199,7 @@ GENERIC_MOUSE_PROFILE = DeviceProfile(
     ui_layout="generic_mouse_buttons",
 )
 
-DEVICE_PROFILES = (TECKNET_MS029_PROFILE,)
+DEVICE_PROFILES = (TECKNET_MS029_PROFILE, TECKNET_GM011_PROFILE)
 
 
 def iter_device_profiles():

@@ -849,6 +849,7 @@ _LAYOUT_BUTTONS = {
     # back and forward — matches GENERIC_BUTTONS / GENERIC_MOUSE_PROFILE.
     "generic_mouse_buttons": GENERIC_BUTTONS,
     "tecknet_ms029": ("middle", "xbutton1", "xbutton2", "hscroll_left", "hscroll_right"),
+    "tecknet_gm011": ("middle", "xbutton1", "xbutton2"),
 }
 
 
