@@ -756,6 +756,160 @@ class WindowsWheelTests(unittest.TestCase):
             self.assertEqual(ctypes.sizeof(self.module.RAWMOUSE), 24)
 
 
+class WindowsButtonGestureTests(unittest.TestCase):
+    """#311: Gesture Swipe freezes the cursor on Windows, like macOS and Linux.
+
+    macOS (event tap returns None for motion) and Linux (drops REL_X/REL_Y)
+    swallow pointer motion while a non-dedicated button is armed as a gesture
+    pad. The Windows hook passed WM_MOUSEMOVE through, so the cursor travelled
+    along with the swipe. It now returns 1 (blocked) while armed and feeds the
+    shared recognizer from raw-input relative deltas (RAWMOUSE.lLastX/lLastY):
+    a blocked move never advances the absolute pt the old sampling difference
+    relied on.
+    """
+
+    DEVICE, OTHER = 42, 43
+
+    def setUp(self):
+        self.module = _load_windows_hook_module()
+        self.hook = self.module.MouseHook()
+        self.hook._ri_hwnd = 4242
+        self.hook._raw_mouse_registered = True
+        self.now = 500.0
+        self.hook.configure_button_gestures(
+            owners={"middle", "xbutton1"}, threshold=30,
+            commit_window_ms=400, settle_ms=90, cross_ratio=0.5,
+            timeout_ms=3000,
+        )
+        for target, name, value in (
+            (self.hook, "_should_intercept_events", lambda: True),
+            (self.hook, "_note_os_mouse_activity", lambda: None),
+            (self.hook, "_check_raw_mouse_gesture", lambda *a: None),
+            (self.hook, "_get_device_name",
+             lambda h: "VID_046D" if h == self.DEVICE else "VID_0B05"),
+            (self.module, "CallNextHookEx", lambda *a: 0),
+            (self.module.time, "monotonic", lambda: self.now),
+        ):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _events(self):
+        """Drain what the Windows hook queued for its dispatch worker."""
+        events = []
+        while not self.hook._dispatch_queue.empty():
+            events.append(self.hook._dispatch_queue.get_nowait())
+        return events
+
+    def _move(self, x=100, y=100):
+        data = self.module.MSLLHOOKSTRUCT()
+        data.pt.x, data.pt.y = x, y
+        return self.hook._low_level_handler_inner(
+            self.module.HC_ACTION, self.module.WM_MOUSEMOVE,
+            SimpleNamespace(contents=data))
+
+    def _raw_mouse(self, dx=0, dy=0, *, us_flags=0, device=None):
+        module = self.module
+        header = module.RAWINPUTHEADER(
+            dwType=module.RIM_TYPEMOUSE,
+            hDevice=self.DEVICE if device is None else device)
+        body = bytes(module.RAWMOUSE(
+            usFlags=us_flags, lLastX=dx, lLastY=dy))
+        payload = bytes(header) + body
+
+        def read(_handle, _command, buffer, size, _header_size):
+            if buffer is None:
+                size._obj.value = len(payload)
+                return 0
+            ctypes.memmove(buffer, payload, len(payload))
+            return len(payload)
+
+        with patch.object(module, "GetRawInputData", read):
+            self.hook._process_raw_input(0)
+
+    def _slide(self, dx=20, dy=0, steps=12):
+        results = []
+        for _ in range(steps):
+            self.now += 0.01
+            self._raw_mouse(dx, dy)
+            results.append(self._move())
+        return results
+
+    def test_motion_is_swallowed_while_armed(self):
+        self.assertTrue(self.hook.arm_button_gesture("middle"))
+        self.assertEqual(self._move(), 1)
+        self.hook.abort_button_gesture("test")
+        self.assertEqual(self._move(), 0)
+
+    def test_raw_relative_motion_fires_the_swipe_while_cursor_is_frozen(self):
+        self.assertTrue(self.hook.arm_button_gesture("middle"))
+        self.assertEqual(self._slide(dx=20), [1] * 12)
+        events = self._events()
+        self.assertEqual([e.event_type for e in events], ["button_swipe_right"])
+        self.assertEqual(events[0].raw_data["gesture_owner"], "middle")
+
+    def test_non_logitech_raw_motion_does_not_feed_the_gesture(self):
+        self.hook.arm_button_gesture("middle")
+        for _ in range(12):
+            self.now += 0.01
+            self._raw_mouse(20, 0, device=self.OTHER)
+        self.assertEqual(self._events(), [])
+
+    def test_absolute_raw_motion_does_not_feed_the_gesture(self):
+        self.hook.arm_button_gesture("middle")
+        for _ in range(12):
+            self.now += 0.01
+            self._raw_mouse(20, 0, us_flags=self.module.MOUSE_MOVE_ABSOLUTE)
+        self.assertEqual(self._events(), [])
+
+    def test_without_raw_input_window_motion_passes_through_and_samples(self):
+        # No raw-input window means no relative deltas: keep the old
+        # pass-through pt sampling so the gesture still works.
+        self.hook._ri_hwnd = None
+        self.hook.arm_button_gesture("middle")
+        self.assertEqual(self._move(100, 100), 0)   # origin, not sampled yet
+        results = [self._move(120 + 20 * i, 100) for i in range(12)]
+        self.assertEqual(results, [0] * 12)
+        self.assertEqual(
+            [e.event_type for e in self._events()], ["button_swipe_right"])
+
+    def test_failed_raw_input_registration_does_not_freeze_the_cursor(self):
+        # The window exists but the mouse registration failed, so no relative
+        # deltas would arrive: do not swallow motion that cannot be sampled.
+        self.hook._raw_mouse_registered = False
+        self.hook.arm_button_gesture("middle")
+        self.assertEqual(self._move(100, 100), 0)   # origin, not sampled yet
+        results = [self._move(120 + 20 * i, 100) for i in range(12)]
+        self.assertEqual(results, [0] * 12)
+        self.assertEqual(
+            [e.event_type for e in self._events()], ["button_swipe_right"])
+
+    def test_stuck_hold_releases_the_cursor_after_the_timeout(self):
+        self.hook.arm_button_gesture("middle")
+        self.assertEqual(self._move(), 1)
+        self.now += 3.5
+        self._raw_mouse(5, 0)   # the timeout check inside the sample aborts
+        self.assertIsNone(self.hook._button_gesture_active_owner)
+        self.assertEqual(self._move(), 0)
+
+    def test_middle_press_arms_swallows_motion_and_release_resolves(self):
+        data = self.module.MSLLHOOKSTRUCT()
+        down = self.hook._low_level_handler_inner(
+            self.module.HC_ACTION, self.module.WM_MBUTTONDOWN,
+            SimpleNamespace(contents=data))
+        self.assertEqual(down, 1)
+        self.assertEqual(self.hook._button_gesture_active_owner, "middle")
+        self.assertEqual(self._move(), 1)
+        self.assertEqual(self._slide(dx=20)[0], 1)
+        up = self.hook._low_level_handler_inner(
+            self.module.HC_ACTION, self.module.WM_MBUTTONUP,
+            SimpleNamespace(contents=data))
+        self.assertEqual(up, 1)
+        self.assertIsNone(self.hook._button_gesture_active_owner)
+        self.assertEqual(
+            [e.event_type for e in self._events()], ["button_swipe_right"])
+
+
 class WindowsResumeRecoveryTests(unittest.TestCase):
     """One wake raises several cues (APM resume, then display-on, then
     unlock). They must collapse into a single recovery pass, and that pass has

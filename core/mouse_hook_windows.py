@@ -108,6 +108,7 @@ RIDI_DEVICEINFO = 0x2000000B
 TOUCHPAD_USAGE = (0x0D, 0x05)
 RI_MOUSE_WHEEL = 0x0400
 RI_MOUSE_HWHEEL = 0x0800
+MOUSE_MOVE_ABSOLUTE = 0x01
 SW_HIDE = 0
 STANDARD_BUTTON_MASK = 0x1F
 
@@ -336,6 +337,9 @@ class MouseHook(BaseMouseHook):
         self._shift_hscroll_posted = False
         self._ri_wndproc_ref = None
         self._ri_hwnd = None
+        # True once the mouse raw-input registration succeeded; the gesture
+        # freeze only swallows motion when relative raw deltas will arrive.
+        self._raw_mouse_registered = False
         self._device_name_cache = {}
         self._startup_event = threading.Event()
         self._startup_ok = False
@@ -364,7 +368,10 @@ class MouseHook(BaseMouseHook):
         self._power_notify_handle = None
         self._session_notify_registered = False
         # Per-button slide gesture: last cursor position while an owner button
-        # is held, to derive per-move deltas from the LL hook's absolute point.
+        # is held, for the raw-input-unavailable fallback that derives
+        # per-move deltas from the LL hook's absolute point. With raw input
+        # the deltas come from RAWMOUSE.lLastX/lLastY instead (the hook
+        # swallows motion to freeze the cursor, so pt stops advancing).
         self._btn_gesture_last_x = 0
         self._btn_gesture_last_y = 0
         self._debug_burst_last_at = 0.0
@@ -467,7 +474,18 @@ class MouseHook(BaseMouseHook):
             # fed to the recognizer (which fires a button_swipe event on a
             # committed slide); the release ends the hold. A quick tap with no
             # slide simply ends as a no-op. Fast None-check when idle.
+            #
+            # The motion is swallowed so the cursor freezes, as macOS and
+            # Linux already do. The deltas then come from raw input
+            # (RAWMOUSE.lLastX/lLastY in _process_raw_input): a swallowed move
+            # never advances the cursor, so the absolute pt difference would
+            # collapse to zero. Unless the mouse raw-input registration
+            # succeeded there is no relative delta to read, so that fallback
+            # keeps the old pass-through pt sampling and the gesture still
+            # works.
             if self._button_gesture_active_owner is not None and wParam == WM_MOUSEMOVE:
+                if self._ri_hwnd and self._raw_mouse_registered:
+                    return 1
                 # First move of a hold that armed without a start point (e.g.
                 # mode shift over HID): establish the origin, don't sample yet.
                 if self._button_gesture_origin_needed:
@@ -774,6 +792,13 @@ class MouseHook(BaseMouseHook):
             if mouse.usButtonFlags & (RI_MOUSE_WHEEL | RI_MOUSE_HWHEEL):
                 # The mouse's own wheel is turning, so a glide is over.
                 self._last_touchpad_scroll_at = float("-inf")
+            if (self._button_gesture_active_owner is not None
+                    and not mouse.usFlags & MOUSE_MOVE_ABSOLUTE):
+                # Relative motion while a Gesture Swipe hold is armed. The
+                # low-level hook swallows WM_MOUSEMOVE so the cursor stays
+                # put; these per-report deltas are what feed the recognizer.
+                self.sample_button_gesture(
+                    mouse.lLastX, mouse.lLastY, "raw_input")
             self._check_raw_mouse_gesture(header.hDevice, buffer)
 
     def _check_raw_mouse_gesture(self, hDevice, buffer):
@@ -839,6 +864,7 @@ class MouseHook(BaseMouseHook):
 
     def _register_raw_input_devices(self, log=True):
         if not self._ri_hwnd:
+            self._raw_mouse_registered = False
             return False
 
         # On its own, so that a refusal can't cost the registrations below.
@@ -873,8 +899,10 @@ class MouseHook(BaseMouseHook):
             if RegisterRawInputDevices(devices, count, sizeof(RAWINPUTDEVICE)):
                 if log:
                     print(f"[MouseHook] Raw Input: {label}")
+                self._raw_mouse_registered = True
                 return True
         print("[MouseHook] Raw Input registration failed")
+        self._raw_mouse_registered = False
         return False
 
     def _register_power_notifications(self):
