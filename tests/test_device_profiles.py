@@ -17,6 +17,7 @@ from core.hid_descriptor import parse_descriptor
 from tests.test_hid_descriptor import (
     TECKNET_2_4G_DESCRIPTOR,
     THREE_BUTTON_MOUSE_DESCRIPTOR,
+    build_button_descriptor,
 )
 
 
@@ -282,6 +283,19 @@ class TecknetDongleMatchTests(unittest.TestCase):
                 descriptor=THREE_BUTTON_MOUSE_DESCRIPTOR,
             )
         )
+
+    def test_dongle_rejects_three_button_mouse_with_padded_usage_max_and_ac_pan(self):
+        for usage_max in (5, 8):
+            with self.subTest(usage_max=usage_max):
+                descriptor = build_button_descriptor(3, 1, usage_max)
+                self.assertIsNone(
+                    resolve_device_profile(
+                        vendor_id=0x25A7,
+                        product_id=0xFA61,
+                        product_name="2.4G Receiver",
+                        descriptor=descriptor,
+                    )
+                )
 
     def test_profile_supports_controls(self):
         five_button = parse_descriptor(TECKNET_2_4G_DESCRIPTOR)

@@ -305,6 +305,53 @@ def hid_enumerate():
     return lambda: hid.HidGestureListener._vendor_hid_infos()
 
 
+@scenario("hid_presence", steps=150, limit_bytes=200)
+def hid_presence():
+    """Plain-HID presence enumeration plus receiver descriptor open/read/close."""
+    from core import hid_gesture as hid
+    from core.device_presence import (
+        _hidapi_report_descriptor,
+        enumerate_mouse_devices,
+    )
+    from core.device_profiles import dongle_profiles
+    from core.hid_descriptor import parse_descriptor
+
+    # Repeat _hidapi_report_descriptor (the real hidapi open_path ->
+    # get_report_descriptor -> close path inside _descriptor_controls) directly
+    # so the 30 s positive-result cache cannot mask open/close leaks. Target any
+    # attached receiver interface from dongle_profiles(); on machines without a
+    # receiver attached, exercise the same open/read/close path on one real
+    # enumerated HID interface so open/close churn is still measured.
+    fallback_path = None
+    if hid.HIDAPI_OK and getattr(hid, "_hid", None) is not None:
+        with hid.HID_API_SERIAL_LOCK, hid._AutoreleasePool():
+            candidates = list(hid._hid.enumerate(0, 0))
+        for info in candidates:
+            path = info.get("path")
+            if not path:
+                continue
+            try:
+                if _hidapi_report_descriptor(path):
+                    fallback_path = path
+                    break
+            except Exception:
+                continue
+
+    def step():
+        refs = enumerate_mouse_devices()
+        dongle_paths = [
+            r.path for r in refs
+            if dongle_profiles(r.vendor_id, r.product_id)
+        ]
+        paths = dongle_paths or ([fallback_path] if fallback_path else [])
+        for path in paths:
+            raw = _hidapi_report_descriptor(path)
+            if raw:
+                parse_descriptor(raw)
+
+    return step
+
+
 @scenario("profile_switch", steps=2000, limit_bytes=20)
 def profile_switch():
     """Per-app profile switching in the engine."""

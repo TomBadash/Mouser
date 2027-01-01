@@ -4,11 +4,15 @@ from pathlib import Path
 
 from PIL import Image
 
-from core.device_profiles import TECKNET_MS029_PROFILE, iter_device_profiles
+from core.device_profiles import (
+    GENERIC_MOUSE_PROFILE,
+    TECKNET_MS029_PROFILE,
+    iter_device_profiles,
+)
 
 from core.device_layouts import _FAMILY_FALLBACKS, get_device_layout, get_manual_layout_choices
 from core.logi_device_catalog import LOGI_DEVICE_LAYOUTS
-from core.logi_devices import KNOWN_LOGI_DEVICES
+from core.logi_devices import KNOWN_LOGI_DEVICES, get_buttons_for_layout
 
 
 class DeviceLayoutTests(unittest.TestCase):
@@ -306,8 +310,13 @@ class PlainHidLayoutTests(unittest.TestCase):
 
         self.assertEqual(
             hotspot_keys,
-            {"middle", "xbutton1", "xbutton2", "dpi_switch"},
+            {"middle", "xbutton1", "xbutton2"},
         )
+        self.assertEqual(hotspot_keys, set(GENERIC_MOUSE_PROFILE.buttons))
+        self.assertEqual(
+            hotspot_keys, set(get_buttons_for_layout("generic_mouse_buttons"))
+        )
+        self.assertNotIn("dpi_switch", hotspot_keys)
         self.assertNotIn("gesture", hotspot_keys)
         self.assertNotIn("mode_shift", hotspot_keys)
         for spot in hotspots:
@@ -383,8 +392,8 @@ class PlainHidLayoutTests(unittest.TestCase):
         self.assertEqual(layout["image_width"], 460)
         expected_px = {
             "middle": (376, 392),
-            "xbutton2": (1068, 435),
-            "xbutton1": (912, 534),
+            "xbutton1": (1068, 435),
+            "xbutton2": (912, 534),
             "hscroll_left": (966, 321),
         }
         with Image.open(image_path) as img:
@@ -407,14 +416,16 @@ class PlainHidLayoutTests(unittest.TestCase):
                         self.assertGreater(alpha, 240)
                         self.assertLess(luma, 95)
 
-        # Main wheel sits on the left shelf left of the side buttons; thumbwheel
-        # sits above the side buttons; upper side button is xbutton2, lower is
-        # xbutton1 (per verified HID report descriptor buttons 5 and 4).
+        # Hardware-verified on TK-MS029 BT1 (VID 0x25A7 PID 0xFAA0) on macOS:
+        # pill at (1068, 435) emits Quartz button 3 = xbutton1 (Back, HID bit
+        # 0x08); pill at (912, 534) emits Quartz button 4 = xbutton2 (Forward,
+        # HID bit 0x10). Nose points down-left, so (912, 534) is nearer nose.
+        self.assertLess(spots["middle"]["normX"], spots["xbutton2"]["normX"])
         self.assertLess(spots["middle"]["normX"], spots["xbutton1"]["normX"])
         self.assertLess(spots["hscroll_left"]["normY"], spots["xbutton2"]["normY"])
         self.assertLess(spots["hscroll_left"]["normY"], spots["xbutton1"]["normY"])
-        self.assertLess(spots["xbutton2"]["normY"], spots["xbutton1"]["normY"])
-        self.assertLess(spots["xbutton1"]["normX"], spots["xbutton2"]["normX"])
+        self.assertLess(spots["xbutton1"]["normY"], spots["xbutton2"]["normY"])
+        self.assertLess(spots["xbutton2"]["normX"], spots["xbutton1"]["normX"])
 
     def test_spot_spacing_and_label_spacing(self):
         layout = get_device_layout("tecknet_ms029")

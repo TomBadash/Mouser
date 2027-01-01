@@ -822,8 +822,8 @@ _LAYOUT_BUTTONS = {
     "mx_vertical": MX_VERTICAL_BUTTONS,
     "generic_mouse": GENERIC_BUTTONS,
     # Plain HID mice (no HID++) gained from core/device_profiles.py: middle,
-    # back, forward and an optional extra top button reported as dpi_switch.
-    "generic_mouse_buttons": ("middle", "xbutton1", "xbutton2", "dpi_switch"),
+    # back and forward — matches GENERIC_BUTTONS / GENERIC_MOUSE_PROFILE.
+    "generic_mouse_buttons": GENERIC_BUTTONS,
     "tecknet_ms029": ("middle", "xbutton1", "xbutton2", "hscroll_left", "hscroll_right"),
 }
 

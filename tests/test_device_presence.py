@@ -6,12 +6,12 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from core import device_presence as _device_presence
 from core import hid_gesture as _hid_gesture
 from core.device_presence import (
     DEFAULT_POLL_INTERVAL_S,
     DevicePresenceWatcher,
     enumerate_mouse_devices,
-    find_preview_device_info,
     match_present_profile,
 )
 from core.device_profiles import TECKNET_MS029_PROFILE
@@ -199,7 +199,7 @@ class EnumerationSerializationTests(unittest.TestCase):
         self.assertEqual((pool.entered, pool.exited, pool.active), (1, 1, 0))
         self.assertFalse(self.lock._is_owned())
 
-    def test_find_preview_device_info_enumerates_under_lock_and_pool(self):
+    def test_match_pipeline_enumerates_under_lock_and_pool(self):
         _RecordingPool.instances = []
         observed = []
 
@@ -210,10 +210,12 @@ class EnumerationSerializationTests(unittest.TestCase):
             return [_tecknet_info()]
 
         with patch.object(_hid_gesture, "_AutoreleasePool", _RecordingPool):
-            info = find_preview_device_info(enumerate_fn=fake_enumerate)
+            matched = match_present_profile(
+                enumerate_mouse_devices(fake_enumerate)
+            )
 
-        self.assertIsNotNone(info)
-        self.assertEqual(info.key, "tecknet_ms029")
+        self.assertIsNotNone(matched)
+        self.assertEqual(matched[0].key, "tecknet_ms029")
         self.assertEqual(observed, [(True, True)])
         self.assertFalse(self.lock._is_owned())
 
@@ -614,46 +616,97 @@ class DevicePresenceWatcherTests(unittest.TestCase):
         self.assertIsNone(watcher._thread)
 
 
-class PreviewDeviceInfoTests(unittest.TestCase):
-    def test_returns_profile_device_info_for_supported_mouse(self):
-        info = find_preview_device_info(
-            enumerate_fn=lambda: [_tecknet_info(product_string="TK-MS029 BT1")]
-        )
+class PollBackoffTests(unittest.TestCase):
+    def test_empty_polls_back_off_up_to_thirty_seconds_and_reset_on_match(self):
+        from core.device_presence import MAX_POLL_INTERVAL_S
 
-        self.assertIsNotNone(info)
-        self.assertEqual(info.key, "tecknet_ms029")
-        self.assertEqual(info.display_name, "Tecknet MS029 Mouse")
-        self.assertEqual(info.ui_layout, "tecknet_ms029")
+        present = {"value": False}
+        watcher = DevicePresenceWatcher(
+            interval=5.0,
+            enumerate_fn=lambda: [_tecknet_info()] if present["value"] else [],
+        )
+        waits = []
+
+        def fake_wait(timeout):
+            waits.append(timeout)
+            if len(waits) == 5:
+                present["value"] = True
+            if len(waits) >= 7:
+                watcher._stop_event.set()
+            return False
+
+        with patch.object(watcher._wake_event, "wait", side_effect=fake_wait):
+            watcher._run()
+
+        # 5 s base doubles on each empty poll up to 30 s, then resets on match.
         self.assertEqual(
-            tuple(info.supported_buttons), TECKNET_MS029_PROFILE.buttons
+            waits, [5.0, 10.0, 20.0, MAX_POLL_INTERVAL_S, 30.0, 5.0, 5.0]
         )
 
-    def test_returns_none_for_unknown_mouse_or_trackpad(self):
-        info = find_preview_device_info(
-            enumerate_fn=lambda: [
-                _tecknet_info(vendor=0x046D, product=0xC52B, product_string="Trackpad"),
-                _tecknet_info(vendor=0x1234, product=0x5678, product_string="Unknown mouse"),
-            ]
+    def test_explicit_wake_resets_backoff_immediately(self):
+        watcher = DevicePresenceWatcher(
+            interval=5.0, enumerate_fn=lambda: []
         )
+        waits = []
 
-        self.assertIsNone(info)
+        def fake_wait(timeout):
+            waits.append(timeout)
+            if len(waits) == 3:
+                watcher.wake()
+                return True
+            if len(waits) >= 4:
+                watcher._stop_event.set()
+            return False
 
-    def test_returns_profile_for_tecknet_behind_dongle(self):
-        info = find_preview_device_info(
-            enumerate_fn=lambda: [
-                _tecknet_info(
-                    product=0xFA61,
-                    product_string="2.4G Receiver",
-                    path=b"usb-dongle",
+        with patch.object(watcher._wake_event, "wait", side_effect=fake_wait):
+            watcher._run()
+
+        self.assertEqual(waits, [5.0, 10.0, 20.0, 5.0])
+
+
+class DescriptorCacheTests(unittest.TestCase):
+    def setUp(self):
+        _device_presence._descriptor_cache.clear()
+        self.addCleanup(_device_presence._descriptor_cache.clear)
+
+    def test_transient_open_failure_is_not_cached(self):
+        for mode in ("raise", "empty"):
+            with self.subTest(mode=mode):
+                _device_presence._descriptor_cache.clear()
+                calls = []
+
+                def flaky_read(path):
+                    calls.append(path)
+                    if len(calls) == 1:
+                        if mode == "raise":
+                            raise OSError("receiver interface still busy")
+                        return b""
+                    return TECKNET_2_4G_DESCRIPTOR
+
+                key = f"test-transient-{mode}".encode("utf-8")
+                self.assertIsNone(
+                    _device_presence._descriptor_controls(key, read_fn=flaky_read)
                 )
-            ],
-            descriptor_controls_fn=lambda ref: parse_descriptor(
-                TECKNET_2_4G_DESCRIPTOR
-            ),
-        )
+                controls = _device_presence._descriptor_controls(
+                    key, read_fn=flaky_read
+                )
+                self.assertIsNotNone(controls)
+                self.assertEqual(controls.buttons, 5)
+                self.assertEqual(calls, [key, key])
 
-        self.assertIsNotNone(info)
-        self.assertEqual(info.key, "tecknet_ms029")
+    def test_successful_descriptor_read_is_cached_within_ttl(self):
+        calls = []
+
+        def good_read(path):
+            calls.append(path)
+            return TECKNET_2_4G_DESCRIPTOR
+
+        key = b"test-cached-success"
+        first = _device_presence._descriptor_controls(key, read_fn=good_read)
+        second = _device_presence._descriptor_controls(key, read_fn=good_read)
+        self.assertIsNotNone(first)
+        self.assertIs(first, second)
+        self.assertEqual(calls, [key])
 
 
 if __name__ == "__main__":

@@ -53,8 +53,8 @@ descriptor exposes five button bits and one AC Pan usage:
 |---|---|---|
 | Left / right click | buttons 1 / 2 | handled as ordinary left/right clicks |
 | Wheel click | button 3 | `middle` |
-| Rear (lower) side button | button 4 | `xbutton1` |
-| Front (upper) side button | button 5 | `xbutton2` |
+| Back side button (nearer palm) | button 4 | `xbutton1` |
+| Forward side button (nearer nose) | button 5 | `xbutton2` |
 | Side thumbwheel | AC Pan | horizontal scroll (`hscroll_left` / `hscroll_right`) |
 
 The thumbwheel sends AC Pan, which macOS delivers as an ordinary horizontal
@@ -112,19 +112,26 @@ generic receiver dongle can be verified against a profile's controls.
   match, or `None`.  Direct vendor/product/name matches win; receiver dongles
   are only considered afterwards, and only when the descriptor shows the
   profile's controls (`_descriptor_controls(path)` reads and parses it via
-  hidapi, cached per path for 30 s; `descriptor_controls_fn` injects a fake in
-  tests).
+  hidapi, with successful parses cached per path for 30 s — failures are not
+  cached so transient open errors retry on the next poll; `descriptor_controls_fn`
+  injects a fake in tests).
 * `DevicePresenceWatcher(on_present, on_gone, interval=5.0, enumerate_fn=None,
   should_poll=None, descriptor_controls_fn=None)`:
-  * `DEFAULT_POLL_INTERVAL_S = 5.0` (minimum clamp 0.05 s for tests).
+  * `DEFAULT_POLL_INTERVAL_S = 5.0` (minimum clamp 0.05 s for tests),
+    `MAX_POLL_INTERVAL_S = 30.0`. While no profile matches, the wait between
+    polls doubles on each empty poll (`5 s -> 10 s -> 20 s -> 30 s` cap) to keep
+    idle HID discovery churn low (cf. issue #238); a match or explicit `wake()`
+    resets it to `interval`. `should_poll` pauses also reset the wait to the
+    base interval so resumption is prompt.
   * `should_poll` — optional predicate checked before each `poll_once()`.
     When it returns `False`, `_run` skips polling completely: **zero** hidapi
     enumerations happen while a Logitech HID++ mouse is connected. Skipping
     also leaves any previously known profile presence state untouched (no
     spurious `on_gone` while paused).
-  * `wake()` — signals `_wake_event` to interrupt the interval wait so the next
-    loop iteration polls immediately. `stop()` sets both `_stop_event` and
-    `_wake_event` so thread join returns immediately.
+  * `wake()` — increments `_wake_generation` and signals `_wake_event` to
+    interrupt the current wait so the next poll runs immediately and resets
+    backoff; `stop()` sets both `_stop_event` and `_wake_event` so thread join
+    returns immediately.
   * Callbacks (`on_present`, `on_gone`) fire only on transitions between a
     matched profile and absent/different profile.
 
@@ -144,11 +151,13 @@ presence poller.
   * `HidGestureListener.stop()` and the two reconnect-cleanup paths —
     `d.close()` / `self._dev.close()`
   * `device_presence.enumerate_mouse_devices()` — wraps `list(enumerate_fn())`
+  * `device_presence._hidapi_report_descriptor()` — `device()` / `open_path()` /
+    `get_report_descriptor()` / `close()` for receiver descriptor reads
   * It is an `RLock` so nested calls on one thread never deadlock, and it never
     acquires other locks while held (no lock-order inversion). `_undivert()`
     and HID++ feature writes keep their existing locking.
 * `_AutoreleasePool` wraps every one of those blocks (all open/close sites in
-  `hid_gesture.py` and `device_presence` enumeration), so macOS
+  `hid_gesture.py`, `device_presence` enumeration and descriptor reads), so macOS
   Foundation/IOKit autoreleased objects created by hidapi on plain Python
   threads are drained on each call.
 
@@ -163,6 +172,13 @@ presence poller.
 * `_on_hid_disconnect` clears the HID++ connection and hands over to an
   already-known `_profile_device` if still attached, otherwise disconnects;
   it also calls `_wake_device_presence()` so handover is picked up promptly.
+* Handover state updates run under `_device_state_lock`. Whenever the active
+  device object changes while `_device_connected` stays True (HID++ taking
+  over a plain-HID mouse, or a plain-HID fallback after HID++ disconnect),
+  `_notify_connected_device_changed()` still calls `_connection_change_cb(True)`
+  so UI refreshes device info/layout. `Engine._on_connection_change` also
+  tracks `_last_wired_device` and re-runs `_reset_bindings()` + `_setup_hooks()`
+  on that identity change even when `connection_changed` (boolean) is False.
 * `_hid_gesture_available()` and `_check_hid_liveness()` now require
   `_hid_device_connected()` so a plain-HID connection never triggers HID++
   liveness pings or divert assumptions.
@@ -176,10 +192,12 @@ presence poller.
   `should_poll=lambda: not self._hid_device_connected()`, and macOS and
   Windows call `_start_device_presence()` in `start()`. Teardown runs through
   `_stop_hid_listener()` -> `_stop_device_presence()`.
-* `core/engine.py` only changes `set_dpi`: when `hid_features_ready` is
+* `core/engine.py` changes `set_dpi` (when `hid_features_ready` is
   `False`, it stores the clamped DPI value in `cfg["settings"]["dpi"]`, saves
   config, logs, and returns `False` without calling `hg.set_dpi(...)` (so it
-  never waits on a 3 s listener timeout for hardware that has no HID++ DPI).
+  never waits on a 3 s listener timeout for hardware that has no HID++ DPI) and
+  `_on_connection_change` (also re-wires hooks when the active device object
+  changes while `connected` stays True — HID++ / plain-HID handover).
 
 ### Extra OS buttons (`dpi_switch`) and pass-through
 
@@ -206,8 +224,8 @@ key (`dpi_switch_down` / `dpi_switch_up` already exist in `core/config.py` and
   `BTN_TASK` to `dpi_switch` only when advertised and `value in (0, 1)` (no key
   repeat); otherwise the event is written straight to the virtual device.
 * No shipped profile claims `dpi_switch` today (the TK-MS029's DPI control is
-  on-device only, and its side buttons are buttons 4/5 -> `xbutton2` and
-  `xbutton1`). Tests in `tests/test_extra_button_mapping.py` exercise the
+  on-device only, and its side buttons are buttons 4/5 -> `xbutton1` and
+  `xbutton2`). Tests in `tests/test_extra_button_mapping.py` exercise the
   machinery with a synthetic profile and verify pass-through on Tecknet and
   generic profiles.
 * Windows `Other` buttons are XBUTTON1/XBUTTON2 (`WM_XBUTTONDOWN`/`UP`), which
@@ -226,10 +244,14 @@ connected, and `tecknet_ms029` is selected automatically for profiled mice.
   * `middle` — label `"Middle button"`, `summaryType: "mapping"` (opens the
     normal middle button editor on click), at measured wheel centre `(376, 392)`
     (`normX: 0.2371`, `normY: 0.4037`).
-  * `xbutton2` — `"Forward button"` (front/upper side button, HID button 5),
+  * `xbutton2` — `"Forward button"` (forward side button, nearer nose, HID
+    button 5), measured `(912, 534)` (`normX: 0.575`, `normY: 0.5499`).
+  * `xbutton1` — `"Back button"` (back side button, nearer palm, HID button 4),
     measured `(1068, 435)` (`normX: 0.6734`, `normY: 0.448`).
-  * `xbutton1` — `"Back button"` (rear/lower side button, HID button 4),
-    measured `(912, 534)` (`normX: 0.575`, `normY: 0.5499`).
+    Positions verified on real `TK-MS029 BT1` hardware over BLE on macOS: the
+    `(1068, 435)` pill sends Quartz button 3 (`xbutton1`) and the `(912, 534)`
+    pill sends Quartz button 4 (`xbutton2`); in the angled view the nose
+    points down-left, so `(1068, 435)` is nearer the palm.
   * `hscroll_left` — `"Horizontal scroll"`, `summaryType: "hscroll"`,
     `isHScroll: True`, measured `(966, 321)` (`normX: 0.6091`, `normY: 0.3306`).
 
@@ -250,11 +272,17 @@ connected, and `tecknet_ms029` is selected automatically for profiled mice.
   creation, not derived from Tecknet's website renders, and is shipped under
   Mouser's MIT license.
 
-* **`generic_mouse_buttons`** (`GENERIC_MOUSE_BUTTONS_LAYOUT`): manual-only
-  fallback layout on `icons/mouse-simple.svg` with hotspots for `middle`,
-  `xbutton1`, `xbutton2` and optional `dpi_switch` for users who want to
-  assign a layout to an unprofiled plain-HID mouse by hand (the existing
-  `generic_mouse` layout stays non-interactive).
+* **`generic_mouse_buttons`** (`GENERIC_MOUSE_BUTTONS_LAYOUT`): manually
+  selectable layout on `icons/mouse-simple.svg` with hotspots for `middle`,
+  `xbutton1` and `xbutton2` only (matching `GENERIC_BUTTONS` and
+  `GENERIC_MOUSE_PROFILE.buttons` — no `dpi_switch` hotspot, since no shipped
+  profile advertises `dpi_switch`). The picker only applies to an already
+  connected device (`setDeviceLayoutOverride` refuses when no device is
+  connected); choosing a picture layout does **not** make the hook intercept
+  events for an unprofiled mouse (the existing `generic_mouse` layout stays
+  non-interactive). `GENERIC_MOUSE_PROFILE` has `vendor_ids=()` and is not in
+  `DEVICE_PROFILES`, so `resolve_device_profile` never auto-matches it; it is
+  a template for tests/explicit callers.
 
 ## Compatibility and pass-through guarantees
 
@@ -299,5 +327,14 @@ connected, and `tecknet_ms029` is selected automatically for profiled mice.
     device is ready (and still calling it when HID++ is ready);
   * hotspot placement on the measured artwork pixels and button sets matching
     the profile.
-* CI runs the full unit suite on `ubuntu-latest`, `windows-latest` and
-  `macos-15` (plus `py_compile` and `qmllint` on Linux).
+* CI (`.github/workflows/ci.yml`) runs on `ubuntu-latest`: `py_compile` on
+  `main_qml.py core/*.py ui/*.py`, the full unittest suite, and `qmllint` on
+  `ui/qml/*.qml`. CodeQL and the PR security gate also run on `ubuntu-latest`.
+* Scope note: `dongle_product_ids` (`0xFA61`) matching is implemented in
+  `device_presence` (macOS/Windows hidapi polling); Linux evdev matching
+  (`_is_supported_evdev_vendor`) uses id/name only and does not claim `0xFA61`.
+* Soak scenario `hid_presence` in `tools/memory_soak.py` repeats real
+  `enumerate_mouse_devices()` and cache-bypassing `_hidapi_report_descriptor`
+  open/read/close (on attached receiver interfaces, or a real enumerated HID
+  interface when none is attached) and reports footprint / handle / Mach-port
+  growth per step.

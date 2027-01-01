@@ -145,9 +145,10 @@ TECKNET_MS029_PROFILE = DeviceProfile(
     dpi_max=4800,
 )
 
-# Fallback profile: any mouse the user explicitly assigns a layout to.  It
-# claims only the three buttons every mouse has, so it can never advertise a
-# control the hardware cannot send.
+# Non-auto-matched template profile for explicit callers and tests only
+# (``vendor_ids=()`` keeps it out of ``resolve_device_profile`` matching; it is
+# deliberately absent from ``DEVICE_PROFILES``).  Claims only the three buttons
+# every mouse has, matching the ``generic_mouse_buttons`` layout hotspots.
 GENERIC_MOUSE_PROFILE = DeviceProfile(
     key="generic_hid_mouse",
     display_name="Generic mouse",

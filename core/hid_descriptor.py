@@ -38,6 +38,7 @@ _TAG_USAGE = 0x0
 _TAG_USAGE_MIN = 0x1
 _TAG_USAGE_MAX = 0x2
 _TAG_USAGE_PAGE = 0x0
+_TAG_REPORT_COUNT = 9
 
 # Usage ranges are only ever used for small contiguous sets in practice; cap
 # the expansion so a bogus descriptor cannot blow up into a huge set.
@@ -70,6 +71,7 @@ def parse_descriptor(descriptor) -> HidDescriptorControls:
     buttons = 0
     usages = set()
     usage_page = 0
+    report_count = None
     usages_local = []
     usage_min = None
     usage_max = None
@@ -97,6 +99,8 @@ def parse_descriptor(descriptor) -> HidDescriptorControls:
         if item_type == _TYPE_GLOBAL:
             if tag == _TAG_USAGE_PAGE:
                 usage_page = value
+            elif tag == _TAG_REPORT_COUNT:
+                report_count = value
         elif item_type == _TYPE_LOCAL:
             if tag == _TAG_USAGE:
                 usages_local.append(value)
@@ -107,11 +111,22 @@ def parse_descriptor(descriptor) -> HidDescriptorControls:
         elif item_type == _TYPE_MAIN:
             if tag == _TAG_INPUT:
                 if usage_page == USAGE_PAGE_BUTTON:
-                    high = usage_max
-                    if high is None and usages_local:
-                        high = max(usages_local)
-                    if high is None:
-                        high = 0
+                    # Count only button usages this Input item actually
+                    # reports: receivers often declare Usage Max 5/8 with a
+                    # smaller Report Count for a 3-button mouse paired to it.
+                    reported = []
+                    if usages_local:
+                        reported = list(dict.fromkeys(usages_local))
+                    elif usage_min is not None and usage_max is not None:
+                        last = min(usage_max, usage_min + _MAX_RANGE - 1)
+                        reported = list(range(usage_min, last + 1))
+                    elif usage_min is not None:
+                        reported = [usage_min]
+                    if report_count is not None:
+                        reported = reported[:report_count]
+                    high = max(
+                        (u for u in reported if 0 < u <= _MAX_RANGE), default=0
+                    )
                     if high > buttons:
                         buttons = high
                 else:

@@ -26,11 +26,7 @@ import time
 from dataclasses import dataclass
 
 from core import hid_gesture as _hid_gesture
-from core.device_profiles import (
-    dongle_profiles,
-    profile_to_device_info,
-    resolve_device_profile,
-)
+from core.device_profiles import dongle_profiles, resolve_device_profile
 from core.hid_descriptor import parse_descriptor
 
 HIDAPI_OK = bool(getattr(_hid_gesture, "HIDAPI_OK", False))
@@ -44,6 +40,9 @@ _USAGE_MOUSE = 0x02
 # hidapi enumeration traffic negligible (and 0 enumerations while HID++ is
 # connected via ``should_poll``).
 DEFAULT_POLL_INTERVAL_S = 5.0
+# Upper bound for empty-poll backoff (doubles 5 s -> 10 s -> 20 s -> 30 s while
+# nothing matches, reset on a match or an explicit wake()).
+MAX_POLL_INTERVAL_S = 30.0
 
 
 @dataclass(frozen=True)
@@ -196,11 +195,12 @@ def _hidapi_report_descriptor(path) -> bytes:
 
 
 def _descriptor_controls(path, read_fn=None):
-    """Parsed descriptor controls for ``path``, cached briefly.
+    """Parsed descriptor controls for ``path``, caching successful reads only.
 
     Only receiver dongles ever get here, so the open is rare; the short TTL
     keeps polling cheap while still noticing a different mouse being paired to
-    the same receiver.
+    the same receiver. Failures (transient open errors right after plug-in or
+    wake, empty reads) are never cached so the next poll retries them.
     """
     key = _coerce_bytes(path)
     now = time.monotonic()
@@ -215,35 +215,26 @@ def _descriptor_controls(path, read_fn=None):
             controls = parse_descriptor(raw)
     except Exception:  # pragma: no cover - defensive, hidapi can raise
         controls = None
-    with _descriptor_cache_lock:
-        _descriptor_cache[key] = (now, controls)
+    if controls is not None:
+        with _descriptor_cache_lock:
+            for stale_key in [
+                k
+                for k, (ts, _) in _descriptor_cache.items()
+                if now - ts >= _DESCRIPTOR_CACHE_TTL_S
+            ]:
+                _descriptor_cache.pop(stale_key, None)
+            _descriptor_cache[key] = (now, controls)
     return controls
 
 
-def find_preview_device_info(enumerate_fn=None, descriptor_controls_fn=None):
-    """Return ``ConnectedDeviceInfo`` for a recognised mouse, else ``None``.
-
-    Descriptive only: returns the profile-backed device info without starting
-    input hooks.  Shares the same serialized, pooled enumeration as polling.
-    """
-    matched = match_present_profile(
-        enumerate_mouse_devices(enumerate_fn), descriptor_controls_fn
-    )
-    if not matched:
-        return None
-    profile, ref = matched
-    return profile_to_device_info(
-        profile,
-        vendor_id=ref.vendor_id,
-        product_id=ref.product_id,
-        product_name=ref.product_string,
-        transport=ref.transport,
-        source="hid-preview",
-    )
-
-
 class DevicePresenceWatcher:
-    """Polls HID enumeration and fires callbacks on presence transitions."""
+    """Polls HID enumeration and fires callbacks on presence transitions.
+
+    Polls at ``interval`` while a profiled mouse is present and doubles the
+    wait on consecutive empty polls up to ``MAX_POLL_INTERVAL_S`` (30 s) to
+    keep idle HID discovery (and issue #238-style IOKit churn) low. A match or
+    an explicit ``wake()`` resets the wait back to ``interval``.
+    """
 
     def __init__(
         self,
@@ -266,6 +257,8 @@ class DevicePresenceWatcher:
         self._profile = None
         self._ref = None
         self._lock = threading.Lock()
+        self._wake_generation = 0
+        self._poll_interval = self._interval
 
     # ── lifecycle ────────────────────────────────────────────────
     def start(self) -> bool:
@@ -292,6 +285,7 @@ class DevicePresenceWatcher:
 
     def wake(self) -> None:
         """Wake the background loop so the next poll runs immediately."""
+        self._wake_generation += 1
         self._wake_event.set()
 
     @property
@@ -335,14 +329,29 @@ class DevicePresenceWatcher:
             return False
 
     def _run(self):
+        poll_interval = self._interval
+        self._poll_interval = poll_interval
         while not self._stop_event.is_set():
+            generation = self._wake_generation
+            polled = False
+            matched = None
             if self._should_poll_now():
                 try:
-                    self.poll_once()
+                    matched = self.poll_once()
                 except Exception as exc:  # pragma: no cover - defensive
                     print(f"[DevicePresence] poll error: {exc}")
-            self._wake_event.wait(self._interval)
+                    matched = None
+                polled = True
+            if polled and matched is not None:
+                poll_interval = self._interval
+            self._poll_interval = poll_interval
+            self._wake_event.wait(poll_interval)
             self._wake_event.clear()
+            if not polled or matched is not None or self._wake_generation != generation:
+                poll_interval = self._interval
+            else:
+                poll_interval = min(poll_interval * 2, MAX_POLL_INTERVAL_S)
+            self._poll_interval = poll_interval
 
     @staticmethod
     def _emit(callback, profile, ref):

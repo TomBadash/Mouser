@@ -8,6 +8,7 @@ reflects name/layout/buttons while keeping HID++-only surfaces hidden.
 
 import copy
 import sys
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -92,10 +93,10 @@ class HookPresenceTests(unittest.TestCase):
         hook._on_hid_connect()
 
         self.assertIs(hook.connected_device, hid_device)
-        self.assertEqual(events, [True])
+        self.assertEqual(events, [True, True])
 
     def test_hidpp_disconnect_falls_back_to_still_attached_profile_device(self):
-        hook, _ = self._hook_with_tecknet_present()
+        hook, events = self._hook_with_tecknet_present()
         hook._hid_gesture = SimpleNamespace(
             connected_device=SimpleNamespace(name="MX Master 3S")
         )
@@ -104,9 +105,97 @@ class HookPresenceTests(unittest.TestCase):
         hook._hid_gesture = SimpleNamespace(connected_device=None)
         hook._on_hid_disconnect()
 
-        # Still attached: a plain HID mouse keeps the app connected.
+        # Still attached: a plain HID mouse keeps the app connected and the
+        # UI is notified so it swaps back to the Tecknet layout.
         self.assertTrue(hook.device_connected)
         self.assertEqual(hook.connected_device.key, "tecknet_ms029")
+        self.assertEqual(events, [True, True, True])
+
+    def test_handover_rewires_engine_hooks_and_notifies_ui_both_ways(self):
+        from core.engine import Engine
+        from core.logi_devices import ConnectedDeviceInfo
+
+        hook = BaseMouseHook()
+        hook._hid_gesture = SimpleNamespace(connected_device=None)
+        logi_device = ConnectedDeviceInfo(
+            key="mx_master_3s",
+            display_name="MX Master 3S",
+            product_id=0x4082,
+            product_name="MX Master 3S",
+            transport="Bluetooth",
+            source="hid",
+            ui_layout="mx_master",
+            image_asset="mx.png",
+            supported_buttons=("middle", "xbutton1", "xbutton2", "gesture"),
+            gesture_cids=(0xC3,),
+        )
+
+        class EngineHarness:
+            def __init__(self):
+                self.hook = hook
+                self._lock = threading.RLock()
+                self._last_connection_state = False
+                self._last_hid_features_ready = False
+                self._battery_poll_stop = threading.Event()
+                self._battery_poll_thread = None
+                self._connection_change_cb = None
+                self.setup_devices = []
+                self.wheel_invert_calls = 0
+                self.ui_events = []
+
+            @property
+            def hid_features_ready(self):
+                return hook.hid_runtime_state.hid_ready
+
+            @property
+            def connected_device(self):
+                return hook.hid_runtime_state.connected_device
+
+            def _reset_bindings(self):
+                pass
+
+            def _setup_hooks(self, defer_wheel_invert=False):
+                self.setup_devices.append(
+                    self.connected_device.key if self.connected_device else None
+                )
+
+            def _schedule_wheel_invert_apply(self, force=False):
+                self.wheel_invert_calls += 1
+
+            def _battery_poll_loop(self, stop_event):
+                pass
+
+            def _request_saved_settings_replay(self):
+                pass
+
+            def _on_connection_change(self, connected):
+                Engine._on_connection_change(self, connected)
+
+        harness = EngineHarness()
+        hook.set_connection_change_callback(harness._on_connection_change)
+        harness._connection_change_cb = (
+            lambda connected: harness.ui_events.append(
+                (connected, harness.connected_device.key if harness.connected_device else None)
+            )
+        )
+
+        hook._on_profile_device_present(TECKNET_MS029_PROFILE, _tecknet_ref())
+        self.assertEqual(harness.setup_devices, ["tecknet_ms029"])
+        self.assertEqual(harness.ui_events, [(True, "tecknet_ms029")])
+
+        harness.setup_devices.clear()
+        harness.ui_events.clear()
+        hook._hid_gesture.connected_device = logi_device
+        hook._on_hid_connect()
+        self.assertEqual(harness.setup_devices, ["mx_master_3s"])
+        self.assertEqual(harness.ui_events, [(True, "mx_master_3s")])
+
+        harness.setup_devices.clear()
+        harness.ui_events.clear()
+        hook._hid_gesture.connected_device = None
+        hook._on_hid_disconnect()
+        self.assertEqual(harness.setup_devices, ["tecknet_ms029"])
+        self.assertEqual(harness.ui_events, [(True, "tecknet_ms029")])
 
     def test_profile_device_gone_disconnects_when_no_hidpp_device(self):
         hook, events = self._hook_with_tecknet_present()

@@ -102,10 +102,10 @@ GENERIC_MOUSE_LAYOUT = {
 }
 
 # Interactive layout for plain HID mice (no HID++).  Only the buttons such a
-# mouse can actually send get hotspots: middle, back, forward, and an optional
-# extra top button reported by the OS as dpi_switch (a sixth OS button, found
-# on some plain HID mice).  Positions follow images/icons/mouse-simple.svg:
-# the body spans x 0.19-0.81 with the wheel at x 0.5, y 0.25-0.44.
+# mouse can actually send get hotspots: middle, back and forward (matching
+# GENERIC_BUTTONS and GENERIC_MOUSE_PROFILE).  Positions follow
+# images/icons/mouse-simple.svg: the body spans x 0.19-0.81 with the wheel at
+# x 0.5, y 0.25-0.44.
 GENERIC_MOUSE_BUTTONS_LAYOUT = {
     "key": "generic_mouse_buttons",
     "label": "Generic 5-button mouse",
@@ -128,16 +128,6 @@ GENERIC_MOUSE_BUTTONS_LAYOUT = {
             "labelSide": "right",
             "labelOffX": 140,
             "labelOffY": -20,
-        },
-        {
-            "buttonKey": "dpi_switch",
-            "label": "DPI button",
-            "summaryType": "mapping",
-            "normX": 0.50,
-            "normY": 0.16,
-            "labelSide": "right",
-            "labelOffX": 140,
-            "labelOffY": -110,
         },
         {
             "buttonKey": "xbutton1",
@@ -168,9 +158,13 @@ GENERIC_MOUSE_BUTTONS_LAYOUT = {
 # three-quarter view matching the real TK-MS029 shape and pose (nose on the
 # left, main wheel on the left button shelf, large metallic side thumbwheel on
 # the thumb hump above the side buttons, palm rest to the right).  Hotspot
-# centres were measured on the 1586x971 PNG: main wheel (376, 392),
-# front/upper side button (1068, 435), rear/lower side button (912, 534),
-# side thumbwheel (966, 321).
+# centres were measured on the 1586x971 PNG: main wheel (376, 392), back
+# side button (1068, 435), forward side button (912, 534), side thumbwheel
+# (966, 321).  Side button identities were verified on real TK-MS029 BT1
+# hardware over BLE on macOS: the pill at (1068, 435) sends Quartz button 3
+# (xbutton1, Back, HID button 4 / 0x08) and the pill at (912, 534) sends
+# Quartz button 4 (xbutton2, Forward, HID button 5 / 0x10).  Nose points
+# down-left, so (912, 534) is nearer the nose and (1068, 435) nearer the palm.
 #
 # Button set covers the four controls remappable on this mouse: wheel click,
 # back/forward, and horizontal scroll from the thumbwheel.  The side wheel
@@ -207,21 +201,21 @@ TECKNET_MS029_LAYOUT = {
             "buttonKey": "xbutton2",
             "label": "Forward button",
             "summaryType": "mapping",
-            "normX": 0.6734,
-            "normY": 0.448,
+            "normX": 0.575,
+            "normY": 0.5499,
             "labelSide": "left",
-            "labelOffX": -306,
-            "labelOffY": 65,
+            "labelOffX": -130,
+            "labelOffY": 35,
         },
         {
             "buttonKey": "xbutton1",
             "label": "Back button",
             "summaryType": "mapping",
-            "normX": 0.575,
-            "normY": 0.5499,
+            "normX": 0.6734,
+            "normY": 0.448,
             "labelSide": "right",
-            "labelOffX": 206,
-            "labelOffY": 40,
+            "labelOffX": 160,
+            "labelOffY": 10,
         },
         {
             "buttonKey": "hscroll_left",

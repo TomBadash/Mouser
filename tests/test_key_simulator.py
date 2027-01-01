@@ -298,8 +298,15 @@ class MacOSZoomActionTests(unittest.TestCase):
 
     def test_zoom_in_sends_three_command_equal_presses(self):
         module = self._reload_for_macos()
+        us_table = {
+            module.kVK_ANSI_Equal: ("=", "+"),
+            module.kVK_ANSI_Minus: ("-", "_"),
+        }
 
-        with patch.object(module, "send_key_combo") as send_key_combo:
+        with (
+            patch.object(module, "_mac_layout_char_table", return_value=us_table, create=True),
+            patch.object(module, "send_key_combo") as send_key_combo,
+        ):
             module.execute_action("zoom_in")
 
         expected = [module.kVK_Command, module.kVK_ANSI_Equal]
@@ -312,8 +319,15 @@ class MacOSZoomActionTests(unittest.TestCase):
 
     def test_zoom_out_sends_three_command_minus_presses(self):
         module = self._reload_for_macos()
+        us_table = {
+            module.kVK_ANSI_Equal: ("=", "+"),
+            module.kVK_ANSI_Minus: ("-", "_"),
+        }
 
-        with patch.object(module, "send_key_combo") as send_key_combo:
+        with (
+            patch.object(module, "_mac_layout_char_table", return_value=us_table, create=True),
+            patch.object(module, "send_key_combo") as send_key_combo,
+        ):
             module.execute_action("zoom_out")
 
         expected = [module.kVK_Command, module.kVK_ANSI_Minus]
@@ -323,6 +337,268 @@ class MacOSZoomActionTests(unittest.TestCase):
             call(expected, hold_ms=0),
             call(expected, hold_ms=0),
         ])
+
+    def test_zoom_uses_active_layout_keycodes_on_azerty(self):
+        # ABC-AZERTY: kc24 (0x18) is '-'/'_', kc44 (0x2C) is '='/'+', kc27 is ')'/'°'.
+        # Hardcoded US kVK_ANSI_Equal (0x18) therefore sends Cmd+'-' (zoom OUT) for zoom_in.
+        module = self._reload_for_macos()
+        azerty_table = {
+            0x18: ("-", "_"),
+            0x1B: (")", "°"),
+            0x2C: ("=", "+"),
+        }
+
+        with (
+            patch.object(module, "_mac_layout_char_table", return_value=azerty_table, create=True),
+            patch.object(module, "send_key_combo") as send_key_combo,
+        ):
+            module.execute_action("zoom_in")
+            module.execute_action("zoom_out")
+
+        expected_in = [module.kVK_Command, 0x2C]
+        expected_out = [module.kVK_Command, 0x18]
+        self.assertEqual(send_key_combo.call_count, 6)
+        send_key_combo.assert_has_calls(
+            [call(expected_in, hold_ms=0)] * 3
+            + [call(expected_out, hold_ms=0)] * 3
+        )
+
+    def test_zoom_adds_shift_when_layout_requires_shift_for_symbol(self):
+        module = self._reload_for_macos()
+        shift_table = {
+            0x2B: ("-", "_"),
+            0x1D: ("à", "="),
+        }
+
+        with (
+            patch.object(module, "_mac_layout_char_table", return_value=shift_table, create=True),
+            patch.object(module, "send_key_combo") as send_key_combo,
+        ):
+            module.execute_action("zoom_in")
+
+        expected = [module.kVK_Command, module.kVK_Shift, 0x1D]
+        self.assertEqual(send_key_combo.call_count, 3)
+        send_key_combo.assert_has_calls([call(expected, hold_ms=0)] * 3)
+
+    def test_zoom_prefers_unshifted_layout_match(self):
+        module = self._reload_for_macos()
+        table = {
+            0x05: ("b", "="),
+            0x2C: ("=", "+"),
+        }
+
+        with (
+            patch.object(module, "_mac_layout_char_table", return_value=table, create=True),
+            patch.object(module, "send_key_combo") as send_key_combo,
+        ):
+            module.execute_action("zoom_in")
+
+        expected = [module.kVK_Command, 0x2C]
+        send_key_combo.assert_has_calls([call(expected, hold_ms=0)] * 3)
+
+    def test_zoom_falls_back_to_us_keycodes_when_layout_lookup_unavailable(self):
+        module = self._reload_for_macos()
+
+        for table in (None, {}):
+            with (
+                self.subTest(table=table),
+                patch.object(module, "_mac_layout_char_table", return_value=table, create=True),
+                patch.object(module, "send_key_combo") as send_key_combo,
+            ):
+                module.execute_action("zoom_in")
+                module.execute_action("zoom_out")
+
+            self.assertEqual(send_key_combo.call_count, 6)
+            send_key_combo.assert_has_calls(
+                [call([module.kVK_Command, module.kVK_ANSI_Equal], hold_ms=0)] * 3
+                + [call([module.kVK_Command, module.kVK_ANSI_Minus], hold_ms=0)] * 3
+            )
+
+    def test_hscroll_zoom_step_sends_single_layout_aware_press(self):
+        module = self._reload_for_macos()
+        azerty_table = {
+            0x18: ("-", "_"),
+            0x1B: (")", "°"),
+            0x2C: ("=", "+"),
+        }
+
+        with (
+            patch.object(module, "_mac_layout_char_table", return_value=azerty_table),
+            patch.object(module, "send_key_combo") as send_key_combo,
+        ):
+            module.execute_hscroll_zoom_step("zoom_in")
+            module.execute_hscroll_zoom_step("zoom_out")
+
+        self.assertEqual(send_key_combo.call_count, 2)
+        send_key_combo.assert_has_calls([
+            call([module.kVK_Command, 0x2C], hold_ms=0),
+            call([module.kVK_Command, 0x18], hold_ms=0),
+        ])
+
+    def test_hscroll_zoom_step_uses_single_press_when_layout_needs_shift(self):
+        module = self._reload_for_macos()
+        shift_table = {0x1D: ("à", "=")}
+
+        with (
+            patch.object(module, "_mac_layout_char_table", return_value=shift_table),
+            patch.object(module, "send_key_combo") as send_key_combo,
+        ):
+            module.execute_hscroll_zoom_step("zoom_in")
+
+        send_key_combo.assert_called_once_with(
+            [module.kVK_Command, module.kVK_Shift, 0x1D], hold_ms=0
+        )
+
+    def test_hscroll_zoom_step_delegates_to_execute_action_off_macos(self):
+        module = self._reload_for_macos()
+
+        with (
+            patch("sys.platform", "linux"),
+            patch.object(module, "execute_action") as execute_action_mock,
+            patch.object(module, "send_key_combo") as send_key_combo,
+        ):
+            module.execute_hscroll_zoom_step("zoom_in")
+
+        execute_action_mock.assert_called_once_with("zoom_in")
+        send_key_combo.assert_not_called()
+
+    def _install_fake_carbon(self, module, azerty=True):
+        import ctypes as _ctypes
+
+        carbon = MagicMock()
+        cf = MagicMock()
+        carbon.TISCopyCurrentKeyboardLayoutInputSource.return_value = 0x1234
+        carbon.TISGetInputSourceProperty.return_value = 0x5678
+        carbon.LMGetKbdType.return_value = 40
+        cf.CFDataGetBytePtr.return_value = 0x9ABC
+        state = {"azerty": azerty}
+
+        def ukt(_layout, vk, _action, mod, _kbd, _opt, _dead, _maxn, n, buf):
+            if state["azerty"]:
+                pair = {0x18: ("-", "_"), 0x2C: ("=", "+")}.get(vk, ("", ""))
+            else:
+                pair = {0x18: ("=", "+")}.get(vk, ("", ""))
+            ch = pair[1] if mod else pair[0]
+            if not ch:
+                n._obj.value = 0
+                return 0
+            n._obj.value = 1
+            buf[0] = ord(ch)
+            return 0
+
+        carbon.UCKeyTranslate.side_effect = ukt
+        module._mac_translate_libs = (carbon, cf)
+        patcher = patch.object(
+            _ctypes.c_void_p, "in_dll", return_value=_ctypes.c_void_p(0x1111)
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return carbon, state
+
+    def test_worker_thread_zoom_never_calls_tis_when_cache_warm(self):
+        import threading
+
+        module = self._reload_for_macos()
+        carbon, _ = self._install_fake_carbon(module, azerty=True)
+
+        # Main-thread call warms layout cache.
+        module._mac_layout_char_table()
+        carbon.TISGetInputSourceProperty.reset_mock()
+        carbon.TISCopyCurrentKeyboardLayoutInputSource.reset_mock()
+
+        errors = []
+        posted = []
+
+        def worker():
+            try:
+                with patch.object(module, "send_key_combo", side_effect=lambda k, hold_ms=0: posted.append(list(k))):
+                    module.execute_hscroll_zoom_step("zoom_in")
+                    module.execute_hscroll_zoom_step("zoom_out")
+            except Exception as exc:  # pragma: no cover - surfaced by assert below
+                errors.append(exc)
+
+        t = threading.Thread(target=worker)
+        t.start()
+        t.join(timeout=5)
+
+        self.assertFalse(t.is_alive())
+        self.assertEqual(errors, [])
+        carbon.TISGetInputSourceProperty.assert_not_called()
+        carbon.TISCopyCurrentKeyboardLayoutInputSource.assert_not_called()
+        self.assertEqual(posted, [
+            [module.kVK_Command, 0x2C],
+            [module.kVK_Command, 0x18],
+        ])
+
+    def test_cold_worker_thread_zoom_skips_tis_and_schedules_main_refresh(self):
+        import threading
+
+        module = self._reload_for_macos()
+        carbon, _ = self._install_fake_carbon(module, azerty=True)
+        fake_dispatch = MagicMock()
+        module._mac_main_queue = 0x9999
+        module._mac_dispatch_lib = fake_dispatch
+
+        posted = []
+
+        def worker():
+            with patch.object(module, "send_key_combo", side_effect=lambda k, hold_ms=0: posted.append(list(k))):
+                module.execute_hscroll_zoom_step("zoom_in")
+                module.execute_hscroll_zoom_step("zoom_in")
+
+        t = threading.Thread(target=worker)
+        t.start()
+        t.join(timeout=5)
+
+        self.assertFalse(t.is_alive())
+        carbon.TISGetInputSourceProperty.assert_not_called()
+        carbon.TISCopyCurrentKeyboardLayoutInputSource.assert_not_called()
+        self.assertEqual(len(posted), 2)
+        # One async refresh on the main dispatch queue (coalesced while pending).
+        self.assertEqual(fake_dispatch.dispatch_async_f.call_count, 1)
+        args = fake_dispatch.dispatch_async_f.call_args[0]
+        self.assertEqual(args[0], 0x9999)
+        fake_dispatch.dispatch_sync.assert_not_called()
+        fake_dispatch.dispatch_sync_f.assert_not_called()
+
+    def test_stale_worker_cache_serves_cached_layout_until_main_queue_refresh(self):
+        import threading
+
+        module = self._reload_for_macos()
+        carbon, state = self._install_fake_carbon(module, azerty=True)
+        fake_dispatch = MagicMock()
+        module._mac_main_queue = 0x9999
+        module._mac_dispatch_lib = fake_dispatch
+
+        module._mac_layout_char_table()
+        self.assertIn(0x2C, module._mac_layout_cache["table"])
+        carbon.TISGetInputSourceProperty.reset_mock()
+
+        # Force stale cache; layout changes underneath (simulate US switch).
+        module._mac_layout_cache["ts"] = 0.0
+        state["azerty"] = False
+
+        seen = []
+
+        def worker():
+            seen.append(module._mac_layout_char_table())
+
+        t = threading.Thread(target=worker)
+        t.start()
+        t.join(timeout=5)
+
+        self.assertFalse(t.is_alive())
+        carbon.TISGetInputSourceProperty.assert_not_called()
+        self.assertIsNotNone(seen[0])
+        self.assertEqual(seen[0][0x2C], ("=", "+"))
+        self.assertEqual(fake_dispatch.dispatch_async_f.call_count, 1)
+
+        # Main-queue callback runs Carbon lookup and publishes fresh table.
+        cb = fake_dispatch.dispatch_async_f.call_args[0][2]
+        cb(None)
+        self.assertEqual(module._mac_layout_cache["table"].get(0x18), ("=", "+"))
+        self.assertFalse(module._mac_layout_cache["pending"])
+        self.assertEqual(carbon.TISGetInputSourceProperty.call_count, 1)
 
     def test_existing_alt_tab_action_still_uses_standard_key_path(self):
         module = self._reload_for_macos()

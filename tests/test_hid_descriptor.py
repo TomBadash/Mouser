@@ -63,5 +63,69 @@ class ParseDescriptorTests(unittest.TestCase):
         self.assertEqual(controls.buttons, 2)
 
 
+def build_button_descriptor(report_count, usage_min, usage_max, with_ac_pan=True):
+    """Build a minimal button Input report descriptor with optional AC Pan."""
+    items = [
+        0x05, 0x01,          # Usage Page (Generic Desktop)
+        0x09, 0x02,          # Usage (Mouse)
+        0xA1, 0x01,          # Collection (Application)
+        0x05, 0x09,          # Usage Page (Button)
+        0x19, usage_min,     # Usage Minimum
+        0x29, usage_max,     # Usage Maximum
+        0x15, 0x00,          # Logical Minimum (0)
+        0x25, 0x01,          # Logical Maximum (1)
+        0x75, 0x01,          # Report Size (1)
+        0x95, report_count,  # Report Count
+        0x81, 0x02,          # Input (Data, Var, Abs)
+    ]
+    if with_ac_pan:
+        items += [
+            0x05, 0x0C,          # Usage Page (Consumer)
+            0x0A, 0x38, 0x02,    # Usage (AC Pan, 0x0238)
+            0x15, 0x81,          # Logical Minimum (-127)
+            0x25, 0x7F,          # Logical Maximum (127)
+            0x75, 0x08,          # Report Size (8)
+            0x95, 0x01,          # Report Count (1)
+            0x81, 0x06,          # Input (Data, Var, Rel)
+        ]
+    items.append(0xC0)             # End Collection
+    return bytes(items)
+
+
+class ReportCountButtonTests(unittest.TestCase):
+    def test_padded_usage_max_does_not_inflate_button_count(self):
+        for usage_max in (5, 8):
+            with self.subTest(usage_max=usage_max):
+                controls = parse_descriptor(
+                    build_button_descriptor(3, 1, usage_max)
+                )
+                self.assertEqual(controls.buttons, 3)
+
+    def test_report_count_larger_than_usage_range_uses_range_size(self):
+        controls = parse_descriptor(build_button_descriptor(5, 1, 3))
+        self.assertEqual(controls.buttons, 3)
+
+    def test_usage_minimum_offset_counts_highest_reported_button(self):
+        controls = parse_descriptor(build_button_descriptor(2, 4, 8))
+        self.assertEqual(controls.buttons, 5)
+
+    def test_report_count_is_global_and_persists_across_input_items(self):
+        items = [
+            0x05, 0x09,  # Usage Page (Button)
+            0x15, 0x00,  # Logical Minimum (0)
+            0x25, 0x01,  # Logical Maximum (1)
+            0x75, 0x01,  # Report Size (1)
+            0x95, 0x01,  # Report Count (1)
+            0x19, 0x01,  # Usage Minimum (1)
+            0x29, 0x03,  # Usage Maximum (3)
+            0x81, 0x02,  # Input button 1 (Report Count=1) -> buttons=1
+            0x19, 0x04,  # Usage Minimum (4)
+            0x29, 0x08,  # Usage Maximum (8)
+            0x81, 0x02,  # Input with global Report Count still 1 -> usage 4
+        ]
+        controls = parse_descriptor(bytes(items))
+        self.assertEqual(controls.buttons, 4)
+
+
 if __name__ == "__main__":
     unittest.main()

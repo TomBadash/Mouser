@@ -172,6 +172,7 @@ class BaseMouseHook:
         # other.
         self._device_presence = None
         self._profile_device = None
+        self._device_state_lock = threading.RLock()
         self._dispatch_queue = None
         # ── Liveness watchdog state (see _liveness_watchdog_loop) ─────────
         self._last_os_mouse_activity_at = 0.0
@@ -615,6 +616,19 @@ class BaseMouseHook:
             except Exception:
                 pass
 
+    def _notify_connected_device_changed(self):
+        """Notify engine/UI that the active device changed while still connected.
+
+        Used on HID++ <-> plain-HID handovers where ``_device_connected`` stays
+        True: ``_set_device_connected`` deduplicates on the boolean alone, which
+        would leave Engine bindings and the UI layout on the old mouse.
+        """
+        if self._connection_change_cb:
+            try:
+                self._connection_change_cb(True)
+            except Exception:
+                pass
+
     def set_debug_callback(self, callback):
         self._debug_callback = callback
 
@@ -758,26 +772,41 @@ class BaseMouseHook:
             self._hid_gesture = None
 
     def _on_hid_connect(self):
-        self._connected_device = (
-            self._hid_gesture.connected_device if self._hid_gesture else None
-        )
-        self._gesture_via_sense_panel = bool(
-            getattr(self._connected_device, "gesture_via_sense_panel", False)
-        )
-        self._set_device_connected(True)
+        with self._device_state_lock:
+            prev = self._connected_device
+            new_device = (
+                self._hid_gesture.connected_device if self._hid_gesture else None
+            )
+            self._connected_device = new_device
+            self._gesture_via_sense_panel = bool(
+                getattr(new_device, "gesture_via_sense_panel", False)
+            )
+            swapped = self._device_connected and new_device is not prev
+        if swapped:
+            self._notify_connected_device_changed()
+        else:
+            self._set_device_connected(True)
         self._wake_device_presence()
 
     def _on_hid_disconnect(self):
-        self._connected_device = None
-        profile_device = self._profile_device
+        with self._device_state_lock:
+            prev = self._connected_device
+            profile_device = self._profile_device
+            self._connected_device = profile_device
+            swapped = (
+                profile_device is not None
+                and self._device_connected
+                and profile_device is not prev
+            )
         if profile_device is not None:
             # A plain HID mouse is still attached: hand the connection over
             # to it instead of reporting the app as disconnected.
-            self._connected_device = profile_device
-            self._set_device_connected(True)
-            self._wake_device_presence()
-            return
-        self._set_device_connected(False)
+            if swapped:
+                self._notify_connected_device_changed()
+            else:
+                self._set_device_connected(True)
+        else:
+            self._set_device_connected(False)
         self._wake_device_presence()
 
     # ── Plain HID (non-HID++) device presence ──────────────────────────
@@ -824,7 +853,7 @@ class BaseMouseHook:
 
     def _on_profile_device_present(self, profile, ref):
         """Presence watcher callback (runs on the watcher thread)."""
-        self._profile_device = profile_to_device_info(
+        profile_device = profile_to_device_info(
             profile,
             vendor_id=getattr(ref, "vendor_id", None),
             product_id=getattr(ref, "product_id", None),
@@ -832,11 +861,15 @@ class BaseMouseHook:
             transport=getattr(ref, "transport", None),
             source="hid-enumerate",
         )
-        if self._hid_device_connected():
-            # HID++ device already owns the connection.
-            return
-        self._connected_device = self._profile_device
-        self._gesture_via_sense_panel = False
+        with self._device_state_lock:
+            self._profile_device = profile_device
+            if self._hid_device_connected():
+                # HID++ device already owns the connection.
+                return
+            prev = self._connected_device
+            self._connected_device = profile_device
+            self._gesture_via_sense_panel = False
+            swapped = self._device_connected and profile_device is not prev
         vid = getattr(ref, "vendor_id", None)
         pid = getattr(ref, "product_id", None)
         try:
@@ -845,16 +878,20 @@ class BaseMouseHook:
             ids = ""
         print(
             f"[DevicePresence] Plain HID device connected: "
-            f"{self._profile_device.display_name}"
+            f"{profile_device.display_name}"
             + (f" ({ids})" if ids else "")
         )
-        self._set_device_connected(True)
+        if swapped:
+            self._notify_connected_device_changed()
+        else:
+            self._set_device_connected(True)
 
     def _on_profile_device_gone(self, profile, ref):
-        self._profile_device = None
-        if self._hid_device_connected():
-            return
-        self._connected_device = None
+        with self._device_state_lock:
+            self._profile_device = None
+            if self._hid_device_connected():
+                return
+            self._connected_device = None
         self._set_device_connected(False)
 
     def _on_hid_wake(self):
