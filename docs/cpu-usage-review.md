@@ -1,8 +1,9 @@
 # Idle CPU with the settings window open
 
 Review of the CPU the app spends while nobody touches it, with the settings
-window open. Scope: measured on `master`; the same code path is present on the
-Tecknet/Zoom-reset branches, so the finding is not tied to either of them.
+window open. Scope: measured on `master` (`f0cdb05`, re-measured just before
+opening this change); the same code path is present on the Tecknet/Zoom-reset
+branches, so the finding is not tied to either of them.
 
 ## Symptom
 
@@ -61,19 +62,47 @@ was used. There is no gate on window visibility or focus anywhere in the app
 
 `tools/cpu_probe.py` builds the same scene the app builds (`Main.qml` on a real
 `Backend`, config stubbed, `MX Master 4` layout) and reports process CPU time /
-wall time over the run:
+wall time. It lets the scene settle for `--settle` seconds (6 s by default)
+before starting the clock, so the number is the settled idle cost rather than
+the first frames after startup:
 
-| state                                   | CPU            |
-|-----------------------------------------|----------------|
-| window open, no hotspot selected         | 0.5 % of core  |
-| window open, hotspot `middle` selected   | **2.5 % of core** |
+| state                                   | CPU              |
+|-----------------------------------------|------------------|
+| window open, no hotspot selected         | 0.0 % of a core  |
+| window open, hotspot `middle` selected   | **2.1 % of core** |
 
 ```
 python tools/cpu_probe.py --seconds 6 --offscreen
 python tools/cpu_probe.py --seconds 6 --offscreen --select middle
 ```
 
-The 5x jump is the pulse alone; it matches the 2.7 % seen on the packaged app.
+The 2.1 % is the pulse alone, forever; it matches the 2.7 % `top` reports on
+the packaged app. The `--offscreen` form of the same command (no window on
+screen, pulse still running) measures 2.4 % on the unfixed tree and 0.0 %
+after the fix.
+
+## Fix
+
+* `ui/qml/HotspotDot.qml`: the pulse runs 3 cycles (4.8 s) to confirm the
+  selection and then leaves the static accent ring — it no longer loops
+  forever. It is also held back unless the settings window is in front of the
+  user (`mousePage.windowInFront`), and its `scale` is put back to 1.0 when it
+  stops. Driven by `start()`/`stop()` rather than a bound `running`, because an
+  animation clears its own `running` flag when the last cycle ends, which would
+  quietly drop the binding and stop the pulse from ever restarting.
+* `ui/qml/MousePage.qml`: `windowInFront: Window.active && visibility not
+  Hidden/Minimized` — the page-level flag for "the user can actually see
+  this". `Window.active` alone is not enough: on macOS it stayed `true` after
+  the window was hidden to the tray *and* after it was minimized (checked on a
+  real cocoa window), so visibility is part of the test.
+
+After the fix, the same probe reports 0.0 % for both states; the pulse itself
+still costs ~5 % while it runs (measured with `--settle 0.5 --seconds 4`), which
+is why it must not run while there is nothing to see.
+
+`tests/test_hotspot_pulse_qml.py` pins this down: running when selected in
+front, stopped when the window goes behind, restarted when it comes back,
+`loops` finite, and the page flag still checking visibility.
 
 ## Costs looked at and dismissed
 
@@ -90,8 +119,6 @@ Measured or read during the review, none of them worth a change:
 
 ## Recommendation
 
-Gate the pulse on the window actually being in front of the user and reset
-`scale` when it stops, so a background/hidden window renders nothing at all.
-Keep the pulse itself while the window is active — 2.5 % is acceptable while
-the user is looking at it, and dropping the animation entirely would change the
-"this button is selected" affordance.
+Gate the pulse on the window actually being in front of the user, bound how
+long it may run, and reset `scale` when it stops, so an unattended window
+renders nothing at all while the "this button is selected" affordance is kept.

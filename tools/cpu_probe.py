@@ -103,6 +103,10 @@ def _build_scene(args):
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seconds", type=float, default=10.0)
+    parser.add_argument("--settle", type=float, default=6.0,
+                        help="seconds to wait after building the scene before the "
+                             "clock starts, so the measurement is the settled "
+                             "idle cost rather than the selection pulse")
     parser.add_argument("--select", default="",
                         help="hotspot key to select (e.g. middle, xbutton1)")
     parser.add_argument("--device", default="MX Master 4",
@@ -132,8 +136,8 @@ def main(argv=None) -> int:
               f"offscreen={bool(args.offscreen)})")
         app.quit()
 
-    QTimer.singleShot(500, start)
-    QTimer.singleShot(int(500 + args.seconds * 1000), stop)
+    QTimer.singleShot(int(args.settle * 1000), start)
+    QTimer.singleShot(int((args.settle + args.seconds) * 1000), stop)
     app.exec()
     return 0
 
