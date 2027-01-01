@@ -164,12 +164,13 @@ sign_nested_code() {
   local frameworks_dir="$ROOT_DIR/dist/Mouser.app/Contents/Frameworks"
   [[ -d "$frameworks_dir" ]] || return 0
 
-  while IFS= read -r -d '' nested; do
-    codesign --force --options runtime --timestamp=none \
-      --sign "$SIGN_IDENTITY" "$nested"
-  done < <(find "$frameworks_dir" -depth \
-             \( -name "*.dylib" -o -name "*.so" -o -name "*.framework" \) \
-             -print0 2>/dev/null)
+  # NOTE: do not read the NUL-separated list with `while read -d ''`: zsh 5.9
+  # (macOS) blocks forever on `read -d`, which made identity signing hang.
+  # `find -exec` keeps the paths intact without any shell parsing.
+  find "$frameworks_dir" -depth \
+    \( -name "*.dylib" -o -name "*.so" -o -name "*.framework" \) \
+    -exec codesign --force --options runtime --timestamp=none \
+      --sign "$SIGN_IDENTITY" {} \; 2>/dev/null
 }
 
 verify_bundle() {
