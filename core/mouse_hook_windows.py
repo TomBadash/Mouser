@@ -459,6 +459,7 @@ class MouseHook(BaseMouseHook):
             # failure mode users hit when their KVM switches the Logitech
             # to another machine while Mouser keeps running here.
             if not self._should_intercept_events():
+                self._wake_device_presence_from_input()
                 return CallNextHookEx(self._hook, nCode, wParam, lParam)
 
             # ── Per-button slide gestures (back/forward/middle) ──────────
@@ -1074,6 +1075,7 @@ class MouseHook(BaseMouseHook):
                 elapsed = deadline
                 if not self._running:
                     return
+                self._wake_device_presence()
                 self._request_rearm(f"resume: {reason}")
                 hg = self._hid_gesture
                 if hg is None:
@@ -1158,6 +1160,7 @@ class MouseHook(BaseMouseHook):
         if not self._startup_ok:
             return False
         self._start_hid_listener()
+        self._start_device_presence()
         self._dispatch_worker_thread = threading.Thread(
             target=self._dispatch_worker,
             daemon=True,

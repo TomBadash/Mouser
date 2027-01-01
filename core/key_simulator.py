@@ -1225,16 +1225,208 @@ elif sys.platform == "darwin":
             if not was_enabled:
                 _APP_SERVICES.CGSSetSymbolicHotKeyEnabled(hotkey, False)
 
+    _mac_translate_libs = None
+    _mac_dispatch_lib = None
+    _mac_main_queue = None
+    _mac_layout_refresh_cb = None
+    _mac_layout_cache_lock = threading.RLock()
+    _mac_layout_cache = {"table": None, "ts": 0.0, "pending": False, "last_sched_t": 0.0}
+    _MAC_LAYOUT_CACHE_TTL_S = 2.0
+    _MAC_LAYOUT_MIN_SCHED_GAP_S = 1.0
+
+    def _compute_mac_layout_char_table():
+        """Read active keyboard layout via Carbon TIS. Main thread ONLY.
+
+        ``TISGetInputSourceProperty`` tail-calls ``TSMGetInputSourceProperty``,
+        which dispatches to ``islGetInputSourceListWithAdditions`` and asserts
+        the main dispatch queue once TSM revalidates its input-source cache
+        (EXC_BREAKPOINT in ``_dispatch_assert_queue_fail`` on worker threads).
+        """
+        global _mac_translate_libs
+        if threading.current_thread() is not threading.main_thread():
+            return None
+        try:
+            if _mac_translate_libs is None:
+                carbon = ctypes.CDLL(
+                    "/System/Library/Frameworks/Carbon.framework/Carbon"
+                )
+                core_foundation = ctypes.CDLL(
+                    "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+                )
+                carbon.TISCopyCurrentKeyboardLayoutInputSource.restype = ctypes.c_void_p
+                carbon.TISGetInputSourceProperty.argtypes = [
+                    ctypes.c_void_p, ctypes.c_void_p,
+                ]
+                carbon.TISGetInputSourceProperty.restype = ctypes.c_void_p
+                carbon.UCKeyTranslate.argtypes = [
+                    ctypes.c_void_p, ctypes.c_uint16, ctypes.c_uint16,
+                    ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
+                    ctypes.POINTER(ctypes.c_uint32), ctypes.c_ulong,
+                    ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ushort),
+                ]
+                carbon.UCKeyTranslate.restype = ctypes.c_int32
+                carbon.LMGetKbdType.restype = ctypes.c_uint32
+                core_foundation.CFDataGetBytePtr.argtypes = [ctypes.c_void_p]
+                core_foundation.CFDataGetBytePtr.restype = ctypes.c_void_p
+                core_foundation.CFRelease.argtypes = [ctypes.c_void_p]
+                _mac_translate_libs = (carbon, core_foundation)
+
+            carbon, core_foundation = _mac_translate_libs
+            prop = ctypes.c_void_p.in_dll(
+                carbon, "kTISPropertyUnicodeKeyLayoutData"
+            ).value
+            src = carbon.TISCopyCurrentKeyboardLayoutInputSource()
+            if not src:
+                return None
+            try:
+                data = carbon.TISGetInputSourceProperty(src, prop)
+                layout_ptr = core_foundation.CFDataGetBytePtr(data) if data else None
+                if not layout_ptr:
+                    return None
+                kbd_type = carbon.LMGetKbdType()
+                table = {}
+                for vk in range(128):
+                    pair = []
+                    for shift in (False, True):
+                        dead = ctypes.c_uint32(0)
+                        buf = (ctypes.c_ushort * 8)()
+                        n = ctypes.c_ulong(0)
+                        status = carbon.UCKeyTranslate(
+                            layout_ptr, vk, 0, 0x02 if shift else 0,
+                            kbd_type, 0, ctypes.byref(dead), 8,
+                            ctypes.byref(n), buf,
+                        )
+                        pair.append(
+                            chr(buf[0]) if status == 0 and n.value == 1 else ""
+                        )
+                    table[vk] = (pair[0], pair[1])
+                return table
+            finally:
+                core_foundation.CFRelease(ctypes.c_void_p(src))
+        except Exception:
+            return None
+
+    def _schedule_macos_layout_refresh():
+        """Enqueue an async layout refresh on the main dispatch queue.
+
+        ``dispatch_async_f`` is thread-safe; never use ``dispatch_sync_f`` here
+        (main thread may be waiting on an engine lock while worker posts events).
+        """
+        global _mac_dispatch_lib, _mac_main_queue, _mac_layout_refresh_cb
+        try:
+            if _mac_dispatch_lib is None:
+                lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+                lib.dispatch_async_f.argtypes = [
+                    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                ]
+                lib.dispatch_async_f.restype = None
+                _mac_dispatch_lib = lib
+            if _mac_main_queue is None:
+                # dispatch_get_main_queue() is (&_dispatch_main_q) macro in C.
+                _mac_main_queue = ctypes.addressof(
+                    ctypes.c_char.in_dll(_mac_dispatch_lib, "_dispatch_main_q")
+                )
+            if _mac_layout_refresh_cb is None:
+                def _refresh_on_main(_ctx):
+                    try:
+                        _mac_layout_char_table(force_refresh=True)
+                    except Exception:
+                        pass
+                    finally:
+                        with _mac_layout_cache_lock:
+                            _mac_layout_cache["pending"] = False
+
+                _mac_layout_refresh_cb = ctypes.CFUNCTYPE(
+                    None, ctypes.c_void_p
+                )(_refresh_on_main)
+            _mac_dispatch_lib.dispatch_async_f(
+                _mac_main_queue, None, _mac_layout_refresh_cb
+            )
+            return True
+        except Exception:
+            with _mac_layout_cache_lock:
+                _mac_layout_cache["pending"] = False
+            return False
+
+    def _mac_layout_char_table(force_refresh=False):
+        """Return ``{vk: (unshift_char, shift_char)}`` for the active keyboard layout.
+
+        Hardcoded US ANSI keycodes type different characters on non-US layouts
+        (e.g. kVK_ANSI_Equal is '-' on AZERTY, turning Cmd+= into Cmd+-), so zoom
+        resolves '=' and '-' through the active layout. Returns ``None`` when
+        no table is cached yet so callers can use US ANSI fallbacks.
+
+        Only the main thread ever runs Carbon TIS/UCKeyTranslate; worker threads
+        read the cache and coalesce an async main-queue refresh when stale.
+        """
+        now = time.monotonic()
+        with _mac_layout_cache_lock:
+            cached = _mac_layout_cache["table"]
+            fresh = (
+                cached is not None
+                and (now - _mac_layout_cache["ts"]) < _MAC_LAYOUT_CACHE_TTL_S
+            )
+            if threading.current_thread() is threading.main_thread():
+                if force_refresh or not fresh:
+                    computed = _compute_mac_layout_char_table()
+                    if computed is not None:
+                        _mac_layout_cache["table"] = computed
+                        _mac_layout_cache["ts"] = time.monotonic()
+                        cached = computed
+                return cached
+
+            if fresh:
+                return cached
+            should_schedule = (
+                not _mac_layout_cache["pending"]
+                and (now - _mac_layout_cache["last_sched_t"])
+                >= _MAC_LAYOUT_MIN_SCHED_GAP_S
+            )
+            if should_schedule:
+                _mac_layout_cache["pending"] = True
+                _mac_layout_cache["last_sched_t"] = now
+
+        if should_schedule:
+            _schedule_macos_layout_refresh()
+        return cached
+
+    def refresh_macos_keyboard_layout_cache():
+        """Refresh main-thread layout cache; safe to call on a QTimer timeout."""
+        return _mac_layout_char_table(force_refresh=True)
+
+    def _layout_key_for_char(table, char, fallback_vk):
+        """Resolve ``char`` to ``(vk, needs_shift)``, preferring unshifted keys."""
+        if table:
+            for vk in sorted(table):
+                if table[vk][0] == char:
+                    return (vk, False)
+            for vk in sorted(table):
+                if table[vk][1] == char:
+                    return (vk, True)
+        return (fallback_vk, False)
+
+    def _zoom_shortcut_keys(char, fallback_vk):
+        vk, needs_shift = _layout_key_for_char(
+            _mac_layout_char_table(), char, fallback_vk
+        )
+        keys = [kVK_Command]
+        if needs_shift:
+            keys.append(kVK_Shift)
+        keys.append(vk)
+        return keys
+
     _ZOOM_REPEAT = 3  # key presses per gesture trigger
 
     def _execute_mac_action(action_id):
         if action_id == "zoom_in":
+            keys = _zoom_shortcut_keys("=", kVK_ANSI_Equal)
             for _ in range(_ZOOM_REPEAT):
-                send_key_combo([kVK_Command, kVK_ANSI_Equal], hold_ms=0)
+                send_key_combo(keys, hold_ms=0)
             return True
         if action_id == "zoom_out":
+            keys = _zoom_shortcut_keys("-", kVK_ANSI_Minus)
             for _ in range(_ZOOM_REPEAT):
-                send_key_combo([kVK_Command, kVK_ANSI_Minus], hold_ms=0)
+                send_key_combo(keys, hold_ms=0)
             return True
         if action_id == "mission_control":
             return _dock_notification("com.apple.expose.awake")
@@ -2194,3 +2386,23 @@ else:
             "category": "Other",
         },
     }
+
+
+# ==================================================================
+# Cross-platform wheel-zoom step helper
+# ==================================================================
+
+def execute_hscroll_zoom_step(action_id):
+    """Send one layout-aware zoom key step for a wheel-mapped zoom action.
+
+    ``execute_action("zoom_in"/"zoom_out")`` keeps its multi-press behavior on
+    macOS for discrete gestures/buttons; wheel hscroll paces steps in the engine.
+    """
+    if sys.platform == "darwin" and action_id in ("zoom_in", "zoom_out"):
+        if action_id == "zoom_in":
+            keys = _zoom_shortcut_keys("=", kVK_ANSI_Equal)
+        else:
+            keys = _zoom_shortcut_keys("-", kVK_ANSI_Minus)
+        send_key_combo(keys, hold_ms=0)
+        return
+    execute_action(action_id)

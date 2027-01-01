@@ -12,6 +12,7 @@ from core.key_simulator import (
     ACTIONS, execute_action, is_mouse_button_action,
     inject_mouse_down, inject_mouse_up, is_modifier_hold, hold_modifiers,
     is_scroll_action,
+    execute_hscroll_zoom_step,
 )
 from core.config import (
     load_config, get_active_mappings, get_profile_for_app_identity,
@@ -34,7 +35,19 @@ from core.actions_ring import ActionsRingController
 
 HSCROLL_ACTION_COOLDOWN_S = 0.35
 HSCROLL_VOLUME_COOLDOWN_S = 0.06
+HSCROLL_ZOOM_COOLDOWN_S = 0.08
+HSCROLL_ZOOM_IDLE_S = 2.5
+HSCROLL_ZOOM_REV_HOLD_S = 0.065
+HSCROLL_ZOOM_VETO_PT = 15.0
+HSCROLL_ZOOM_DET_DEDUP_S = 0.04
+HSCROLL_ZOOM_SMOOTH_STEP_PT = 55.0
+HSCROLL_ZOOM_PUMP_GAP_S = 0.035
+HSCROLL_ZOOM_TAIL_GAP_S = 0.09
+HSCROLL_ZOOM_MIN_FIRST_SMOOTH_PT = 4.0
+HSCROLL_ZOOM_WEAK_FLIP_PT = 10.0
+HSCROLL_ZOOM_WEAK_MAX_EMITS = 1
 _VOLUME_ACTIONS = {"volume_up", "volume_down"}
+_ZOOM_ACTIONS = frozenset({"zoom_in", "zoom_out"})
 BACKGROUND_BATTERY_POLL_INTERVAL_S = 1800
 CONNECT_BATTERY_READ_ATTEMPTS = 3
 BACKGROUND_SMART_SHIFT_POLL_INTERVAL_S = 300
@@ -96,6 +109,10 @@ class Engine:
             MouseEvent.HSCROLL_LEFT: {"accum": 0.0, "last_fire_at": 0.0, "rep_accum": 0.0},
             MouseEvent.HSCROLL_RIGHT: {"accum": 0.0, "last_fire_at": 0.0, "rep_accum": 0.0},
         }
+        self._hscroll_zoom_lock = threading.Lock()
+        self._hscroll_zoom_emit_lock = threading.Lock()
+        self._hscroll_zoom_action_map = {}
+        self._hscroll_zoom_state = self._fresh_hscroll_zoom_state()
         self._current_profile: str = self.cfg.get("active_profile", "default")
         self._app_detector = AppDetector(self._on_app_change)
         self._profile_change_cb = None       # UI callback
@@ -114,6 +131,11 @@ class Engine:
         self._last_background_hid_poll_at = None
         self._frontend_visible = False
         self._last_connection_state = bool(self._hid_runtime_state().input_ready)
+        self._last_wired_device = (
+            self._hid_runtime_state().connected_device
+            if self._last_connection_state
+            else None
+        )
         self._wheel_divert_change_cb = None
         self._wheel_divert_active_local = False
         self._last_native_invert_target = (False, False)
@@ -173,6 +195,7 @@ class Engine:
         HID listener thread (see ``_on_connection_change``).
         """
         mappings = get_active_mappings(self.cfg)
+        self._reset_hscroll_zoom(clear_actions=True)
 
         # Apply scroll inversion settings to the hook
         settings = self.cfg.get("settings", {})
@@ -436,7 +459,8 @@ class Engine:
                     self.hook.block(evt_type)
 
                     if "hscroll" in evt_type or "vscroll" in evt_type:
-                        self.hook.register(evt_type, self._make_hscroll_handler(action_id))
+                        self.hook.register(
+                            evt_type, self._make_hscroll_handler(action_id, evt_type))
                     elif self._is_hold_action(action_id):
                         if has_up:
                             # Button has a matching _up event → split press/release
@@ -621,6 +645,7 @@ class Engine:
 
     def _reset_bindings(self):
         self._release_held_modifiers()
+        self._reset_hscroll_zoom(clear_actions=True)
         self.hook.reset_bindings()
 
     def _make_hold_down_handler(self, action_id, btn_key=""):
@@ -1088,7 +1113,48 @@ class Engine:
 
         self._desktop_direction = direction
 
-    def _make_hscroll_handler(self, action_id):
+    @staticmethod
+    def _fresh_hscroll_zoom_state():
+        return {
+            "dir": 0,
+            "dir_emits": 0,
+            "opp_sm": 0.0,
+            "sm": 0.0,
+            "last_ev_t": -1e9,
+            "last_det_by_dir": {-1: -1e9, 1: -1e9},
+            "last_emit_t": -1e9,
+            "pend_dir": 0,
+            "pend_t0": 0.0,
+            "pend_sm_net": 0.0,
+            "extra": None,
+            "gen": 0,
+            "timer": None,
+            "timer_due": None,
+            "non_mac_last_t": -1e9,
+        }
+
+    def _reset_hscroll_zoom(self, clear_actions=False):
+        lock = getattr(self, "_hscroll_zoom_lock", None)
+        if lock is None:
+            self._hscroll_zoom_state = self._fresh_hscroll_zoom_state()
+            if clear_actions:
+                self._hscroll_zoom_action_map = {}
+            return
+        with lock:
+            old = getattr(self, "_hscroll_zoom_state", None)
+            if old and old.get("timer") is not None:
+                try:
+                    old["timer"].cancel()
+                except Exception:
+                    pass
+            self._hscroll_zoom_state = self._fresh_hscroll_zoom_state()
+        if clear_actions:
+            self._hscroll_zoom_action_map = {}
+
+    def _make_hscroll_handler(self, action_id, event_type=None):
+        if action_id in _ZOOM_ACTIONS:
+            return self._make_hscroll_zoom_handler(action_id, event_type)
+
         def handler(event):
             if not self._enabled:
                 return
@@ -1134,6 +1200,277 @@ class Engine:
             for _ in range(reps):
                 execute_action(action_id)
         return handler
+
+    @staticmethod
+    def _is_hscroll_zoom_detent(raw_value):
+        # TK-MS029 high-res detent packets are fixed-point 0.1 line (hf2=+-6554,
+        # i.e. 0.100006 line); standard line-wheel detents are exact 1.0 line.
+        # Velocity-scaled smooth packets are fractional and never exact.
+        v = float(raw_value)
+        return abs(v - 0.1) < 0.002 or abs(v - 1.0) < 0.0005
+
+    def _make_hscroll_zoom_handler(self, action_id, event_type=None):
+        if event_type in (MouseEvent.HSCROLL_LEFT, MouseEvent.HSCROLL_RIGHT):
+            self._hscroll_zoom_action_map[event_type] = action_id
+
+        def handler(event):
+            if not self._enabled:
+                return
+            now = getattr(event, "timestamp", None) or time.time()
+            et = getattr(event, "event_type", None) or event_type
+            if sys.platform != "darwin":
+                with self._hscroll_zoom_lock:
+                    state = self._hscroll_zoom_state
+                    if now - state["non_mac_last_t"] < HSCROLL_ZOOM_COOLDOWN_S - 1e-9:
+                        return
+                    state["non_mac_last_t"] = now
+                self._emit_debug(
+                    f"Mapped {et} -> {action_id} ({self._action_label(action_id)})"
+                )
+                execute_hscroll_zoom_step(action_id)
+                return
+
+            if not isinstance(event.raw_data, (int, float)):
+                return
+            if et == MouseEvent.HSCROLL_RIGHT:
+                direction = 1
+            elif et == MouseEvent.HSCROLL_LEFT:
+                direction = -1
+            else:
+                return
+            raw = abs(float(event.raw_data))
+
+            with self._hscroll_zoom_lock:
+                due_t = self._hscroll_zoom_due_locked()
+                actions = []
+                if due_t is not None and due_t <= now + 1e-9:
+                    actions.extend(self._hscroll_zoom_fire_due_locked(due_t))
+                actions.extend(
+                    self._hscroll_zoom_on_event_locked(direction, raw, now))
+                self._sync_hscroll_zoom_timer_locked(now)
+            self._emit_hscroll_zoom_dirs(
+                actions, fallback_et=et, fallback_action=action_id)
+        return handler
+
+    def _emit_hscroll_zoom_dirs(self, dirs, fallback_et=None, fallback_action=None):
+        if not dirs:
+            return
+        with self._hscroll_zoom_emit_lock:
+            for d in dirs:
+                if not self._enabled:
+                    return
+                target_et = (MouseEvent.HSCROLL_RIGHT if d > 0
+                             else MouseEvent.HSCROLL_LEFT)
+                act = self._hscroll_zoom_action_map.get(target_et)
+                if act is None and target_et == fallback_et:
+                    act = fallback_action
+                if act not in _ZOOM_ACTIONS:
+                    continue
+                self._emit_debug(
+                    f"Mapped hscroll zoom dir {d:+d} -> {act} "
+                    f"({self._action_label(act)})"
+                )
+                execute_hscroll_zoom_step(act)
+
+    def _hscroll_zoom_emit_now(self, st, now, d, out):
+        st["last_emit_t"] = now
+        st["sm"] = 0.0
+        st["opp_sm"] = 0.0
+        if d == st["dir"]:
+            st["dir_emits"] += 1
+        out.append(d)
+
+    def _hscroll_zoom_set_dir_and_emit(self, st, now, d, out):
+        st["dir"] = d
+        st["dir_emits"] = 0
+        self._hscroll_zoom_emit_now(st, now, d, out)
+
+    def _hscroll_zoom_detent_ok(self, st, now, d):
+        if now - st["last_det_by_dir"][d] < HSCROLL_ZOOM_DET_DEDUP_S - 1e-9:
+            return False
+        st["last_det_by_dir"][d] = now
+        return True
+
+    def _hscroll_zoom_clear_pend(self, st):
+        st["pend_dir"] = 0
+        st["pend_sm_net"] = 0.0
+
+    def _hscroll_zoom_same_dir_locked(self, st, now, d, is_det, pt_abs, out):
+        if is_det:
+            if self._hscroll_zoom_detent_ok(st, now, d):
+                self._hscroll_zoom_emit_now(st, now, d, out)
+        else:
+            st["sm"] += pt_abs
+            if (st["sm"] >= HSCROLL_ZOOM_SMOOTH_STEP_PT
+                    and now - st["last_emit_t"] >= HSCROLL_ZOOM_PUMP_GAP_S - 1e-9):
+                self._hscroll_zoom_emit_now(st, now, st["dir"], out)
+
+    def _hscroll_zoom_on_event_locked(self, d, raw_value, now):
+        st = self._hscroll_zoom_state
+        out = []
+        is_det = self._is_hscroll_zoom_detent(raw_value)
+        pt_abs = raw_value * 10.0
+        gap = now - st["last_ev_t"]
+
+        if gap > HSCROLL_ZOOM_TAIL_GAP_S:
+            st["sm"] = 0.0
+            st["opp_sm"] = 0.0
+        if gap > HSCROLL_ZOOM_IDLE_S:
+            st["dir"] = 0
+            st["dir_emits"] = 0
+            st["opp_sm"] = 0.0
+            st["sm"] = 0.0
+            self._hscroll_zoom_clear_pend(st)
+            st["extra"] = None
+        st["last_ev_t"] = now
+
+        if st["dir"] == 0:
+            self._hscroll_zoom_clear_pend(st)
+            st["dir"] = d
+            st["dir_emits"] = 0
+            st["opp_sm"] = 0.0
+            if is_det:
+                self._hscroll_zoom_same_dir_locked(st, now, d, True, pt_abs, out)
+            elif pt_abs >= HSCROLL_ZOOM_MIN_FIRST_SMOOTH_PT:
+                self._hscroll_zoom_emit_now(st, now, d, out)
+            return out
+
+        if st["pend_dir"]:
+            if d == st["pend_dir"]:
+                if is_det:
+                    if self._hscroll_zoom_detent_ok(st, now, d):
+                        # Second reversal detent inside the hold window confirms
+                        # the new direction immediately; owe the first detent's
+                        # press via one short drain slot.
+                        self._hscroll_zoom_clear_pend(st)
+                        self._hscroll_zoom_set_dir_and_emit(st, now, d, out)
+                        st["extra"] = (now + HSCROLL_ZOOM_PUMP_GAP_S, d)
+                else:
+                    st["pend_sm_net"] += pt_abs
+            else:
+                # Old committed direction event during a reversal hold.
+                if is_det:
+                    self._hscroll_zoom_clear_pend(st)
+                    st["extra"] = None
+                    self._hscroll_zoom_same_dir_locked(st, now, d, True, pt_abs, out)
+                else:
+                    st["pend_sm_net"] -= pt_abs
+            return out
+
+        if d == st["dir"]:
+            self._hscroll_zoom_same_dir_locked(st, now, d, is_det, pt_abs, out)
+            return out
+
+        # Opposite direction with no reversal pending
+        if is_det:
+            if not self._hscroll_zoom_detent_ok(st, now, d):
+                return out
+            st["pend_dir"] = d
+            st["pend_t0"] = now
+            st["pend_sm_net"] = 0.0
+        elif (st["dir_emits"] <= HSCROLL_ZOOM_WEAK_MAX_EMITS
+              and st["extra"] is None):
+            st["opp_sm"] += pt_abs
+            if st["opp_sm"] >= HSCROLL_ZOOM_WEAK_FLIP_PT:
+                if now - st["last_emit_t"] >= HSCROLL_ZOOM_PUMP_GAP_S - 1e-9:
+                    self._hscroll_zoom_set_dir_and_emit(st, now, d, out)
+                else:
+                    st["extra"] = (st["last_emit_t"] + HSCROLL_ZOOM_PUMP_GAP_S, d)
+                    st["dir"] = d
+                    st["dir_emits"] = 0
+        return out
+
+    def _hscroll_zoom_due_locked(self):
+        st = self._hscroll_zoom_state
+        times = []
+        if st["pend_dir"]:
+            times.append(st["pend_t0"] + HSCROLL_ZOOM_REV_HOLD_S)
+        if st["extra"] is not None:
+            times.append(st["extra"][0])
+        return min(times) if times else None
+
+    def _hscroll_zoom_fire_due_locked(self, now):
+        st = self._hscroll_zoom_state
+        out = []
+        while True:
+            times = []
+            if st["extra"] is not None:
+                times.append((st["extra"][0], 0, "extra"))
+            if st["pend_dir"]:
+                times.append((st["pend_t0"] + HSCROLL_ZOOM_REV_HOLD_S, 1, "pend"))
+            times = [x for x in times if x[0] <= now + 1e-9]
+            if not times:
+                break
+            times.sort()
+            _, _, kind = times[0]
+            if kind == "extra":
+                _, d = st["extra"]
+                st["extra"] = None
+                if d == st["dir"]:
+                    self._hscroll_zoom_emit_now(st, now, d, out)
+            else:
+                close_t = st["pend_t0"] + HSCROLL_ZOOM_REV_HOLD_S
+                pd = st["pend_dir"]
+                old_support = -st["pend_sm_net"]
+                self._hscroll_zoom_clear_pend(st)
+                if (old_support >= HSCROLL_ZOOM_VETO_PT
+                        and st["dir"] != 0 and st["dir"] != pd):
+                    # Net old-direction smooth travel outweighs the lone bounce
+                    # detent: keep run direction and do not emit an inverse step.
+                    if close_t - st["last_emit_t"] >= HSCROLL_ZOOM_PUMP_GAP_S - 1e-9:
+                        self._hscroll_zoom_emit_now(st, close_t, st["dir"], out)
+                else:
+                    self._hscroll_zoom_set_dir_and_emit(st, close_t, pd, out)
+        return out
+
+    def _sync_hscroll_zoom_timer_locked(self, now):
+        st = self._hscroll_zoom_state
+        due = self._hscroll_zoom_due_locked()
+        cur = st.get("timer")
+        if due is None:
+            if cur is not None:
+                try:
+                    cur.cancel()
+                except Exception:
+                    pass
+            st["timer"] = None
+            st["timer_due"] = None
+            st["gen"] += 1
+            return
+        if cur is not None and st.get("timer_due") is not None \
+                and abs(st["timer_due"] - due) < 1e-9:
+            return
+        if cur is not None:
+            try:
+                cur.cancel()
+            except Exception:
+                pass
+        st["gen"] += 1
+        gen = st["gen"]
+        timer = threading.Timer(
+            max(0.0, due - now),
+            lambda: self._hscroll_zoom_timer_fired(gen),
+        )
+        timer.daemon = True
+        st["timer"] = timer
+        st["timer_due"] = due
+        timer.start()
+
+    def _hscroll_zoom_timer_fired(self, gen):
+        with self._hscroll_zoom_lock:
+            st = self._hscroll_zoom_state
+            if gen != st["gen"] or not self._enabled:
+                return
+            st["timer"] = None
+            st["timer_due"] = None
+            now = time.time()
+            due_t = self._hscroll_zoom_due_locked()
+            fire_at = now
+            if due_t is not None and due_t <= now + 1e-9:
+                fire_at = due_t
+            actions = self._hscroll_zoom_fire_due_locked(fire_at)
+            self._sync_hscroll_zoom_timer_locked(now)
+        self._emit_hscroll_zoom_dirs(actions)
 
     def _hscroll_step(self, raw_value):
         """Horizontal (thumb wheel/volume) scroll step (raw, unmultiplied)."""
@@ -1518,6 +1855,17 @@ class Engine:
 
     def _on_connection_change(self, connected):
         connection_changed = connected != self._last_connection_state
+        wired_device = self.connected_device if connected else None
+        last_wired_device = getattr(self, "_last_wired_device", None)
+        self._last_wired_device = wired_device
+        # HID++ <-> plain-HID handover keeps input_ready True while the active
+        # device changes: re-wire per-device bindings just like a reconnect.
+        device_changed = (
+            connected
+            and not connection_changed
+            and wired_device is not None
+            and wired_device is not last_wired_device
+        )
         hid_features_ready = self.hid_features_ready
         hid_features_changed = hid_features_ready != self._last_hid_features_ready
         if connection_changed:
@@ -1539,6 +1887,11 @@ class Engine:
             if self._battery_poll_thread is not None:
                 self._battery_poll_thread.join(timeout=5)
                 self._battery_poll_thread = None
+        elif device_changed:
+            with self._lock:
+                self._reset_bindings()
+                self._setup_hooks(defer_wheel_invert=True)
+            self._schedule_wheel_invert_apply(force=True)
         self._last_hid_features_ready = hid_features_ready
         if self._connection_change_cb:
             try:
@@ -1699,10 +2052,19 @@ class Engine:
     # Public API
     # ------------------------------------------------------------------
     def set_dpi(self, dpi_value):
-        """Send DPI change to the mouse via HID++."""
+        """Send DPI change to the mouse via HID++.
+
+        Only HID++ devices have software DPI control. A plain HID mouse can
+        still store the value (it clamps against the profile's range) but the
+        sensor is not programmable, so no write is attempted -- and no 3 s
+        listener timeout is spent waiting for one.
+        """
         dpi = clamp_dpi(dpi_value, self.connected_device)
         self.cfg.setdefault("settings", {})["dpi"] = dpi
         save_config(self.cfg)
+        if not self.hid_features_ready:
+            print("[Engine] No HID++ device — DPI stored, not applied")
+            return False
         # Try via the hook's HidGestureListener
         hg = self.hook._hid_gesture
         if hg:
@@ -1878,6 +2240,7 @@ class Engine:
 
     def stop(self):
         self._release_held_modifiers()
+        self._reset_hscroll_zoom(clear_actions=False)
         if self._ring:
             self._ring.shutdown()
             self._ring = None

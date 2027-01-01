@@ -101,6 +101,197 @@ GENERIC_MOUSE_LAYOUT = {
     "hotspots": [],
 }
 
+# Interactive layout for plain HID mice (no HID++).  Only the buttons such a
+# mouse can actually send get hotspots: middle, back and forward (matching
+# GENERIC_BUTTONS and GENERIC_MOUSE_PROFILE).  Positions follow
+# images/icons/mouse-simple.svg: the body spans x 0.19-0.81 with the wheel at
+# x 0.5, y 0.25-0.44.
+GENERIC_MOUSE_BUTTONS_LAYOUT = {
+    "key": "generic_mouse_buttons",
+    "label": "Generic 5-button mouse",
+    "image_asset": "icons/mouse-simple.svg",
+    "image_width": 260,
+    "image_height": 260,
+    "interactive": True,
+    "manual_selectable": True,
+    "note": (
+        "Plain HID mouse: buttons are remapped through the OS mouse hook. "
+        "No gesture button, no software DPI, no battery."
+    ),
+    "hotspots": [
+        {
+            "buttonKey": "middle",
+            "label": "Middle button",
+            "summaryType": "mapping",
+            "normX": 0.50,
+            "normY": 0.34,
+            "labelSide": "right",
+            "labelOffX": 140,
+            "labelOffY": -20,
+        },
+        {
+            "buttonKey": "xbutton1",
+            "label": "Back button",
+            "summaryType": "mapping",
+            "normX": 0.27,
+            "normY": 0.48,
+            "labelSide": "left",
+            "labelOffX": -180,
+            "labelOffY": -20,
+        },
+        {
+            "buttonKey": "xbutton2",
+            "label": "Forward button",
+            "summaryType": "mapping",
+            "normX": 0.27,
+            "normY": 0.62,
+            "labelSide": "left",
+            "labelOffX": -180,
+            "labelOffY": 30,
+        },
+    ],
+}
+
+# Tecknet TK-MS029: original AI-generated illustration created for Mouser
+# with OpenAI image generation (no logos or text, transparent background),
+# saved as images/tecknet-mice/ms029/mouse.png (1586x971 RGBA).  Wide landscape
+# three-quarter view matching the real TK-MS029 shape and pose (nose on the
+# left, main wheel on the left button shelf, large metallic side thumbwheel on
+# the thumb hump above the side buttons, palm rest to the right).  Hotspot
+# centres were measured on the 1586x971 PNG: main wheel (376, 392), back
+# side button (1068, 435), forward side button (912, 534), side thumbwheel
+# (966, 321).  Side button identities were verified on real TK-MS029 BT1
+# hardware over BLE on macOS: the pill at (1068, 435) sends Quartz button 3
+# (xbutton1, Back, HID button 4 / 0x08) and the pill at (912, 534) sends
+# Quartz button 4 (xbutton2, Forward, HID button 5 / 0x10).  Nose points
+# down-left, so (912, 534) is nearer the nose and (1068, 435) nearer the palm.
+#
+# Button set covers the four controls remappable on this mouse: wheel click,
+# back/forward, and horizontal scroll from the thumbwheel.  The side wheel
+# reports AC Pan, which macOS delivers as a plain horizontal scroll event,
+# so it is remapped through the same OS hook path as the buttons.  The layout
+# box uses image_width=460 like the landscape MX family layout and centres in
+# the 420 px tall MousePage image area, with label placement mirroring the MX
+# page (Middle/Forward labels on the left, Horizontal scroll/Back on the right).
+TECKNET_MS029_LAYOUT = {
+    "key": "tecknet_ms029",
+    "label": "Tecknet MS029",
+    "image_asset": "tecknet-mice/ms029/mouse.png",
+    "image_width": 460,
+    "image_height": 282,
+    "interactive": True,
+    "manual_selectable": True,
+    "note": (
+        "Plain HID mouse: the wheel click, the two side buttons and the side "
+        "scroll wheel are remapped through the OS mouse hook. No gesture "
+        "button, no software DPI, no battery."
+    ),
+    "hotspots": [
+        {
+            "buttonKey": "middle",
+            "label": "Middle button",
+            "summaryType": "mapping",
+            "normX": 0.2371,
+            "normY": 0.4037,
+            "labelSide": "left",
+            "labelOffX": -105,
+            "labelOffY": -10,
+        },
+        {
+            "buttonKey": "xbutton2",
+            "label": "Forward button",
+            "summaryType": "mapping",
+            "normX": 0.575,
+            "normY": 0.5499,
+            "labelSide": "left",
+            "labelOffX": -130,
+            "labelOffY": 35,
+        },
+        {
+            "buttonKey": "xbutton1",
+            "label": "Back button",
+            "summaryType": "mapping",
+            "normX": 0.6734,
+            "normY": 0.448,
+            "labelSide": "right",
+            "labelOffX": 160,
+            "labelOffY": 10,
+        },
+        {
+            "buttonKey": "hscroll_left",
+            "label": "Horizontal scroll",
+            "summaryType": "hscroll",
+            "normX": 0.6091,
+            "normY": 0.3306,
+            "labelSide": "right",
+            "labelOffX": 190,
+            "labelOffY": -35,
+            "isHScroll": True,
+        },
+    ],
+}
+
+# Tecknet TK-GM011 (VID 0x32C2 / PID 0x0027 "2.4G Wireless Receiver").  Wide
+# landscape three-quarter pose matching the real shell (nose at the left, thumb
+# rest and side buttons facing the viewer, palm rest to the right), generated
+# for Mouser on a transparent background like the MS029 artwork.  Hotspot
+# centres were measured on the 1672x941 PNG: main wheel (480, 415), forward
+# side button (980, 595), back side button (1140, 525).  Live reports captured
+# from the receiver confirmed the side pills are HID buttons 4 and 5 (Back and
+# Forward); the longer paddle above them is the Fire button, which the mouse
+# fires as a firmware triple left-click, so it has no hotspot of its own.
+#
+# Button set covers the three controls this mouse lets the host remap: wheel
+# click plus the two side buttons.  There is no horizontal wheel (the
+# receiver's AC Pan usage is never emitted) and no sixth button event.
+TECKNET_GM011_LAYOUT = {
+    "key": "tecknet_gm011",
+    "label": "Tecknet GM011",
+    "image_asset": "tecknet-mice/gm011/mouse.png",
+    "image_width": 460,
+    "image_height": 259,
+    "interactive": True,
+    "manual_selectable": True,
+    "note": (
+        "Plain HID gaming mouse: the wheel click and the two side buttons are "
+        "remapped through the OS mouse hook. The Fire button is a firmware "
+        "triple left-click, and DPI/lighting are set on the mouse: no software "
+        "DPI, no battery."
+    ),
+    "hotspots": [
+        {
+            "buttonKey": "middle",
+            "label": "Middle button",
+            "summaryType": "mapping",
+            "normX": 0.2871,
+            "normY": 0.4410,
+            "labelSide": "left",
+            "labelOffX": -105,
+            "labelOffY": -10,
+        },
+        {
+            "buttonKey": "xbutton2",
+            "label": "Forward button",
+            "summaryType": "mapping",
+            "normX": 0.5861,
+            "normY": 0.6323,
+            "labelSide": "left",
+            "labelOffX": -130,
+            "labelOffY": 35,
+        },
+        {
+            "buttonKey": "xbutton1",
+            "label": "Back button",
+            "summaryType": "mapping",
+            "normX": 0.6818,
+            "normY": 0.5579,
+            "labelSide": "right",
+            "labelOffX": 160,
+            "labelOffY": 10,
+        },
+    ],
+}
+
 MX_ANYWHERE_LAYOUT = {
     "key": "mx_anywhere",
     "label": "MX Anywhere family",
@@ -213,6 +404,9 @@ DEVICE_LAYOUTS = {
     "mx_anywhere": MX_ANYWHERE_LAYOUT,
     "mx_vertical": MX_VERTICAL_LAYOUT,
     "generic_mouse": GENERIC_MOUSE_LAYOUT,
+    "generic_mouse_buttons": GENERIC_MOUSE_BUTTONS_LAYOUT,
+    "tecknet_ms029": TECKNET_MS029_LAYOUT,
+    "tecknet_gm011": TECKNET_GM011_LAYOUT,
     **LOGI_DEVICE_LAYOUTS,
 }
 

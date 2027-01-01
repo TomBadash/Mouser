@@ -90,6 +90,33 @@ def _print_startup_times():
 LINUX_DESKTOP_FILE_BASENAME = "io.github.tombadash.mouser"
 WINDOWS_APP_USER_MODEL_ID = "TomBadash.Mouser"
 
+_CLI_USAGE = """usage: Mouser [options]
+
+Mouser - MX Master 3S gesture/button controller for Windows, macOS and Linux.
+
+options:
+  -h, --help            show this help message and exit
+  --hid-backend NAME    force HID backend (auto, hidapi, iokit)
+  --start-hidden        start minimized to the tray
+  --show-window         force the main window to be shown
+  --mouser-apply-update PATH
+                        internal: apply a staged Windows update from state file
+"""
+
+
+def _write_cli_usage():
+    """Write usage text to stdout fd 1.
+
+    PyInstaller's ``console=False`` bootloader discards ``sys.stdout`` on
+    packaged apps, so write fd 1 directly and fall back to ``print`` if fd 1
+    is not writable.
+    """
+    try:
+        os.write(1, _CLI_USAGE.encode("utf-8"))
+    except OSError:
+        print(_CLI_USAGE, end="")
+        sys.stdout.flush()
+
 
 def _parse_cli_args(argv):
     qt_argv = [argv[0]]
@@ -99,6 +126,9 @@ def _parse_cli_args(argv):
     i = 1
     while i < len(argv):
         arg = argv[i]
+        if arg in ("-h", "--help"):
+            _write_cli_usage()
+            raise SystemExit(0)
         if arg == "--hid-backend":
             if i + 1 >= len(argv):
                 raise SystemExit("Missing value for --hid-backend (expected: auto, hidapi, iokit)")
@@ -1622,6 +1652,18 @@ def main():
 
     if launch_hidden and not backend.hideMenuBarIcon and QSystemTrayIcon.isSystemTrayAvailable():
         _schedule_tray_minimized_notice(tray, locale_mgr)
+
+    # macOS: keep keyboard-layout cache fresh on the main thread (TIS asserts
+    # the main dispatch queue); pre-warm before engine starts in the event loop.
+    if sys.platform == "darwin":
+        from core.key_simulator import refresh_macos_keyboard_layout_cache
+
+        _layout_cache_timer = QTimer()
+        _layout_cache_timer.setInterval(1500)
+        _layout_cache_timer.timeout.connect(refresh_macos_keyboard_layout_cache)
+        _layout_cache_timer.start()
+        app._layout_cache_timer = _layout_cache_timer
+        refresh_macos_keyboard_layout_cache()
 
     # ── Run ────────────────────────────────────────────────────
     try:

@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 
-from core.mouse_hook_base import BaseMouseHook, HidGestureListener
+from core.mouse_hook_base import BaseMouseHook, HidGestureListener, extra_button_event
 from core.mouse_hook_types import MouseEvent, hscroll_event_type
 from core.mouse_hook_types import vscroll_event_type
 
@@ -50,6 +50,37 @@ _BTN_TO_GESTURE_OWNER = {
     _BTN_BACK: "xbutton1",
     _BTN_FORWARD: "xbutton2",
 }
+# Default press/release event types for the button numbers every mouse has.
+_OTHER_BTN_EVENTS = {
+    _BTN_MIDDLE: (MouseEvent.MIDDLE_DOWN, MouseEvent.MIDDLE_UP),
+    _BTN_BACK: (MouseEvent.XBUTTON1_DOWN, MouseEvent.XBUTTON1_UP),
+    _BTN_FORWARD: (MouseEvent.XBUTTON2_DOWN, MouseEvent.XBUTTON2_UP),
+}
+# Extra Quartz button numbers -> config button key.  Some mice report their DPI
+# button as a plain OS button number; the event is only remapped when the
+# connected device's profile advertises that button, otherwise the same number
+# on an unrelated mouse is left alone (see docs/teknet-port.md).
+_EXTRA_BTN_KEYS = {
+    5: "dpi_switch",
+}
+
+
+def other_button_event(btn, pressed, supported_buttons=()):
+    """MouseEvent for a Quartz "other" button press/release, or ``None``.
+
+    ``supported_buttons`` are the connected device's advertised config button
+    keys; an extra button number is only resolved when the device claims it.
+    ``None`` means the tap must leave the event untouched.
+    """
+    pair = _OTHER_BTN_EVENTS.get(btn)
+    if pair is not None:
+        return MouseEvent(pair[0] if pressed else pair[1])
+    key = _EXTRA_BTN_KEYS.get(btn)
+    if key is not None and key in (supported_buttons or ()):
+        return extra_button_event(key, pressed)
+    return None
+
+
 _SCROLL_INVERT_MARKER = 0x4D4F5553
 _INJECTED_EVENT_MARKER = 0x4D4F5554
 _SHIFT_WHEEL_HSCROLL_MARKER = 0x4D4F5556
@@ -292,6 +323,7 @@ class MouseHook(BaseMouseHook):
             # Logitech to another machine while Mouser keeps running on
             # this one.
             if not self._should_intercept_events():
+                self._wake_device_presence_from_input()
                 hg = self._hid_gesture
                 if hg is not None:
                     try:
@@ -360,15 +392,11 @@ class MouseHook(BaseMouseHook):
                     # Armed as a gesture pad -- swallow the press; motion feeds
                     # the recognizer and the release resolves it.
                     return None
-                if btn == _BTN_MIDDLE:
-                    mouse_event = MouseEvent(MouseEvent.MIDDLE_DOWN)
-                    should_block = MouseEvent.MIDDLE_DOWN in self._blocked_events
-                elif btn == _BTN_BACK:
-                    mouse_event = MouseEvent(MouseEvent.XBUTTON1_DOWN)
-                    should_block = MouseEvent.XBUTTON1_DOWN in self._blocked_events
-                elif btn == _BTN_FORWARD:
-                    mouse_event = MouseEvent(MouseEvent.XBUTTON2_DOWN)
-                    should_block = MouseEvent.XBUTTON2_DOWN in self._blocked_events
+                mouse_event = other_button_event(
+                    btn, True, self._supported_button_keys()
+                )
+                if mouse_event is not None:
+                    should_block = mouse_event.event_type in self._blocked_events
 
             elif event_type == Quartz.kCGEventOtherMouseUp:
                 btn = Quartz.CGEventGetIntegerValueField(
@@ -385,15 +413,11 @@ class MouseHook(BaseMouseHook):
                     # owner-button up while armed -> resolve and swallow.
                     self.release_button_gesture(owner)
                     return None
-                if btn == _BTN_MIDDLE:
-                    mouse_event = MouseEvent(MouseEvent.MIDDLE_UP)
-                    should_block = MouseEvent.MIDDLE_UP in self._blocked_events
-                elif btn == _BTN_BACK:
-                    mouse_event = MouseEvent(MouseEvent.XBUTTON1_UP)
-                    should_block = MouseEvent.XBUTTON1_UP in self._blocked_events
-                elif btn == _BTN_FORWARD:
-                    mouse_event = MouseEvent(MouseEvent.XBUTTON2_UP)
-                    should_block = MouseEvent.XBUTTON2_UP in self._blocked_events
+                mouse_event = other_button_event(
+                    btn, False, self._supported_button_keys()
+                )
+                if mouse_event is not None:
+                    should_block = mouse_event.event_type in self._blocked_events
 
             elif event_type == Quartz.kCGEventScrollWheel:
                 source_marker = Quartz.CGEventGetIntegerValueField(
@@ -513,7 +537,13 @@ class MouseHook(BaseMouseHook):
 
     def _resume_recovery_worker(self):
         time.sleep(self._RESUME_RECONNECT_DELAY_S)
-        if not self._running or not self._device_connected:
+        if not self._running:
+            return
+        # Plain-HID mice reconnect over BLE/USB without HID++; wake presence
+        # even while _device_connected is still False so the watcher leaves
+        # its 30 s idle backoff and picks up the re-enumerated device.
+        self._wake_device_presence()
+        if not self._device_connected:
             return
         hg = self._hid_gesture
         if hg is None:
@@ -540,6 +570,7 @@ class MouseHook(BaseMouseHook):
                     f"{'OK' if ok else 'FAILED — may need restart'}",
                     flush=True,
                 )
+            self._wake_device_presence()
             if hg and reconnect:
                 hg.force_reconnect()
 
@@ -663,6 +694,7 @@ class MouseHook(BaseMouseHook):
         self._dispatch_thread.start()
 
         self._start_hid_listener()
+        self._start_device_presence()
         self._register_wake_observer()
         return True
 

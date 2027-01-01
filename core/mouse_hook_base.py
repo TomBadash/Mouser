@@ -11,6 +11,8 @@ try:
 except Exception:
     HidGestureListener = None
 
+from core.device_presence import DevicePresenceWatcher
+from core.device_profiles import profile_to_device_info
 from core.gesture_recognizer import GestureRecognizer
 from core.logi_devices import DPI_SWITCH_CIDS
 from core.mouse_hook_types import HidRuntimeState, MouseEvent, format_debug_details
@@ -39,6 +41,29 @@ _BUTTON_SWIPE_EVENTS = {
     "up": MouseEvent.BUTTON_SWIPE_UP,
     "down": MouseEvent.BUTTON_SWIPE_DOWN,
 }
+
+# Extra OS-level buttons (beyond middle/back/forward) reuse an existing config
+# button key instead of adding config surface: the key already carries the
+# user's mapping, its named action and per-device layout overrides, so a mouse
+# whose DPI button shows up as a plain OS button number gains remapping for
+# free.  Each platform maps its own button identity (Quartz button number,
+# evdev key code) onto these keys -- see ``extra_button_event``.
+EXTRA_BUTTON_KEY_EVENTS = {
+    "dpi_switch": (MouseEvent.DPI_SWITCH_DOWN, MouseEvent.DPI_SWITCH_UP),
+}
+
+
+def extra_button_event(button_key, pressed):
+    """MouseEvent for an extra OS button press/release, or ``None``.
+
+    ``button_key`` is a config button key (``BUTTON_NAMES``); ``None`` means
+    the key has no press/release pair to map, so the caller passes the event
+    through untouched.
+    """
+    pair = EXTRA_BUTTON_KEY_EVENTS.get(button_key)
+    if pair is None:
+        return None
+    return MouseEvent(pair[0] if pressed else pair[1])
 
 # Which button of the settings page an event belongs to, and whether it went
 # down. A wheel tilt or turn has no release.
@@ -141,6 +166,13 @@ class BaseMouseHook:
             on_debug=self._emit_gesture_event,
         )
         self._connected_device = None
+        # Non-HID++ device reported by core/device_presence.py (plain HID
+        # mice). Kept apart from ``_connected_device`` so HID++ always wins
+        # when both are present, and so disconnect of one never clears the
+        # other.
+        self._device_presence = None
+        self._profile_device = None
+        self._device_state_lock = threading.RLock()
         self._dispatch_queue = None
         # ── Liveness watchdog state (see _liveness_watchdog_loop) ─────────
         self._last_os_mouse_activity_at = 0.0
@@ -221,7 +253,11 @@ class BaseMouseHook:
         the mouse is demonstrably in use. Returns True if a probe was asked
         for (test seam)."""
         hg = self._hid_gesture
-        if hg is None or not self._device_connected:
+        if (
+            hg is None
+            or not self._device_connected
+            or not self._hid_device_connected()
+        ):
             return False
         ping = getattr(hg, "request_liveness_ping", None)
         silence_of = getattr(hg, "seconds_since_last_report", None)
@@ -525,6 +561,22 @@ class BaseMouseHook:
             connected_device=self._connected_device,
         )
 
+    def device_supports_button(self, button_key) -> bool:
+        """True when the connected device advertises this config button key.
+
+        Extra OS buttons (a plain button number, an evdev key code) only mean
+        something for hardware that has them.  Checking the connected device's
+        advertised buttons keeps the event a pass-through on every other mouse
+        -- including the generic fallback device, which claims only the three
+        buttons every mouse has.
+        """
+        return button_key in self._supported_button_keys()
+
+    def _supported_button_keys(self):
+        """Config button keys the connected device advertises (() when none)."""
+        buttons = getattr(self._connected_device, "supported_buttons", None)
+        return tuple(buttons or ())
+
     def _should_intercept_events(self) -> bool:
         """True only when the platform hook should block, remap, or dispatch
         OS-level mouse events to the engine.
@@ -547,9 +599,23 @@ class BaseMouseHook:
         return self._connected_device is not None
 
     def dump_device_info(self):
+        """Describe the connected device for the "Copy device info" button.
+
+        The HID++ listener owns the richest report, but a plain HID mouse
+        (profiled in ``core/device_profiles.py``) is tracked by the hook
+        itself with no listener device behind it, so it falls back to the
+        connected-device record.  Returning None here is what surfaces
+        "No device connected" in the UI, so the fallback matters.
+        """
         hg = getattr(self, "_hid_gesture", None)
         if hg and hasattr(hg, "dump_device_info"):
-            return hg.dump_device_info()
+            info = hg.dump_device_info()
+            if info:
+                return info
+        device = self._connected_device
+        dump = getattr(device, "dump_device_info", None)
+        if dump is not None:
+            return dump()
         return None
 
     def _set_device_connected(self, connected):
@@ -561,6 +627,19 @@ class BaseMouseHook:
         if self._connection_change_cb:
             try:
                 self._connection_change_cb(connected)
+            except Exception:
+                pass
+
+    def _notify_connected_device_changed(self):
+        """Notify engine/UI that the active device changed while still connected.
+
+        Used on HID++ <-> plain-HID handovers where ``_device_connected`` stays
+        True: ``_set_device_connected`` deduplicates on the boolean alone, which
+        would leave Engine bindings and the UI layout on the old mouse.
+        """
+        if self._connection_change_cb:
+            try:
+                self._connection_change_cb(True)
             except Exception:
                 pass
 
@@ -641,7 +720,13 @@ class BaseMouseHook:
                 print(f"[MouseHook] callback error: {exc}")
 
     def _hid_gesture_available(self):
-        return self._hid_gesture is not None and self._device_connected
+        """True only while the HID++ listener actually holds a device.
+
+        Previously this read ``_device_connected``, which used to imply HID++.
+        With plain-HID devices connected (no HID++) that no longer holds, so
+        ask the listener directly.
+        """
+        return self._hid_device_connected()
 
     def _build_extra_diverts(self):
         extra = {}
@@ -695,21 +780,151 @@ class BaseMouseHook:
         return self._hid_gesture
 
     def _stop_hid_listener(self):
+        self._stop_device_presence()
         if self._hid_gesture:
             self._hid_gesture.stop()
             self._hid_gesture = None
 
     def _on_hid_connect(self):
-        self._connected_device = (
-            self._hid_gesture.connected_device if self._hid_gesture else None
-        )
-        self._gesture_via_sense_panel = bool(
-            getattr(self._connected_device, "gesture_via_sense_panel", False)
-        )
-        self._set_device_connected(True)
+        with self._device_state_lock:
+            prev = self._connected_device
+            new_device = (
+                self._hid_gesture.connected_device if self._hid_gesture else None
+            )
+            self._connected_device = new_device
+            self._gesture_via_sense_panel = bool(
+                getattr(new_device, "gesture_via_sense_panel", False)
+            )
+            swapped = self._device_connected and new_device is not prev
+        if swapped:
+            self._notify_connected_device_changed()
+        else:
+            self._set_device_connected(True)
+        self._wake_device_presence()
 
     def _on_hid_disconnect(self):
-        self._connected_device = None
+        with self._device_state_lock:
+            prev = self._connected_device
+            profile_device = self._profile_device
+            self._connected_device = profile_device
+            swapped = (
+                profile_device is not None
+                and self._device_connected
+                and profile_device is not prev
+            )
+        if profile_device is not None:
+            # A plain HID mouse is still attached: hand the connection over
+            # to it instead of reporting the app as disconnected.
+            if swapped:
+                self._notify_connected_device_changed()
+            else:
+                self._set_device_connected(True)
+        else:
+            self._set_device_connected(False)
+        self._wake_device_presence()
+
+    # ── Plain HID (non-HID++) device presence ──────────────────────────
+    def _start_device_presence(self):
+        """Start polling for non-HID++ mice (see core/device_presence.py).
+
+        Runs alongside the HID++ listener rather than replacing it: a Logitech
+        mouse always wins, this is the fallback that makes a plain HID mouse
+        usable at all.  Polling is paused (``should_poll``) while a Logitech
+        HID++ device is connected so Logitech-only machines see zero extra
+        hidapi traffic.
+        """
+        if self._device_presence is not None:
+            return
+        watcher = DevicePresenceWatcher(
+            on_present=self._on_profile_device_present,
+            on_gone=self._on_profile_device_gone,
+            should_poll=lambda: not self._hid_device_connected(),
+        )
+        if not watcher.start():
+            return
+        self._device_presence = watcher
+
+    def _stop_device_presence(self):
+        watcher = self._device_presence
+        self._device_presence = None
+        if watcher is not None:
+            watcher.stop()
+
+    def _wake_device_presence(self):
+        """Wake the non-HID++ presence poller after a HID++ state change."""
+        watcher = self._device_presence
+        if watcher is not None:
+            wake = getattr(watcher, "wake", None)
+            if wake is not None:
+                try:
+                    wake()
+                except Exception:
+                    pass
+
+    def _wake_device_presence_from_input(self):
+        """Wake plain-HID presence polling from a pass-through input event.
+
+        Counterpart to ``hg.wake_connect()`` on Logitech: while no device is
+        connected, OS mouse events pass through the tap/hook; forwarding a
+        throttled nudge to ``DevicePresenceWatcher`` keeps a woken plain-HID
+        mouse from waiting out the 30 s empty-poll backoff before remapping
+        resumes.  Only sets the watcher's wake event -- never enumerates on
+        the calling (event-callback) thread.
+        """
+        watcher = getattr(self, "_device_presence", None)
+        if watcher is not None:
+            wake_input = getattr(watcher, "wake_from_input", None)
+            if wake_input is not None:
+                try:
+                    wake_input()
+                except Exception:
+                    pass
+
+    def _hid_device_connected(self):
+        hg = self._hid_gesture
+        return hg is not None and getattr(hg, "connected_device", None) is not None
+
+    def _on_profile_device_present(self, profile, ref):
+        """Presence watcher callback (runs on the watcher thread)."""
+        profile_device = profile_to_device_info(
+            profile,
+            vendor_id=getattr(ref, "vendor_id", None),
+            product_id=getattr(ref, "product_id", None),
+            product_name=getattr(ref, "product_string", None),
+            transport=getattr(ref, "transport", None),
+            source="hid-enumerate",
+        )
+        with self._device_state_lock:
+            self._profile_device = profile_device
+            if self._hid_device_connected():
+                # HID++ device already owns the connection.
+                return
+            prev = self._connected_device
+            self._connected_device = profile_device
+            self._gesture_via_sense_panel = False
+            swapped = self._device_connected and profile_device is not prev
+        vid = getattr(ref, "vendor_id", None)
+        pid = getattr(ref, "product_id", None)
+        try:
+            ids = f"VID {int(vid):#06x} PID {int(pid):#06x}"
+        except (TypeError, ValueError):
+            ids = ""
+        print(
+            f"[DevicePresence] Plain HID device connected: "
+            f"{profile_device.display_name}"
+            + (f" ({ids})" if ids else "")
+        )
+        if swapped:
+            self._notify_connected_device_changed()
+        else:
+            self._set_device_connected(True)
+
+    def _on_profile_device_gone(self, profile, ref):
+        with self._device_state_lock:
+            self._profile_device = None
+            if self._hid_device_connected():
+                return
+            self._connected_device = None
         self._set_device_connected(False)
 
     def _on_hid_wake(self):

@@ -202,8 +202,11 @@ Reconnect the mouse, then start Mouser with `./Mouser`. You do not need to run i
 | **G502 family** | ✅ Full: middle, back, forward, wheel tilt and DPI |
 | **Other G series mice** (G203, G304, G603, G703 and similar) | 🔎 Middle, back and forward buttons, and DPI. Not tried on real mice yet. |
 | **Other Logitech mice** | 🔎 Often detected, with the basic buttons |
+| **Tecknet TK-MS029** | 🟡 Wheel click, both side buttons and side-wheel horizontal scroll, on an illustration of the mouse. No gesture, DPI or battery controls — see below. |
 
 "Full" means Mouser shows a picture of your mouse and you can set each button it supports by clicking it.
+
+**Mice that are not Logitech** are read as plain HID devices, so Mouser can only remap the buttons the mouse itself sends. They have no gesture button, no battery readout, and their DPI is changed on the mouse — Mouser stores your DPI preference but cannot apply it (software DPI needs HID++). A Tecknet TK-MS029 (vendor 0x25A7 with product 0xFAA0, or a product name containing `tk-ms029`, and — on macOS and Windows — behind its 2.4 GHz receiver on product 0xFA61 only when the HID report descriptor shows the same buttons and horizontal wheel) is recognised by itself and shown on an illustration of the mouse: the wheel click, both side buttons and the sideways scroll from the side wheel can each be set — the same control set an MX Master 3S offers, minus its gesture button. Its DPI is set on the mouse only. Any remappable button on a supported mouse can run any action Mouser itself supports. On an already connected mouse you can also pick the **Generic 5-button mouse** layout by hand.
 
 **Yours is missing or not quite right?** You can help without writing code: in Mouser, click **Copy device info** below the mouse and paste it into a [device request](https://github.com/TomBadash/Mouser/issues/new?template=device_request.yml).
 

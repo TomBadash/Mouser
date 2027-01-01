@@ -252,6 +252,328 @@ class EngineHorizontalScrollTests(unittest.TestCase):
                                             raw_data=1, timestamp=1.0 + i))
                 self.assertEqual(execute_action_mock.call_count, expected)
 
+    # Real TK-MS029 passive capture with macOS scroll acceleration disabled
+    # (HIDMouseScrollAcceleration = 0 on device): 5 slow away (R) clicks, 5 slow
+    # toward (L) clicks, then 2 R + 2 L clicks. Follow-up smooth packets arrive
+    # within 24-75 ms of a detent with same sign. Tuples: (dt_s, 'L'/'R', |h|).
+    _REAL_ACCEL_OFF_TRACE = [
+        (0.000000, 'R', 0.100006),
+        (0.637300, 'R', 0.100006),
+        (1.372400, 'R', 0.100006),
+        (1.396400, 'R', 0.918289),
+        (2.248500, 'R', 0.100006),
+        (3.270000, 'R', 0.100006),
+        (6.614000, 'L', 0.100006),
+        (6.688900, 'L', 0.461304),
+        (7.485500, 'L', 0.100006),
+        (9.037700, 'L', 0.100006),
+        (9.930200, 'L', 0.100006),
+        (10.659500, 'L', 0.100006),
+        (16.172600, 'R', 0.100006),
+        (17.101900, 'R', 0.100006),
+        (18.719500, 'L', 0.100006),
+        (18.735900, 'L', 0.994751),
+        (19.455500, 'L', 0.100006),
+    ]
+
+    def _replay_zoom_trace(self, trace, left_action="zoom_in", right_action="zoom_out"):
+        engine = self._make_engine(hscroll_threshold=0.1)
+        handlers = {
+            MouseEvent.HSCROLL_LEFT: engine._make_hscroll_handler(left_action),
+            MouseEvent.HSCROLL_RIGHT: engine._make_hscroll_handler(right_action),
+        }
+        emitted = []
+        with (
+            patch("core.engine.execute_action") as execute_action_mock,
+            patch("core.engine.execute_hscroll_zoom_step", create=True) as step_mock,
+        ):
+            step_mock.side_effect = lambda action: emitted.append(action)
+            for dt, side, mag in trace:
+                event_type = MouseEvent.HSCROLL_LEFT if side == "L" else MouseEvent.HSCROLL_RIGHT
+                handlers[event_type](SimpleNamespace(
+                    event_type=event_type,
+                    raw_data=mag,
+                    timestamp=1000.0 + dt,
+                ))
+        execute_action_mock.assert_not_called()
+        return emitted
+
+    # Live TK-MS029 test with HIDMouseScrollAcceleration = 0 (15:36-15:37):
+    # 2 tail L clicks, then slow R (zoom_out) clicks interrupted by driver
+    # bounce detents (-0.1) each followed 52 ms / 29 ms later by real R-direction
+    # smooth travel (+2.16 / +3.35 lines). User reported "last roll where zoom
+    # out and trigger some zoom in". Every R-position motion is intended zoom_out.
+    _REAL_BOUNCE_RUN_TRACE = [
+        (-0.615100, 'L', -0.100006),
+        (0.000000, 'L', -0.100006),
+        (0.044100, 'L', -0.727798),
+        (0.569800, 'R', 0.100006),
+        (1.491300, 'L', -0.100006),
+        (1.543300, 'R', 2.161789),
+        (2.932500, 'R', 0.100006),
+        (3.944700, 'R', 0.100006),
+        (4.987300, 'L', -0.100006),
+        (5.016400, 'R', 3.346375),
+        (9.381300, 'R', 0.100006),
+        (10.356800, 'R', 0.100006),
+        (10.377900, 'R', 0.985703),
+        (11.122100, 'R', 0.100006),
+    ]
+
+    # Default macOS acceleration (20480) slow away (R) segment from dual capture:
+    # 5 intended R clicks; click 2 arrives as -0.1 bounce + +3.957 R smooth packet
+    # 14 ms later. Expect pure R (zoom_out), never a bounce-induced zoom_in.
+    _REAL_DEFAULT_ACCEL_AWAY_SLOW = [
+        (0.000000, 'R', 0.100006),
+        (1.165100, 'L', -0.100006),
+        (1.179100, 'R', 3.956863),
+        (2.166800, 'R', 0.100006),
+        (3.238100, 'R', 0.100006),
+        (4.205700, 'R', 0.100006),
+    ]
+
+    def _make_zoom_sim(self, left_action="zoom_in", right_action="zoom_out",
+                       platform="darwin"):
+        from contextlib import ExitStack
+
+        engine = self._make_engine(hscroll_threshold=0.1)
+        sim = {
+            "engine": engine,
+            "clock": 1000.0,
+            "t0": 1000.0,
+            "timers": [],
+            "cancel_count": 0,
+            "emitted": [],
+            "emit_log": [],
+        }
+
+        def make_timer(interval, fn):
+            timer = {
+                "due": sim["clock"] + interval,
+                "fn": fn,
+                "cancelled": False,
+                "started": False,
+            }
+
+            class _FakeTimerObj:
+                daemon = True
+
+                def start(self_inner):
+                    timer["started"] = True
+
+                def cancel(self_inner):
+                    if not timer["cancelled"]:
+                        timer["cancelled"] = True
+                        sim["cancel_count"] += 1
+
+            obj = _FakeTimerObj()
+            obj.timer = timer
+            sim["timers"].append(obj)
+            return obj
+
+        stack = ExitStack()
+        stack.enter_context(patch("sys.platform", platform))
+        stack.enter_context(patch("core.engine.threading.Timer", side_effect=make_timer))
+        exec_action = stack.enter_context(patch("core.engine.execute_action"))
+        sim["exec_action"] = exec_action
+
+        def record_step(action):
+            sim["emitted"].append(action)
+            sim["emit_log"].append((round(sim["clock"] - sim["t0"], 4), action))
+
+        stack.enter_context(patch(
+            "core.engine.execute_hscroll_zoom_step", side_effect=record_step))
+        sim["handlers"] = {
+            MouseEvent.HSCROLL_LEFT: engine._make_hscroll_handler(
+                left_action, MouseEvent.HSCROLL_LEFT),
+            MouseEvent.HSCROLL_RIGHT: engine._make_hscroll_handler(
+                right_action, MouseEvent.HSCROLL_RIGHT),
+        }
+        sim["stack"] = stack
+        return sim
+
+    def _sim_advance_to(self, sim, target_clock):
+        # Fire due fake timers in due-time order until none remain <= target_clock.
+        for _ in range(500):
+            due = [t for t in sim["timers"] if not t.timer["cancelled"]
+                   and t.timer["due"] <= target_clock + 1e-9]
+            if not due:
+                break
+            due.sort(key=lambda t: t.timer["due"])
+            chosen = due[0].timer
+            chosen["cancelled"] = True
+            sim["clock"] = chosen["due"]
+            with patch("time.time", return_value=sim["clock"]):
+                chosen["fn"]()
+        else:
+            self.fail("fake timer loop did not converge")
+        sim["clock"] = max(sim["clock"], target_clock)
+
+    def _sim_send(self, sim, dt, side, mag):
+        t = sim["t0"] + dt
+        self._sim_advance_to(sim, t)
+        event_type = (MouseEvent.HSCROLL_LEFT if side == 'L'
+                      else MouseEvent.HSCROLL_RIGHT)
+        handler = sim["handlers"][event_type]
+        with patch("time.time", return_value=t):
+            handler(SimpleNamespace(
+                event_type=event_type, raw_data=mag, timestamp=t))
+
+    def _replay_zoom_trace(self, trace, left_action="zoom_in", right_action="zoom_out",
+                           tail_s=1.5):
+        sim = self._make_zoom_sim(left_action, right_action, platform="darwin")
+        try:
+            for dt, side, mag in trace:
+                self._sim_send(sim, dt, side, mag)
+            last_dt = trace[-1][0] if trace else 0.0
+            self._sim_advance_to(sim, sim["t0"] + last_dt + tail_s)
+            sim["exec_action"].assert_not_called()
+            return list(sim["emitted"])
+        finally:
+            sim["stack"].close()
+
+    def test_hscroll_zoom_replay_real_accel_off_capture_one_step_per_click(self):
+        emitted = self._replay_zoom_trace(self._REAL_ACCEL_OFF_TRACE)
+        self.assertEqual(
+            emitted,
+            ["zoom_out"] * 5 + ["zoom_in"] * 5 + ["zoom_out"] * 2 + ["zoom_in"] * 2,
+            emitted,
+        )
+
+    def test_hscroll_zoom_respects_swapped_mappings(self):
+        swapped = self._replay_zoom_trace(
+            self._REAL_ACCEL_OFF_TRACE,
+            left_action="zoom_out",
+            right_action="zoom_in",
+        )
+        self.assertEqual(
+            swapped,
+            ["zoom_in"] * 5 + ["zoom_out"] * 5 + ["zoom_in"] * 2 + ["zoom_out"] * 2,
+            swapped,
+        )
+
+    def test_hscroll_zoom_real_bounce_run_never_triggers_zoom_in(self):
+        # Two L clicks close an L run, then pure slow zoom_out roll interrupted
+        # by -0.1 bounce ticks. After the initial 2 L clicks there must be ZERO
+        # zoom_in steps, and all 8 R positions (including both bounced clicks)
+        # must each produce exactly one zoom_out (none swallowed, none doubled).
+        emitted = self._replay_zoom_trace(self._REAL_BOUNCE_RUN_TRACE)
+        self.assertEqual(emitted, ["zoom_in"] * 2 + ["zoom_out"] * 8, emitted)
+
+    def test_hscroll_zoom_default_accel_bounce_during_slow_roll(self):
+        emitted = self._replay_zoom_trace(self._REAL_DEFAULT_ACCEL_AWAY_SLOW)
+        self.assertNotIn("zoom_in", emitted, emitted)
+        self.assertEqual(emitted, ["zoom_out"] * 5, emitted)
+
+    def test_hscroll_zoom_lone_reverse_click_fires_once_after_hold(self):
+        sim = self._make_zoom_sim()
+        try:
+            self._sim_send(sim, 0.0, 'R', 0.100006)
+            self._sim_send(sim, 0.6, 'R', 0.100006)
+            self.assertEqual(sim["emitted"], ["zoom_out", "zoom_out"])
+            # Single slow reverse click with no follow-up travel:
+            self._sim_send(sim, 1.8, 'L', 0.100006)
+            # Flush timers well past the short hold window:
+            self._sim_advance_to(sim, sim["t0"] + 3.0)
+            self.assertEqual(
+                sim["emitted"], ["zoom_out", "zoom_out", "zoom_in"], sim["emit_log"])
+        finally:
+            sim["stack"].close()
+
+    def test_hscroll_zoom_reverse_double_click_both_fire(self):
+        sim = self._make_zoom_sim()
+        try:
+            for dt, side in ((0.0, 'R'), (0.6, 'R'), (1.4, 'L'), (1.6, 'L')):
+                self._sim_send(sim, dt, side, 0.100006)
+            self._sim_advance_to(sim, sim["t0"] + 3.5)
+            self.assertEqual(
+                sim["emitted"],
+                ["zoom_out", "zoom_out", "zoom_in", "zoom_in"],
+                sim["emit_log"],
+            )
+        finally:
+            sim["stack"].close()
+
+    def test_hscroll_zoom_lone_delayed_tail_does_not_double_fire_slow_click(self):
+        # Real capture showed one slow -0.1 click followed 155 ms later by a
+        # -1.16 line smooth tail packet; old 80 ms cooldown emitted 2 presses.
+        trace = [
+            (0.000, 'L', 0.100006),
+            (0.155, 'L', 1.1619),
+        ]
+        emitted = self._replay_zoom_trace(trace)
+        self.assertEqual(emitted, ["zoom_in"], emitted)
+
+    def test_hscroll_zoom_slow_direction_reversal_switches_cleanly(self):
+        trace = [
+            (0.0, 'R', 0.100006),
+            (0.9, 'R', 0.100006),
+            (1.8, 'L', 0.100006),
+            (2.7, 'L', 0.100006),
+            (3.6, 'R', 0.100006),
+        ]
+        emitted = self._replay_zoom_trace(trace)
+        self.assertEqual(emitted, ["zoom_out", "zoom_out", "zoom_in", "zoom_in", "zoom_out"])
+
+    def test_hscroll_zoom_timer_scheduled_and_stale_callback_ignored_after_reset(self):
+        sim = self._make_zoom_sim()
+        engine = sim["engine"]
+        try:
+            self._sim_send(sim, 0.0, 'R', 0.100006)
+            self._sim_send(sim, 0.5, 'L', 0.100006)  # opposite -> hold timer scheduled
+            active = [t for t in sim["timers"] if not t.timer["cancelled"]]
+            self.assertTrue(active, "expected reversal hold timer to be scheduled")
+            stale_fns = [t.timer["fn"] for t in sim["timers"]]
+            emitted_before = list(sim["emitted"])
+
+            # Rebinding / profile reset must cancel pending zoom timers.
+            engine._reset_bindings()
+            for fn in stale_fns:
+                with patch("time.time", return_value=sim["clock"] + 1.0):
+                    fn()
+            self.assertEqual(sim["emitted"], emitted_before, sim["emit_log"])
+            self.assertGreaterEqual(sim["cancel_count"], 1)
+        finally:
+            sim["stack"].close()
+
+    def test_hscroll_zoom_emits_at_most_one_press_per_wheel_event(self):
+        engine = self._make_engine(hscroll_threshold=0.1)
+        left_h = engine._make_hscroll_handler("zoom_in", MouseEvent.HSCROLL_LEFT)
+        right_h = engine._make_hscroll_handler("zoom_out", MouseEvent.HSCROLL_RIGHT)
+        counts = []
+        with (
+            patch("sys.platform", "darwin"),
+            patch("core.engine.execute_hscroll_zoom_step", create=True) as step_mock,
+        ):
+            for i in range(40):
+                before = step_mock.call_count
+                h = left_h if i % 7 < 5 else right_h
+                et = MouseEvent.HSCROLL_LEFT if i % 7 < 5 else MouseEvent.HSCROLL_RIGHT
+                h(SimpleNamespace(event_type=et, raw_data=6.8, timestamp=100.0 + i * 0.1))
+                counts.append(step_mock.call_count - before)
+        self.assertTrue(all(c <= 1 for c in counts), counts)
+
+    def test_hscroll_zoom_non_macos_sends_single_step_per_notch(self):
+        engine = self._make_engine(hscroll_threshold=0.1)
+        left_h = engine._make_hscroll_handler("zoom_in")
+        right_h = engine._make_hscroll_handler("zoom_out")
+        emitted = []
+        with (
+            patch("sys.platform", "win32"),
+            patch("core.engine.execute_hscroll_zoom_step", create=True) as step_mock,
+            patch("core.engine.execute_action") as execute_action_mock,
+        ):
+            step_mock.side_effect = lambda action: emitted.append(action)
+            for i, (event_type, h) in enumerate((
+                (MouseEvent.HSCROLL_LEFT, left_h),
+                (MouseEvent.HSCROLL_RIGHT, right_h),
+                (MouseEvent.HSCROLL_LEFT, left_h),
+                (MouseEvent.HSCROLL_RIGHT, right_h),
+            )):
+                h(SimpleNamespace(event_type=event_type, raw_data=120, timestamp=10.0 + i * 0.12))
+        self.assertEqual(emitted, ["zoom_in", "zoom_out", "zoom_in", "zoom_out"])
+        execute_action_mock.assert_not_called()
+
     def test_side_wheel_speed_reaches_the_hook(self):
         engine = self._make_engine()
         self.assertEqual(engine.hook.hscroll_speed, 1.0)
