@@ -35,6 +35,17 @@ Item {
                                         : mousePage.selectedButton === buttonKey
     property bool isPressed: false        // held down on the real mouse
     property bool isHovered: dotMa.containsMouse
+    // Pulse only for a selection the user can actually see: a hidden or
+    // background window must not keep the scene graph rendering (it repaints
+    // the whole window per frame — docs/cpu-usage-review.md).
+    readonly property bool pulseWanted: isSelected && mousePage.windowInFront
+    onPulseWantedChanged: {
+        if (pulseWanted)
+            pulseAnimation.start()
+        else
+            pulseAnimation.stop()
+    }
+    Component.onCompleted: if (pulseWanted) pulseAnimation.start()
     property real labelHeight: labelCol.implicitHeight + 14
     // The offsets place each label beside the mouse. In a narrow window the
     // label gets narrower there: on the other side of its anchor it would
@@ -107,10 +118,16 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 200 } }
         Behavior on border.width { NumberAnimation { duration: 150 } }
 
-        // Pulse animation when selected
+        // Selected-state pulse. A frame of it dirties this item, and Qt Quick
+        // then repaints the whole window, so it runs a few cycles to confirm
+        // the selection and then leaves the static accent ring behind. Driven
+        // by start()/stop() rather than a bound `running`: the animation clears
+        // its own running flag when the last cycle ends, which would drop the
+        // binding for good.
         SequentialAnimation on scale {
-            loops: Animation.Infinite
-            running: isSelected
+            id: pulseAnimation
+            loops: 3
+            onStopped: glow.scale = 1.0
             NumberAnimation { from: 1.0; to: 1.25; duration: 800; easing.type: Easing.InOutQuad }
             NumberAnimation { from: 1.25; to: 1.0; duration: 800; easing.type: Easing.InOutQuad }
         }

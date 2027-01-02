@@ -17,6 +17,16 @@ Item {
                                              || deleteDialog.visible
                                              || keyCaptureDialog.visible
     property string pendingDeleteProfile: ""
+    // True while the settings window is on screen and in front of other apps.
+    // Any running QML animation dirties an item on every frame, and Qt Quick
+    // then repaints the whole window: decorative animations must not run while
+    // the window is hidden to the tray or sitting behind another app. That
+    // alone kept the app rendering at display refresh rate for ~2% of a core
+    // with nothing happening on screen. `Window.active` alone is not enough:
+    // macOS still reports the window as active after it is hidden or minimized.
+    property bool windowInFront: Window.active
+                                 && Window.visibility !== Window.Hidden
+                                 && Window.visibility !== Window.Minimized
     // Reactive i18n shortcut — all s["key"] bindings update on lm.languageChanged
     property var s: lm.strings
 
